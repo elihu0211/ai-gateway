@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import statistics
 from bisect import bisect_right
+from collections.abc import Sequence
 from itertools import groupby
 
 # What it takes to read a page column by column. Read that way, a table or a form comes apart, so only what is
@@ -12,6 +13,7 @@ MIN_CHARS = 10  # of the median line of each; the labels and cells of a form or 
 MIN_FILL = 0.75  # of the width of its column, taken by the median line
 MIN_BALANCE = 0.6  # the narrowest column against the widest; a margin note or a label beside its value is narrower
 MAX_SPACE = 2.2  # under the median line, in line heights; PP-OCR gives 2 at double spacing, a roomy table 2.4 up
+Box = tuple[float, float, float, float]
 UNDER = 0.5  # of the width of the shorter line above or below the other: they are no longer in one row
 WIDE = 0.6  # a line that takes this much of the text runs across the columns
 
@@ -84,13 +86,17 @@ def _set_side_by_side(columns: list[list[dict]]) -> bool:
         for column, width in zip(columns, widths))
 
 
+def _mostly_vertical(lines: list[dict]) -> bool:
+    return sum(len(line["text"]) for line in lines if is_column(line)) * 2 > sum(len(line["text"]) for line in lines)
+
+
 def reading_order(lines: list[dict]) -> list[dict]:
     """Mostly columns of vertical text: right to left. Otherwise rows top to bottom, left to right within a row;
     but where the page is set in columns, one column after the other, between the lines that run across them.
 
     Characters are counted, not lines: beside vertical text the detector often finds the punctuation marks as lines
     of their own, more of them than there are columns."""
-    if sum(len(line["text"]) for line in lines if is_column(line)) * 2 > sum(len(line["text"]) for line in lines):
+    if _mostly_vertical(lines):
         return sorted(lines, key=lambda line: -line["bbox"][0])
     gutters = _gutters(lines)
     if not gutters:
@@ -110,6 +116,48 @@ def reading_order(lines: list[dict]) -> list[dict]:
             ordered += [line for column in columns for line in _rows(column)]
         else:
             ordered += _rows(stretch)
+    return ordered
+
+
+def _with_tables(lines: list[dict], tables: Sequence[Sequence[Box]]) -> list[dict]:
+    """reading_order(), but a ruled table is read cell by cell, row by row, so that a cell of several lines stays in one
+    piece. A table with other text level with it, or cells that the lines of the page do not fit, is read as the rest
+    of the page is: row by row."""
+    if not tables or _mostly_vertical(lines):
+        return reading_order(lines)
+    held: list[list[list[dict]]] = [[[] for _ in table] for table in tables]
+    rest = []
+    for line in lines:
+        x, y = (line["bbox"][0] + line["bbox"][2]) / 2, _middle(line)
+        for table, cells in zip(tables, held):
+            at = next((at for at, c in enumerate(table) if c[0] <= x <= c[2] and c[1] <= y <= c[3]), None)
+            if at is not None:
+                cells[at].append(line)
+                break
+        else:
+            rest.append(line)
+    blocks = []
+    for table, cells in zip(tables, held):
+        top, bottom = min(c[1] for c in table), max(c[3] for c in table)
+        if any(top < _middle(line) < bottom for line in rest):
+            rest += [line for cell in cells for line in cell]
+            continue
+        # cells whose upper edges are within half a line of one another begin in the same row
+        height = statistics.median(line["bbox"][3] - line["bbox"][1] for line in lines)
+        rows: list[list[int]] = []
+        for at in sorted(range(len(table)), key=lambda at: table[at][1]):
+            if rows and table[at][1] - table[rows[-1][-1]][1] <= height / 2:
+                rows[-1].append(at)
+            else:
+                rows.append([at])
+        inner = [line for row in rows for at in sorted(row, key=lambda at: table[at][0])
+                 for line in reading_order(cells[at])]
+        blocks.append((top, min(c[0] for c in table), inner))
+    ordered = reading_order(rest)
+    places = [(next((at for at, line in enumerate(ordered) if _middle(line) > top), len(ordered)), top, left, inner)
+              for top, left, inner in blocks]
+    for at, _, _, inner in sorted(places, key=lambda place: place[:3], reverse=True):
+        ordered[at:at] = inner
     return ordered
 
 
@@ -137,11 +185,12 @@ def _level(lines: list[dict]) -> list[dict]:
     return [lines[line["at"]] for line in reading_order(levelled)]
 
 
-def page_order(lines: list[dict]) -> list[dict]:
+def page_order(lines: list[dict], tables: Sequence[Sequence[Box]] = ()) -> list[dict]:
     """The reading order of a whole page: sheet by sheet, the lowest one first; on each the lines that lie on their side
-    after the others; and at the end the sticky notes. A page with none of these is one reading_order()."""
+    after the others; and at the end the sticky notes. A page with none of these is one reading_order(), with its ruled
+    tables, the cells of each as boxes [x0, y0, x1, y1], read cell by cell."""
     if not any(line.get("upward") or line.get("note") or line.get("sheet") for line in lines):
-        return reading_order(lines)
+        return _with_tables(lines, tables)
     parts: dict[tuple[int, int], list[dict]] = {}
     for line in lines:
         parts.setdefault((line.get("note", 0), 0 if line.get("note") else line.get("sheet", 1)), []).append(line)

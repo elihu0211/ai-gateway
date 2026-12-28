@@ -370,6 +370,8 @@ A request whose whole page the full model reads (`sikadeer-ocr`, `kv` and so on)
 
 `lines` and `text` go by row: top to bottom, and left to right within a row. A page written mostly vertically goes right to left.
 
+A table with ruling lines is read cell by cell, top to bottom and left to right, so the lines of one cell stay together. It is found from the ruling lines on the image, with no layout model, by `pp-ocr` and `hybrid-ocr` only. Where the lines do not close into a full grid, other text stands level with the table, the page is mostly vertical, or it holds several sheets or sticky notes, the page is still read by row.
+
 A page set in columns is read one column after the other, and a title or footer that runs across them stays where it is. That happens only when every column looks like running text: at least 3 lines, columns of about equal width, most lines filling their column with 10 characters or more, set close together. Forms, tables and receipts do not, and are read by row.
 
 This is judged from the positions alone, and it goes wrong in two cases:

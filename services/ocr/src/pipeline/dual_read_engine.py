@@ -27,6 +27,7 @@ from pipeline.preprocess import PageContext, PreparedPage, prepare
 from pipeline.preprocess.stages.geometry import closer, line_height, quarter_turn, straighter
 from pipeline.regions import Regions
 from pipeline.reread import reread
+from pipeline.structure import ruled_tables
 from recognizers.base import LineRead, ReadOptions
 from recognizers.ppocr_v6_reader import PPOCRv6Reader
 
@@ -282,7 +283,11 @@ class DualReadEngine:
     @staticmethod
     def _finish(segmented: Segmented, lines: list[dict], shape: tuple[int, ...]) -> list[dict]:
         """Reading order on the straightened page, coordinates on the original image."""
-        lines = page_order(lines)
+        tables: list = []
+        if lines:
+            heights = sorted(line["bbox"][3] - line["bbox"][1] for line in lines)
+            tables = ruled_tables(segmented.page.image, heights[len(heights) // 2])
+        lines = page_order(lines, tables)
         limit = np.array([shape[1], shape[0]])
         for line in lines:
             if "_chars" in line:  # the line's own polygon is cut in the original coordinates when the text is final

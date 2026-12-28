@@ -152,9 +152,8 @@ def _without_frames(lines: np.ndarray, stamps: Sequence[Sequence[float]], reach:
     return np.where(kept[labels.astype(np.intp)], lines, 0).astype(np.uint8)
 
 
-def ruled_cells(image: np.ndarray, text_height: float, stamps: Sequence[Sequence[float]] = ()) -> list[Cell]:
-    """Cells of a table drawn with ruling lines, exact where a model guesses; [] when the lines do not close
-    into a grid, as in a table without borders. `stamps` are the boxes of the stamps on the image."""
+def closed_boxes(image: np.ndarray, text_height: float, stamps: Sequence[Sequence[float]] = ()) -> list[tuple]:
+    """What the ruling lines of a page close in: the box of every cell, of every table."""
     gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
     ink = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 31, 15)
     # a stroke of this length is a ruling line: longer than any stroke inside a character
@@ -170,13 +169,44 @@ def ruled_cells(image: np.ndarray, text_height: float, stamps: Sequence[Sequence
         outside = x == 0 or y == 0 or x + w == width or y + h == height
         if not outside and w >= text_height * 0.8 and h >= text_height * 0.7 and area >= 0.8 * w * h:
             boxes.append((float(x), float(y), float(x + w), float(y + h)))
+    return boxes
+
+
+def ruled_tables(image: np.ndarray, text_height: float) -> list[list[tuple]]:
+    """The cells of each table of a whole page, for the order its lines are read in. A box with others inside, such as
+    a frame around the page, is no cell, and boxes that do not fill their grid are no table."""
+    boxes = closed_boxes(image, text_height)
+    reach = text_height * 0.6
+    boxes = [a for a in boxes if not any(
+        b is not a and a[0] < (b[0] + b[2]) / 2 < a[2] and a[1] < (b[1] + b[3]) / 2 < a[3]
+        and (b[2] - b[0]) * (b[3] - b[1]) < (a[2] - a[0]) * (a[3] - a[1]) for b in boxes)]
+    tables: list[list[tuple]] = []
+    for box in boxes:
+        near = [table for table in tables if any(
+            box[0] - reach < other[2] and other[0] - reach < box[2]
+            and box[1] - reach < other[3] and other[1] - reach < box[3] for other in table)]
+        tables = [table for table in tables if table not in near] + [[box, *(cell for table in near for cell in table)]]
+    # lower than for ruled_cells: the ruling between low cells takes more of a grid, and stray lines are checked anyway
+    return [table for table in tables if len(table) > 1 and _fills(table, 0.75)]
+
+
+def _fills(cells: list[tuple], share: float = 0.85) -> bool:
+    """Do the cells cover the grid they span? Where parts of it are open, what stands there belongs to no cell."""
+    width = max(c[2] for c in cells) - min(c[0] for c in cells)
+    height = max(c[3] for c in cells) - min(c[1] for c in cells)
+    return sum((c[2] - c[0]) * (c[3] - c[1]) for c in cells) >= share * width * height
+
+
+def ruled_cells(image: np.ndarray, text_height: float, stamps: Sequence[Sequence[float]] = ()) -> list[Cell]:
+    """Cells of a table drawn with ruling lines, exact where a model guesses; [] when the lines do not close
+    into a grid, as in a table without borders. `stamps` are the boxes of the stamps on the image."""
+    boxes = closed_boxes(image, text_height, stamps)
     if len(boxes) < 2:
         return []
     gap = text_height * 0.6
     xs = cluster([b[0] for b in boxes] + [b[2] for b in boxes], gap)
     ys = cluster([b[1] for b in boxes] + [b[3] for b in boxes], gap)
-    covered = sum((b[2] - b[0]) * (b[3] - b[1]) for b in boxes)
-    if covered < 0.85 * (xs[-1] - xs[0]) * (ys[-1] - ys[0]):
+    if not _fills(boxes):
         return []  # parts of the grid are open: let the model decide
 
     def nearest(edges: list[float], value: float) -> int:

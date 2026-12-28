@@ -306,6 +306,23 @@ Corrections and limits come from one set of measurements (2026-12-23): nine clea
 - **What photographs lose is not one of the six defects**: a photograph against the scan of the same page, grouped by the conditions its file name states, has a median of +22.3 points for taken aslant (+5.8 once turned), +17.0 for the dark without a flashlight (4 photos, 2 of them also aslant; +10.9 once turned), +5.1 for wrinkles, +0.9 for shadow, +0.2 for creases, +0.2 for the reflection of a screen (10 photos) and −1.5 with the flashlight on (8 photos). So no measure of glare was added. The 9 photos labelled blurred have a measured `blur` of 0.02 at most and edges that are sharp to the eye; they have 5.8 points more errors than their scans (14.1 before pages were turned), but some of them are also aslant, in the dark or lying on their side, and how much of it is the blur cannot be told, so they cannot confirm the limits of blur. The 4 dark photos have a contrast of 0.17 to 0.22, far above the limit of `faint`, and no defect is named on them.
 - **Time**: measuring the quality takes a median of 4 ms a page and 22 ms at most; checking whether the levels are to be spread takes 0.5 ms.
 
+## Reading order of tables
+
+`pp-ocr` used to order a whole page by row: a heading wrapped in its cell and the single-line cells centred beside it fell into the same rows. A table drawn with ruling lines is now [read cell by cell](api.md#reading-order). The figures are the longest common subsequence with the truth as a share of the truth (higher is better), spaces and full or half width aside, on 14 fictional pages of a scanned disposal plan in a clean and a blurred version; the whole file sent to `/v1/ocr` and the pages sent one by one to Chat Completions gave the same (M4 Pro, checked 2026-12).
+
+| Sample | Order, before → after | Worst page, before → after | Character recall (unchanged) |
+| :--- | ---: | ---: | ---: |
+| Scan | 91.4 % → **96.4 %** | 69.6 % → 77.4 % | 99.9 % |
+| Blurred scan | 89.7 % → **95.5 %** | 71.2 % → 75.8 % | 98.9 % |
+
+Of the 151 Traditional Chinese pages and photos of MDPBench, 4 changed order, all 4 with a lower character error rate and none with a higher one. The pages that still score low are a site plan, a flow chart and a stamped signature block, which have no one order. Levelling every page by the slope of its lines before making rows, as is done for several sheets, gave −0.2 points on the scan and +0.4 on the blurred one and was not taken.
+
+Measure your own documents with the same program. It needs the service running, a PDF and its exact text in one file a page (`truth/1.txt`, `2.txt`, …); for more than 5 pages the service needs `OCR_SYNC_MAX_PAGES`:
+
+```bash
+uv run --project services/ocr python services/ocr/comparison/scans.py --truth truth/ scan.pdf
+```
+
 ## Method
 
 The 74 handwriting images are composed from a public [Traditional Chinese handwritten character set](https://github.com/AI-FREE-Team/Traditional-Chinese-Handwriting-Dataset) (CC BY-NC-SA 4.0, not included here) into lines, columns, forms and pages with known text. Photos are simulated with tilt, uneven light, blur, noise and JPEG compression. "Touching characters" overlap each other, the closest thing to joined-up writing in the set. The printed pages are synthetic documents and pages of a public government publication rendered to images, degraded the same way.

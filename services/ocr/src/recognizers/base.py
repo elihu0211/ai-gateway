@@ -1,7 +1,12 @@
-"""What both recognisers return. Standard library only, so that the arbiter can be tested alone."""
+"""What both recognisers return. No models, so that the arbiter can be tested alone."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+from hanzidentifier.helpers import SHARED_CHARACTERS, SIMPLIFIED_CHARACTERS
+
+# what CC-CEDICT writes in Simplified words only
+_SIMPLIFIED_ONLY = frozenset(SIMPLIFIED_CHARACTERS - SHARED_CHARACTERS)
 
 
 def _encodes(character: str, codec: str) -> bool:
@@ -13,8 +18,10 @@ def _encodes(character: str, codec: str) -> bool:
 
 
 def is_simplified(character: str) -> bool:
-    """A character GB 2312 has and Big5 does not: a Simplified form."""
-    return "\u4e00" <= character <= "\u9fff" and not _encodes(character, "cp950") and _encodes(character, "gb2312")
+    """A Simplified form: one the dictionary has in Simplified words only, or one GB 2312 has and Big5 does not.
+    Neither is enough alone: Big5 has 体 and 听, and the dictionary writes 叶 in Traditional words too."""
+    return character in _SIMPLIFIED_ONLY or (
+        "\u4e00" <= character <= "\u9fff" and not _encodes(character, "cp950") and _encodes(character, "gb2312"))
 
 
 @dataclass(frozen=True)

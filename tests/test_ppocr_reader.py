@@ -11,6 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "services" / "ocr" / "src")]
 
 from config import load_config, wants_traditional_only  # noqa: E402
+from recognizers.base import is_simplified  # noqa: E402
 from recognizers import ppocr_v6_reader, sikadeer_flash_reader  # noqa: E402
 
 
@@ -33,6 +34,13 @@ class SimplifiedForms(unittest.TestCase):
             with mock.patch.object(ppocr_v6_reader, "cpu_session", return_value=OneFrame()):
                 reader = ppocr_v6_reader.PPOCRv6Reader(pathlib.Path(folder), 1, traditional_only=traditional_only)
             return reader.read([np.zeros((48, 48, 3), np.uint8)])[0]
+
+    def test_simplified_forms_that_gb2312_alone_does_not_show_are_banned_and_traditional_ones_kept(self):
+        # Big5 has these four, so the two encodings alone let them through
+        self.assertEqual([c for c in "体价党听" if not is_simplified(c)], [])
+        # and GB 2312 has this one, which the dictionary lists on both sides
+        self.assertTrue(is_simplified("叶"))
+        self.assertEqual([c for c in "台群床污臺灣營業" if is_simplified(c)], [])
 
     def test_a_simplified_form_never_wins(self):
         read = self.read(True)

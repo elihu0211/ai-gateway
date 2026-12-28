@@ -14,14 +14,16 @@ sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "services" / "ocr" / "src")]
 
 from config import Preprocess, load_config  # noqa: E402
 from pipeline import dual_read_engine  # noqa: E402
+from pipeline.detector import FAINT, is_blank  # noqa: E402
 from pipeline.dual_read_engine import DualReadEngine  # noqa: E402
-from pipeline.preprocess import prepare  # noqa: E402
+from pipeline.preprocess import PreparedPage, prepare  # noqa: E402
 from pipeline.preprocess.stages.borders import trim_borders  # noqa: E402
 from pipeline.preprocess.stages.geometry import closer, line_height, slant, straighter  # noqa: E402
 from pipeline.preprocess.stages.lighting import boost_contrast, full_range, normalize_illumination  # noqa: E402
 from pipeline.preprocess.stages.perspective import unwarp_perspective  # noqa: E402
 from pipeline.preprocess.stages.quality_gate import is_blank_page  # noqa: E402
 from pipeline.regions import Regions  # noqa: E402
+from recognizers.base import LineRead  # noqa: E402
 
 OPTIONS = Preprocess(max_side=4000, min_side=64, full_range=True, enlarge_below=12, enlarge_to=24, orientation=False,
                      deskew=False, deskew_max_angle=10, denoise="none", binarize="none")
@@ -257,6 +259,31 @@ class Engine(unittest.TestCase):
         self.assertEqual(given, [(found, detect)])
 
 
+class FaintLines(unittest.TestCase):
+    """A faded patch among normal print is read without CLAHE; what shows through from the back is not."""
+
+    def test_faint_strokes_are_not_a_blank_box_at_the_lower_level(self):
+        faint = page(235, 205, grain=3.0)[LINE[0].start - 20:LINE[0].stop + 10, LINE[1]]
+        self.assertTrue(is_blank(faint))
+        self.assertFalse(is_blank(faint, FAINT))
+        self.assertTrue(is_blank(page(235, 235, grain=3.0)[:40, :400], FAINT))  # grain is no writing
+
+    def test_a_faint_line_is_kept_only_where_reader_a_is_sure_of_it(self):
+        dark, faint = np.full((40, 400, 3), 235, np.uint8), np.full((40, 400, 3), 235, np.uint8)
+        dark[10:30, 100:300], faint[10:30, 100:300] = 20, 205
+        sure, unsure = LineRead("甲乙", (0.99, 0.99)), LineRead("甲乙", (0.99, 0.4))
+        engine = DualReadEngine.__new__(DualReadEngine)
+        segmented = dual_read_engine.Segmented(
+            cast(PreparedPage, None), 0, Regions(), (dark, dark), (dark, dark), polygons=lines(20, 3), crops=[dark, faint, faint.copy()],
+            vertical=[False] * 3, stamped=[None] * 3, upward=[False] * 3)
+        read = mock.Mock(return_value=[sure, unsure])
+        setattr(engine, "reader_a", SimpleNamespace(read=read))
+        kept = engine._without_show_through(segmented)
+        self.assertEqual(len(read.call_args.args[0]), 2)  # the dark line is not asked about
+        self.assertEqual([crop is segmented.crops[at] for at, crop in enumerate(kept.crops)], [True, True])
+        np.testing.assert_array_equal(kept.polygons[1], segmented.polygons[1])
+
+
 class Illumination(unittest.TestCase):
     def test_clean_page_is_returned_unchanged(self):
         clean = page(248, 20)
@@ -367,6 +394,15 @@ class ContrastBoost(unittest.TestCase):
         opts = Preprocess(**{**OPTIONS.__dict__, "contrast_boost": "ultra"})
         with self.assertRaises(ValueError):
             prepare(page(248, 20), opts)
+
+
+    def test_the_shipped_settings_leave_a_noisy_scan_with_little_writing_as_it_is(self):
+        # auto takes such a page for a faint one, and CLAHE then raises its noise: low-resolution scans read worse
+        noisy = page(235, 110, grain=5.0)
+        self.assertIsNot(boost_contrast(noisy), noisy)
+        prepared = prepare(noisy, load_config().preprocess)
+        self.assertNotIn("contrast_boost", prepared.applied)
+        np.testing.assert_array_equal(prepared.image, noisy)
 
 
 class BlankPageAndTelemetry(unittest.TestCase):

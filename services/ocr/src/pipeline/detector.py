@@ -254,12 +254,17 @@ def crop_line(image: np.ndarray, polygon: np.ndarray) -> np.ndarray:
                                borderMode=cv2.BORDER_REPLICATE, flags=cv2.INTER_CUBIC)
 
 
-def is_blank(crop: np.ndarray) -> bool:
+# how far from the paper, in levels, the strokes of writing are. What only shows at the lower of the two is faint
+# writing, or the back of the sheet showing through, and who reads it has to tell which
+STROKE, FAINT = 40, 20
+
+
+def is_blank(crop: np.ndarray, level: int = STROKE) -> bool:
     """A box with no strokes in it: flat, or with next to no dark-on-light (or light-on-dark) pixels."""
     if min(crop.shape[:2]) < 4:
         return True
     gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY).astype(np.int16)
-    return float((np.abs(gray - int(np.median(gray))) > 40).mean()) < 0.005
+    return float((np.abs(gray - int(np.median(gray))) > level).mean()) < 0.005
 
 
 def is_vertical(crop: np.ndarray) -> bool:

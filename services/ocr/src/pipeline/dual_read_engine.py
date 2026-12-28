@@ -19,7 +19,7 @@ from pipeline import stamps
 from pipeline.arbiter import (REVIEW, Arbitrator, apply_third_readings, covered, finalise, for_decoder,
                               load_common_characters)
 from pipeline.chars import attach
-from pipeline.detector import TextDetector, crop_line, is_blank, is_vertical, reduction
+from pipeline.detector import FAINT, TextDetector, crop_line, is_blank, is_vertical, reduction
 from pipeline.direction import set_right
 from pipeline.layout import page_order
 from pipeline.orientation import Orientation
@@ -39,6 +39,10 @@ UPWARD, UPWARD_LEAD, UPWARD_PIECE = 0.75, 0.25, 10
 ThirdReader = Callable[[list[np.ndarray]], list[str]]
 # a page, or a part of one -> the lines found on it
 Detect = Callable[[np.ndarray], list[np.ndarray]]
+
+# how sure of a faint line reader A has to be, on the average of its characters: measured on synthetic pages, faded
+# print reads at 0.99 and more, and half of what shows through from the back under 0.63
+FAINT_SURE = 0.9
 
 
 @dataclass
@@ -60,7 +64,7 @@ class Segmented:
         # a line that is cut off must not take in the edge of what covers it
         above = self.regions and self.regions.place(polygon) != (1, None)
         crop = crop_line(whole if above else lowest, polygon)
-        if not is_blank(crop):
+        if not is_blank(crop, FAINT):
             self.polygons.append(polygon)
             self.crops.append(crop)
             self.vertical.append(is_vertical(crop))
@@ -196,7 +200,19 @@ class DualReadEngine:
             segmented.polygons[at] = np.roll(segmented.polygons[at], 1, axis=0)
             segmented.crops[at] = np.ascontiguousarray(np.rot90(segmented.crops[at], 3))
             segmented.vertical[at] = False
-        return segmented
+        return self._without_show_through(segmented)
+
+    def _without_show_through(self, segmented: Segmented) -> Segmented:
+        """Faint lines are kept only where reader A is sure of them: what shows through from the back of the sheet is
+        mirrored and reads as nothing in particular, faded writing reads as well as any other."""
+        faint = [at for at, crop in enumerate(segmented.crops) if is_blank(crop)]
+        if not faint:
+            return segmented
+        reads = self.reader_a.read([np.rot90(segmented.crops[at]) if segmented.vertical[at] else segmented.crops[at]
+                                    for at in faint])
+        unsure = {at for at, read in zip(faint, reads)
+                  if not read.confidences or np.mean(read.confidences) < FAINT_SURE}
+        return segmented.only([at for at in range(len(segmented.crops)) if at not in unsure])
 
     def _set_right(self, segmented: Segmented, reads: list[LineRead], banned: str) -> tuple[Segmented, list[LineRead], list[int]]:
         """Lines that run across the words are cut again along them. -> the lines, reader A's readings of them and

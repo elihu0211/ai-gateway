@@ -306,6 +306,21 @@ Corrections and limits come from one set of measurements (2026-12-23): nine clea
 - **What photographs lose is not one of the six defects**: a photograph against the scan of the same page, grouped by the conditions its file name states, has a median of +22.3 points for taken aslant (+5.8 once turned), +17.0 for the dark without a flashlight (4 photos, 2 of them also aslant; +10.9 once turned), +5.1 for wrinkles, +0.9 for shadow, +0.2 for creases, +0.2 for the reflection of a screen (10 photos) and −1.5 with the flashlight on (8 photos). So no measure of glare was added. The 9 photos labelled blurred have a measured `blur` of 0.02 at most and edges that are sharp to the eye; they have 5.8 points more errors than their scans (14.1 before pages were turned), but some of them are also aslant, in the dark or lying on their side, and how much of it is the blur cannot be told, so they cannot confirm the limits of blur. The 4 dark photos have a contrast of 0.17 to 0.22, far above the limit of `faint`, and no defect is named on them.
 - **Time**: measuring the quality takes a median of 4 ms a page and 22 ms at most; checking whether the levels are to be spread takes 0.5 ms.
 
+## Low-resolution scans and faint writing
+
+`contrast_boost: auto` (LAB CLAHE) takes a page with little writing for a faint one (with text under 1% of the pixels the first percentile is not the ink) and raises the noise of a low-resolution scan: it reads worse and takes about twice as long. The default is now `none`; faded pages are still spread by `full_range`. CLAHE also made a faded patch on an otherwise normal page readable, which the blank-box test now handles: a line whose strokes are 20 to 40 levels from the paper is kept only where PP-OCRv6 has a mean confidence of 0.9 or more, so what shows through from the back is still dropped.
+
+Synthetic A4 forms (fictional data), the same pages read before and after, back to back; character recall / fields read exactly:
+
+| Sample | Before | After |
+| :--- | ---: | ---: |
+| Low resolution (75–150 dpi, blur, JPEG), 96 pages, chat path (216 dpi) | 97.4% / 87.7% | **98.0% / 89.3%** |
+| The same, `/v1/ocr` (200 dpi) | 97.7% / 88.5% | **98.3% / 90.6%** |
+| A faded patch on the page, 24 pages, chat / `/v1/ocr` recall | 98.1% / 99.0% | **99.99% / 100%** |
+| Normal, skewed, shadowed, stamped, faded all over, dark (24 pages each) | 99.95–100% | 99.95–100% |
+
+A low-resolution page takes about 1 second instead of about 2 (Apple silicon, CoreML); the other samples take about the same. Pages both very faint and low in resolution are about as before (recall 88–90%). All of these are synthetic pages; no real documents have confirmed it.
+
 ## Reading order of tables
 
 `pp-ocr` used to order a whole page by row: a heading wrapped in its cell and the single-line cells centred beside it fell into the same rows. A table drawn with ruling lines is now [read cell by cell](api.md#reading-order). The figures are the longest common subsequence with the truth as a share of the truth (higher is better), spaces and full or half width aside, on 14 fictional pages of a scanned disposal plan in a clean and a blurred version; the whole file sent to `/v1/ocr` and the pages sent one by one to Chat Completions gave the same (M4 Pro, checked 2026-12).

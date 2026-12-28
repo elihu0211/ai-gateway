@@ -59,7 +59,9 @@ preprocess:
   illumination: auto     # none | auto | force: flatten uneven lighting / shadows without touching clean scans
   perspective: none      # none | auto: 4-corner document dewarp for angled phone photos (off by default for flat scans)
   border_trim: auto      # none | auto: crop thick dark scanner borders while keeping exact coordinate mapping
-  contrast_boost: auto   # none | auto | force: gentle LAB CLAHE only on faint low-contrast pages (no-op on crisp scans)
+  # none | auto | force: LAB CLAHE. auto takes a page with little writing for a faint one and raises the noise of a
+  # low-resolution scan, which then reads worse and takes twice as long; faded pages are spread by full_range
+  contrast_boost: none
   preset: default        # default | scan_clean | mobile_photo | accounting_voucher | hard_scan
   stages: null           # optional ordered list of stage names; overrides preset when set
 

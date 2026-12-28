@@ -123,7 +123,7 @@ def upstream(error: Exception) -> Rejected:
     if isinstance(error, (aigw_client.RateLimited, aigw_client.Unavailable)):
         return Rejected(503, f"the OCR service cannot read the page now: {error}")
     if isinstance(error, aigw_client.Rejected) and error.status in (400, 413, 422):
-        return Rejected(error.status, str(error))
+        return Rejected(error.status, error.message)
     # not `str(error)`: the message of an invalid reading quotes a line of the page
     return Rejected(502, "the OCR service gave no usable reading")
 

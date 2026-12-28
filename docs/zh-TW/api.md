@@ -398,6 +398,7 @@ uv run --project services/ocr --group client python services/ocr/client.py hybri
 | 429 | 佇列已滿或排隊太久、沒有記憶體可放請求內文，或金鑰到了上限 | 是 | 退避後重送，並降低併發 |
 | 503 | 缺權重、工作程序換新中、`redact` 背後的 OCR 服務不通、或資料庫不通 | 是 | 稍後重送；持續就找維運 |
 | 503 `Worker at capacity`，或上傳途中斷線 | 閘道手上的請求已達[上限](configuration.md#閘道與存取) | 是 | 退避後重送，並降低併發 |
+| 520 至 523、530 | Cloudflare 連不到閘道或通道中斷 | 是 | 退避後重送 |
 | 524 | 經 Cloudflare Tunnel 時請求超過 125 秒 | 否 | 改用文件 API |
 
 服務在 429 帶 `Retry-After`，但 `/v1/ocr` 與 Chat Completions 經閘道時會改名為 `llm_provider-retry-after`，SDK 不認得，呼叫端因此用自己的退避節奏（查證於 2026-12）。[文件 API](documents-api.md) 的錯誤原樣到達，包括 `Retry-After` 與[固定的錯誤代碼](document-format.md#錯誤)。

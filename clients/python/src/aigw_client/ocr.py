@@ -16,7 +16,9 @@ from dataclasses import dataclass
 from email.message import Message
 from typing import IO, Any
 
-RETRY_STATUS = frozenset({429, 502, 503, 504, 524})
+# 520 to 524 and 530 are Cloudflare's: it got no usable answer from the gateway behind it, or its tunnel was down (530).
+# Not 525 and 526: a TLS handshake or a certificate that fails behind it is a setting somebody has to correct
+RETRY_STATUS = frozenset({429, 502, 503, 504, 520, 521, 522, 523, 524, 530})
 # the gateway renames the service's Retry-After on its way out
 RETRY_AFTER = ("Retry-After", "llm_provider-retry-after")
 
@@ -24,11 +26,14 @@ RETRY_AFTER = ("Retry-After", "llm_provider-retry-after")
 class GatewayError(Exception):
     """Anything that kept a page from being read.
 
-    status: the HTTP status, None when there was no answer. retry_after: seconds the gateway asked to wait."""
+    status: the HTTP status, None when there was no answer; str() begins with it, `message` is without it. retry_after: seconds the gateway asked to wait."""
 
     def __init__(self, message: str, status: int | None = None, retry_after: float | None = None):
         super().__init__(message)
-        self.status, self.retry_after = status, retry_after
+        self.message, self.status, self.retry_after = message, status, retry_after
+
+    def __str__(self) -> str:
+        return self.message if self.status is None else f"HTTP {self.status}: {self.message}"
 
 
 class RateLimited(GatewayError):
@@ -36,7 +41,7 @@ class RateLimited(GatewayError):
 
 
 class Unavailable(GatewayError):
-    """The gateway or its workers could not answer: 502, 503, 504, 524, no connection, a timeout, or an answer that
+    """The gateway or its workers could not answer: 502, 503, 504, 520 to 524, 530, no connection, a timeout, or an answer that
     was cut off on its way."""
 
 
@@ -422,7 +427,7 @@ class OcrClient:
 
     def read(self, image: bytes, media_type: str = "image/png", *, banned_chars: str = "",
              char_boxes: bool = False, task: str = "text") -> Reading:
-        """One image -> its reading. Retries on 429, 502, 503, 504, 524 and a missing answer, with back-off."""
+        """One image -> its reading. Retries on RETRY_STATUS and a missing answer, with back-off."""
         return parse(self._send(self.url, self.request(image, media_type, banned_chars, char_boxes, task)), char_boxes)
 
     def read_file(self, file: bytes, media_type: str = "application/pdf", *, task: str = "text",

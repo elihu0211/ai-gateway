@@ -271,6 +271,31 @@ class Client(unittest.TestCase):
             with self.assertRaises(Unavailable):
                 self.client.read(b"png")
 
+    def test_what_cloudflare_answers_while_it_cannot_reach_the_gateway_is_retried(self):
+        for status in (520, 521, 522, 523, 530):
+            with self.subTest(status=status):
+                Gateway.script = [self.error(status), (200, completion(), {})]
+                self.client.read(b"png")
+                self.assertEqual(Gateway.script, [])
+
+    def test_a_certificate_cloudflare_will_go_on_refusing_is_not_retried(self):
+        for status in (525, 526):
+            Gateway.script, Gateway.seen = [self.error(status)], []
+            with self.assertRaises(Rejected):
+                self.client.read(b"png")
+            self.assertEqual(len(Gateway.seen), 1, status)
+
+    def test_an_error_says_its_status_even_without_a_word_of_why(self):
+        # Cloudflare's own page: not the JSON of the gateway, and "<none>" for a reason
+        Gateway.script = [(None, b"HTTP/1.1 530 <none>\r\nContent-Length: 6\r\n\r\n<html>", {})] * 3
+        with self.assertRaises(Unavailable) as caught:
+            self.client.read(b"png")
+        self.assertEqual((caught.exception.status, str(caught.exception)), (530, "HTTP 530: <none>"))
+        Gateway.script = [self.error(400, "nope")]
+        with self.assertRaises(Rejected) as caught:
+            self.client.read_file(b"%PDF-")
+        self.assertEqual(str(caught.exception), "HTTP 400: nope")
+
     def test_no_connection_is_unavailable_and_retried(self):
         dead = OcrClient("http://127.0.0.1:9", "key", timeout=1, max_retries=1, sleep=self.slept.append)
         with self.assertRaises(Unavailable) as caught:

@@ -76,12 +76,13 @@ Over [WireGuard](../../docs/en/deploy-server.md#use-wireguard-instead) use the V
 | Class | Status | Retried |
 | :--- | :--- | :--- |
 | `RateLimited` | 429 | yes, after the `Retry-After` it gives |
-| `Unavailable` | 502, 503, 504, 524, no connection, timeout, an answer cut off on its way | yes |
+| `Unavailable` | 502, 503, 504; 520 to 524 and 530 of Cloudflare; no connection, timeout, an answer cut off on its way | yes |
 | `Untrusted` | the certificate did not verify; nothing was sent | no |
 | `Unauthorized` | 401, 403; or the client certificate was not accepted | no |
-| `Rejected` | other 4xx; a redirect (3xx) | no |
+| `Rejected` | other 4xx and 5xx, among them 525 and 526 of Cloudflare; a redirect (3xx) | no |
 | `InvalidResponse` | 200 with a body that is not the documented result | no |
 
-All derive from `GatewayError`, which carries `status` (`None` without an HTTP answer).
+All derive from `GatewayError`, which carries `status` (`None` without an HTTP answer). `str()` of an HTTP error
+begins with it, as in `HTTP 530: <none>`; `message` is what the gateway said, without it.
 
 No wait before a retry is longer than `max_wait`, 60 seconds unless you set it, whatever `Retry-After` asks for.

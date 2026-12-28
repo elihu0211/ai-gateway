@@ -398,6 +398,7 @@ Go by the HTTP status and do not match on `message`: the gateway wraps the text 
 | 429 | The queue is full or the request waited in it too long, there is no memory for the request body, or the key reached a limit | Yes | Back off, send again, and lower the concurrency |
 | 503 | Weights missing, workers being replaced, the OCR service behind `redact` is unreachable, or the database is | Yes | Send again later; if it lasts, tell the operator |
 | 503 `Worker at capacity`, or the connection drops during the upload | The gateway holds as many requests as it [may](configuration.md#gateway-and-access) | Yes | Back off, send again, and lower the concurrency |
+| 520 to 523, 530 | Cloudflare cannot reach the gateway, or the tunnel is down | Yes | Send again after a pause |
 | 524 | Behind a Cloudflare Tunnel, the request took more than 125 seconds | No | Use the Documents API |
 
 The services send `Retry-After` with a 429, but the gateway renames it to `llm_provider-retry-after` for `/v1/ocr` and Chat Completions. SDKs do not know that name, so clients use a backoff of their own (checked 2026-12). Errors of the [Documents API](documents-api.md) arrive unchanged, with `Retry-After` and the [stable error codes](document-format.md#errors).

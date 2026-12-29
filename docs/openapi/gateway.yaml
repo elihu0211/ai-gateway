@@ -1094,6 +1094,10 @@ components:
         char_boxes:
           type: boolean
           description: 'pp-ocr and hybrid-ocr: a polygon for every character'
+        dewarp:
+          type: boolean
+          default: true
+          description: 'pp-ocr and hybrid-ocr: false reads a photographed page as sent, without making it flat first'
         max_tokens:
           type: integer
           description: paddleocr-vl and uzhi-ocr only
@@ -1969,6 +1973,12 @@ components:
           default: false
           description: Add lines[].chars, a polygon a character; pp-ocr and hybrid-ocr only
           title: Char Boxes
+          type: boolean
+        dewarp:
+          default: true
+          description: A photographed page is made flat before it is read; false reads it as it was sent. false
+            works with pp-ocr and hybrid-ocr only
+          title: Dewarp
           type: boolean
         stamp_fields:
           default: []

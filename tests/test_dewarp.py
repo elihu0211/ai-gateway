@@ -258,6 +258,20 @@ class Engine(unittest.TestCase):
         self.assertEqual([line["polygon"][0][1] for line in result["lines"]],
                          [10, int(Warp(bent_grid(), 800, 600)(self.LINE)[0, 1].round()), 500])
 
+    def test_a_page_asked_for_as_sent_is_read_as_without_the_model(self):
+        with mock.patch("pipeline.dual_read_engine.document_quad", side_effect=AssertionError("asked")):
+            as_sent = self.read(dewarp=False, char_boxes=True)
+        self.assertEqual(self.flat.asked, [])
+        self.engine.dewarp = None
+        self.assertEqual(as_sent, self.read(char_boxes=True))
+
+    def test_the_two_readers_read_as_sent_when_asked(self):
+        setattr(self.engine, "_reader_b", SimpleNamespace(name="b", version="b", read=lambda crops, vertical, banned="": [
+            LineRead("abcd", (0.9,) * 4) for _ in crops]))
+        result, _ = self.engine.first_pass(self.page, ReadOptions(dewarp=False))
+        self.assertNotIn("dewarp", result["model_versions"])
+        self.assertEqual(self.flat.asked, [])
+
     def test_a_page_vision_or_the_model_fails_on_is_read_as_it_is(self):
         with mock.patch("pipeline.dual_read_engine.document_quad", side_effect=RuntimeError("no")):
             with self.assertLogs("uvicorn.error", "WARNING"):

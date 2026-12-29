@@ -52,6 +52,7 @@ class FakeOcr:
 
     def __init__(self, reading, status=200, finish="stop"):
         self.reading, self.status, self.finish, self.asked = reading, status, finish, []
+        self.as_sent: Any = None  # what a request with dewarp=false is answered with, when it differs
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -60,8 +61,9 @@ class FakeOcr:
                 body["messages"] = "..."  # the page itself is of no interest here
                 outer.asked.append(body)
                 if outer.status == 200:
+                    reading = outer.as_sent if body.get("dewarp") is False else outer.reading
                     answer = {"choices": [{"finish_reason": outer.finish,
-                                           "message": {"content": json.dumps(outer.reading)}}]}
+                                           "message": {"content": json.dumps(reading)}}]}
                 else:
                     answer = {"error": {"message": "the OCR service says no"}}
                 payload = json.dumps(answer).encode()
@@ -304,6 +306,42 @@ class TheJob(unittest.TestCase):
         self.assertEqual((text["model"], text["task"], text.get("char_boxes")), ("pp-ocr", "text", True))
         self.assertEqual((vision["model"], vision["task"], vision.get("char_boxes")), ("apple-vision", "text", None))
         self.assertEqual((layout["task"], layout.get("char_boxes")), ("json", True))
+
+    def test_a_flattened_page_is_read_as_sent_too_and_what_either_holds_is_painted(self):
+        card = "4111-1111-1111-1111"
+        # flattened: the ID is read, the card number is cut short; as sent: the card in full, and the ID where it was
+        self.ocr.reading = {**page(line(f"ID:{SECRET}"), line("card 4111-11", y0=60)),
+                            "model_versions": {"dewarp": "sha256:made-up"}}
+        self.ocr.as_sent = page(line(f"ID:{SECRET}"), line(f"card {card}", y0=60))
+        result = jobs.run(self.job())
+        self.assertEqual([a.get("dewarp") for a in self.ocr.asked], [None, False])
+        self.assertEqual(result["counts"], {"tw_id": 1, "card": 1})  # the ID both read is one finding
+        painted = Image.open(io.BytesIO(base64.b64decode(uri_of(result["image"]).partition(",")[2])))
+        self.assertEqual((painted.getpixel((60, 25)), painted.getpixel((200, 66))), ((0, 0, 0), (0, 0, 0)))
+        self.assertNotIn(card, json.dumps({k: v for k, v in result.items() if k != "image"}))
+
+    def test_the_lines_to_look_at_are_counted_on_the_reading_that_has_most(self):
+        self.ocr.reading = {**page(line("ok")), "model_versions": {"dewarp": "sha256:made-up"}, "review": 1}
+        self.ocr.as_sent = {**page(line("ok")), "review": 3}
+        self.assertEqual(jobs.run(self.job())["review"], 3)
+
+    def test_a_page_that_was_not_flattened_is_read_once(self):
+        self.ocr.reading = {**page(line(f"ID:{SECRET}")), "model_versions": {"pp_ocrv6_det": "sha256:made-up"}}
+        jobs.run(self.job())
+        self.assertEqual(len(self.ocr.asked), 1)
+
+    def test_the_names_of_both_readings_are_looked_for(self):
+        self.ocr.reading = {**page(line("Lin")), "model_versions": {"dewarp": "sha256:made-up"}}
+        self.ocr.as_sent = page(line("Chen"))
+        asked = []
+
+        def find(text):
+            asked.append(text)
+            return redaction.Names((text,), True)
+
+        with mock.patch.object(jobs, "NAME_MODEL", True), mock.patch.object(jobs.redaction, "find_names", find):
+            result = jobs.run(self.job(entities=("name",)))
+        self.assertEqual((asked, result["name_model"]), (["Lin", "Chen"], True))
 
     def test_seals_come_from_the_regions_of_the_reading(self):
         self.ocr.reading = page(line("ok"), regions=[region("seal", (100, 20, 140, 60))])

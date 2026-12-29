@@ -540,6 +540,7 @@ class ChatRequest(BaseModel):
     # pp-ocr and hybrid-ocr only; in extra_body with the OpenAI SDK
     banned_chars: str = Field("", max_length=MAX_BANNED)  # characters no reader may write; the caller owns the list
     char_boxes: bool = False  # add lines[].chars: a polygon for every character PP-OCRv6 read
+    dewarp: bool = True  # make a photographed page flat before reading it; False reads it as it was sent
 
 
 def _short(pages: object) -> object:
@@ -571,6 +572,9 @@ class OcrRequest(BaseModel):
                               description="Characters no reader may write; pp-ocr and hybrid-ocr only")
     char_boxes: bool = Field(default=False, description=(
         "Add lines[].chars, a polygon a character; pp-ocr and hybrid-ocr only"))
+    dewarp: bool = Field(default=True, description=(
+        "A photographed page is made flat before it is read; false reads it as it was sent. "
+        "false works with pp-ocr and hybrid-ocr only"))
     document_annotation_format: dict | None = Field(default=None, description=(
         'The fields wanted, as `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`. A property is '
         "found by its label on the page: its name, `title` or `description`. The answer is in `document_annotation`"))
@@ -607,7 +611,7 @@ class OcrRequest(BaseModel):
         if usual == "markdown" and self.document_annotation_format and not structured(model, usual):
             usual = "kv"  # the only task of the full model that finds fields
         return ChatRequest(model=self.model, task=self.task or usual, banned_chars=self.banned_chars,
-                           char_boxes=self.char_boxes, messages=[])
+                           char_boxes=self.char_boxes, dewarp=self.dewarp, messages=[])
 
 
 async def read_body(request: Request, place: Place) -> bytes:
@@ -868,9 +872,9 @@ async def read_one(body: ChatRequest, source, request: Request, stamp_fields: Se
     layout = structured(name, body.task)
     if body.task != "text" and name not in ("hybrid-ocr", "sikadeer-ocr") and not layout and not native_docs:
         raise HTTPException(400, f"{name} cannot do task {body.task}; use hybrid-ocr or sikadeer-ocr")
-    options = ReadOptions(body.banned_chars, body.char_boxes)
+    options = ReadOptions(body.banned_chars, body.char_boxes, body.dewarp)
     if options != ReadOptions() and (name not in ("pp-ocr", "hybrid-ocr") or needs_full(name, body.task)):
-        raise HTTPException(400, "banned_chars and char_boxes work with pp-ocr and hybrid-ocr on the text, "
+        raise HTTPException(400, "banned_chars, char_boxes and dewarp=false work with pp-ocr and hybrid-ocr on the text, "
                                  "markdown and json tasks")
     if layout:
         require("structure")

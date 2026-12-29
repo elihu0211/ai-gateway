@@ -56,6 +56,7 @@ class ChatOptions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.refused(model="apple-vision", banned_chars="a"), 400)
         self.assertEqual(await self.refused(model="sikadeer-ocr", char_boxes=True), 400)
         self.assertEqual(await self.refused(model="hybrid-ocr", task="kv", banned_chars="a"), 400)
+        self.assertEqual(await self.refused(model="apple-vision", dewarp=False), 400)
 
     async def test_the_list_has_a_limit(self):
         self.assertEqual(await self.refused(banned_chars="a" * (worker.MAX_BANNED + 1)), 422)
@@ -70,8 +71,10 @@ class ChatOptions(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(worker, "run_fast", run_fast), mock.patch.object(worker, "require"):
             await worker.chat_completions(request(banned_chars="\u51c8", char_boxes=True))
             await worker.chat_completions(request())
+            await worker.chat_completions(request(dewarp=False))
         self.assertEqual(seen[0], (jobs.pp_ocr, jobs.Read(IMAGE, ReadOptions("\u51c8", True))))
         self.assertEqual(seen[1][1].options, ReadOptions())
+        self.assertEqual(seen[2][1].options, ReadOptions(dewarp=False))
 
     async def test_hybrid_gets_them_too(self):
         seen = []

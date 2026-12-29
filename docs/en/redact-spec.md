@@ -153,6 +153,10 @@ sequenceDiagram
     loop each page
       R->>O: Page picture
       O-->>R: Lines, character boxes, regions
+      opt the page was made flat
+        R->>O: the same page, dewarp false
+        O-->>R: the lines of the page as it is
+      end
       R->>R: Find, plan, erase
     end
     alt OCR or Vision could not do its part

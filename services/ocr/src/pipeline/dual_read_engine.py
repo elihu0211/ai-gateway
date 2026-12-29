@@ -231,11 +231,12 @@ class DualReadEngine:
             log.warning("a page is read without flattening it: %s", type(error).__name__)
             return None
 
-    def segment(self, image: np.ndarray) -> Segmented:
+    def segment(self, image: np.ndarray, dewarp: bool = True) -> Segmented:
         """RGB page -> straightened line crops; boxes with nothing written in them are dropped. The lines under a
-        stamp are cut from the page without its ink, and a line that lies on its side is turned upright here."""
+        stamp are cut from the page without its ink, and a line that lies on its side is turned upright here.
+        A photographed page is made flat first, unless `dewarp` says to read it as it is."""
         upright, turn = self._upright(image)
-        found = self._warp(image, upright, turn)
+        found = self._warp(image, upright, turn) if dewarp else None
         if found is None:
             return self._segment(image, turn, upright)
         warp, document = found
@@ -399,7 +400,7 @@ class DualReadEngine:
 
     def read_single(self, image: np.ndarray, options: ReadOptions = ReadOptions()) -> dict:
         """PP-OCRv6 alone: fast, no second opinion. Only a line that something covers is marked for a person."""
-        segmented = self.segment(image)
+        segmented = self.segment(image, options.dewarp)
         lines = [line for part in segmented.in_order() for line in self._lines_of_one(part, options, image.shape)]
         return attach({"text": "\n".join(line["text"] for line in lines), "lines": lines,
                        "review": sum(line.get("status") == REVIEW for line in lines),
@@ -426,7 +427,7 @@ class DualReadEngine:
         then chars.attach() gives the lines their character boxes."""
         reader_b = self.reader_b
         clock = [time.perf_counter()]
-        segmented = self.segment(image)
+        segmented = self.segment(image, options.dewarp)
         clock.append(time.perf_counter())
         lines = [line for part in segmented.in_order() for line in self._lines_of_two(part, options, image.shape)]
         clock.append(time.perf_counter())

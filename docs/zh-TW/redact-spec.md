@@ -153,6 +153,10 @@ sequenceDiagram
     loop 每一頁
       R->>O: 頁面圖片
       O-->>R: 文字行、逐字框、區塊
+      opt 這一頁被攤平過
+        R->>O: 同一頁，dewarp 為 false
+        O-->>R: 照原樣讀到的行
+      end
       R->>R: 找、規劃、擦
     end
     alt OCR 或 Vision 沒能做完

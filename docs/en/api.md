@@ -59,7 +59,7 @@ Options inside `extra_body`:
 | :--- | :--- | :--- |
 | `task` | `markdown`, `text`, `json`, `kv` | If omitted, `markdown`, and `text` for `apple-vision` and `auto-ocr`. `apple-vision` can do `markdown` and `json` on macOS 26+ with `vision-docs-native` compiled, otherwise only `text`. `auto-ocr` has only `text`. Which engine supports what: [below](#request) |
 | `dpi` | 72 to 300, default 200 | Resolution PDF pages are rendered at |
-| `banned_chars`, `char_boxes` | | As in [Chat Completions](#request) |
+| `banned_chars`, `char_boxes`, `dewarp` | | As in [Chat Completions](#request) |
 | `stamp_fields` | A list of 1 to 50 labels | Checks whether these places carry a red or blue stamp, see [Missing stamps](#missing-stamps) |
 
 > [!IMPORTANT]
@@ -241,6 +241,7 @@ Exactly one image per request, as a base64 data URI in `image_url`. URLs are not
 | `task` (in `extra_body` with the OpenAI SDK) | `text` (default), `markdown`, `json`, `kv` | `markdown`, `json`: `pp-ocr` and `hybrid-ocr` assemble the recognised lines with the layout and table models, with no language model; `sikadeer-ocr` reads the page with the full model; `apple-vision` uses native document recognition on macOS 26+ with `vision-docs-native` compiled. `kv`: `hybrid-ocr` and `sikadeer-ocr` only. `auto-ocr` has only `text` |
 | `banned_chars` (in `extra_body`) | A string, up to 20,000 characters | `pp-ocr`, `hybrid-ocr` (`text`, `markdown`, `json`): no reader writes any of these characters, on top of the Simplified forms `OCR_LANGUAGES` already keeps out. Use it for forms of a locale the model confuses, such as `凈` in Taiwan. The caller owns the list; the gateway has no locale tables. The decoder that gives a disputed line its third reading generates text and cannot be held to a list: a reading that holds a banned character counts for nothing and the line stays marked |
 | `char_boxes` (in `extra_body`) | `true` or `false` (default) | `pp-ocr`, `hybrid-ocr` (`text`, `markdown`, `json`): adds `lines[].chars`, see below |
+| `dewarp` (in `extra_body`) | `true` (default) or `false` | `pp-ocr`, `hybrid-ocr` (`text`, `markdown`, `json`): a photographed page is [made flat](ocr-models.md#photographed-pages) before it is read; `false` reads it as it is |
 | `response_format` | `{"type": "json_object"}` or `{"type": "json_schema", "json_schema": {…}}` | `content` becomes a JSON string: the whole reading, or the fields filled into your schema, see below |
 | `stream` | `true` or `false` (default) | Answers as SSE, see below |
 | `stream_options` | `{"include_usage": true}` | Adds a last chunk that carries `usage` |

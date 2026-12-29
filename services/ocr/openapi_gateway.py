@@ -7,7 +7,7 @@ the gateway by three services, so they are written here; the tests compare the o
 import copy
 import json
 
-OCR_CHAT_OPTIONS = ("task", "banned_chars", "char_boxes")  # worker.ChatRequest, beyond OpenAI's fields
+OCR_CHAT_OPTIONS = ("task", "banned_chars", "char_boxes", "dewarp")  # worker.ChatRequest, beyond OpenAI's fields
 MLX_MODELS = ("paddleocr-vl", "uzhi-ocr")
 SERVER = {"url": "https://{host}", "description": "The address your administrator gives you",
           "variables": {"host": {"default": "ai.example.com"}}}
@@ -82,6 +82,8 @@ def chat_schemas(worker) -> dict:
                      enum=["text", "markdown", "json", "kv", "table"]),
         "banned_chars": text("pp-ocr and hybrid-ocr: characters no reader may write", maxLength=worker.MAX_BANNED),
         "char_boxes": {**flag, "description": "pp-ocr and hybrid-ocr: a polygon for every character"},
+        "dewarp": {"type": "boolean", "default": True, "description":
+                   "pp-ocr and hybrid-ocr: false reads a photographed page as sent, without making it flat first"},
         "max_tokens": {"type": "integer", "description": "paddleocr-vl and uzhi-ocr only"},
         "entities": {**strings, "description": "redact: kinds of text to erase; omitted: all, []: none"},
         "visual": {**strings, "description": "redact: seal, image, red_seal, faces, barcodes"},

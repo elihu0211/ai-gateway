@@ -326,7 +326,7 @@
          "key": "extra_body",
          "type": "text",
          "value": "{\"task\": \"text\", \"dpi\": 200}",
-         "description": "JSON：task、dpi、banned_chars、char_boxes",
+         "description": "JSON：task、dpi、banned_chars、char_boxes、dewarp",
          "disabled": true
         }
        ]
@@ -374,7 +374,7 @@
            "key": "extra_body",
            "type": "text",
            "value": "{\"task\": \"text\", \"dpi\": 200}",
-           "description": "JSON：task、dpi、banned_chars、char_boxes",
+           "description": "JSON：task、dpi、banned_chars、char_boxes、dewarp",
            "disabled": true
           }
          ]

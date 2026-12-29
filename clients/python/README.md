@@ -13,6 +13,9 @@ for line in reading.lines:
     print(line.text, line.status, [c.polygon for c in line.chars])
 ```
 
+`pp-ocr` and `hybrid-ocr` make a photographed page flat before reading it, and `reading.dewarped` says so;
+`dewarp=False` reads the page as it was sent.
+
 With `task="json"` (or `"markdown"`) on `pp-ocr` or `hybrid-ocr`, `reading.regions` lists the layout regions
 (`text`, `table`, `seal`, `image`, ...) with their boxes in the coordinates of the image as sent.
 

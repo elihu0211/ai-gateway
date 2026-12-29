@@ -304,6 +304,31 @@ def snap(gray: Gray, finding: Finding, lines: Mask | None = None) -> Finding:
     return Finding(finding.kind, (x0, y0 - top, x1, y1 + bottom), finding.source)
 
 
+SAME = 0.5  # two readings found the same thing where their boxes share this much of the smaller one
+
+
+def together(found: Sequence[Finding], more: Sequence[Finding]) -> list[Finding]:
+    """One list of what two readings of a picture found. A finding of each, of one kind and mostly on one another, is
+    listed once, with the box round both. Each is paired once, with the one it shares most with, so that a box does
+    not grow along a column of values."""
+    pairs: list[tuple[int, int, int]] = []
+    for at, one in enumerate(found):
+        a0, b0, a1, b1 = one.box
+        for n, other in enumerate(more):
+            x0, y0, x1, y1 = other.box
+            shared = max(0, min(x1, a1) - max(x0, a0)) * max(0, min(y1, b1) - max(y0, b0))
+            smaller = min((x1 - x0) * (y1 - y0), (a1 - a0) * (b1 - b0))
+            if (one.kind, one.source) == (other.kind, other.source) and shared > SAME * smaller:
+                pairs.append((shared, at, n))
+    out, paired, left = list(found), set[int](), dict(enumerate(more))
+    for _, at, n in sorted(pairs, reverse=True):
+        if at not in paired and n in left:
+            (a0, b0, a1, b1), (x0, y0, x1, y1) = found[at].box, left.pop(n).box
+            out[at] = Finding(found[at].kind, (min(x0, a0), min(y0, b0), max(x1, a1), max(y1, b1)), found[at].source)
+            paired.add(at)
+    return out + list(left.values())
+
+
 def plan(image: Image.Image, reading: Reading, options: Options = Options(), detect: Detector = vision_boxes,
          lines: Rulings | None = None, names: Sequence[str] = ()) -> list[Finding]:
     """Every box to paint on this picture, from the text of the reading and from what is not text. `names` are the

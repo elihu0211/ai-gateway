@@ -111,7 +111,7 @@ curl -s https://ai.example.com/v1/ocr -H "Authorization: Bearer $API_KEY" -F mod
 | `document` | JSON 用：`{"type": "document_url", "document_url": "data:application/pdf;base64,…"}`，影像用 `image_url` |
 | `pages` | 要讀的頁，**從 0 起算**，`[0, 1]` 或 `"0-2,4"` |
 | `document_annotation_format` | 要取回的表單欄位（JSON Schema），結果在 `document_annotation`，是 JSON 字串 |
-| `extra_body` | `task`（`markdown`、`text`、`json`、`kv`）、`dpi`（72 到 300）、`banned_chars`、`char_boxes`、`stamp_fields` |
+| `extra_body` | `task`（`markdown`、`text`、`json`、`kv`）、`dpi`（72 到 300）、`banned_chars`、`char_boxes`、`dewarp`、`stamp_fields` |
 
 > [!IMPORTANT]
 > `task`、`dpi` 等選項一定要放在 `extra_body` 裡；放在最外層會被丟掉，也不報錯。
@@ -144,7 +144,7 @@ result = json.loads(reply.choices[0].message.content)
 | `response_format` | OCR 模型：`text`（預設）、`json_object`（`content` 是整頁結果的 JSON 字串）、`json_schema`（`content` 是照 schema 取回的欄位，找不到是 `null`） |
 | `stream`、`stream_options` | 以 SSE 回應。整頁讀完才送出，文字在一個區塊裡，不會比較快；錯誤仍以 HTTP 狀態回報 |
 | `task` | `text`（預設）、`markdown`、`json`、`kv`（`paddleocr-vl` 另有 `table`） |
-| `banned_chars`、`char_boxes` | `pp-ocr`、`hybrid-ocr` |
+| `banned_chars`、`char_boxes`、`dewarp` | `pp-ocr`、`hybrid-ocr` |
 
 非 OpenAI 的欄位在 OpenAI SDK 放 `extra_body`。`finish_reason` 是 `length` 表示輸出可能不完整，該頁要人看。`usage` 的 token 數固定是 0。
 

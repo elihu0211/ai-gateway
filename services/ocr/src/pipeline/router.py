@@ -1,7 +1,6 @@
 """Smart fast/slow OCR routing (`auto-ocr`) between PP-OCR and MLX PaddleOCR-VL."""
 from __future__ import annotations
 
-import statistics
 from typing import Any
 
 import cv2
@@ -27,7 +26,6 @@ def should_escalate_to_vlm(
     *,
     quality_report: dict[str, Any] | None = None,
     lines: list[dict[str, Any]] | None = None,
-    min_confidence: float = 0.88,
     min_line_confidence: float = 0.50,
     weak_share: float = 0.10,
 ) -> tuple[bool, str]:
@@ -40,7 +38,10 @@ def should_escalate_to_vlm(
     level writing stand tall on the page as it came.
 
     A page of many lines nearly always has one the reader is unsure of, a logo or a page number, so what counts is
-    how much of the text is on such lines: `weak_share` of its characters or more."""
+    how much of the text is on such lines: `weak_share` of its characters or more.
+
+    A low median over the lines is no reason by itself: on the pages that rule sent on, the text the model returned was
+    no better than what PP-OCR had read."""
     if quality_report is not None:
         defects = set(quality_report.get("defects", ()))
         score = float(quality_report.get("score", 1.0))
@@ -50,13 +51,11 @@ def should_escalate_to_vlm(
         return True, "blurry_fax"
     if lines:
         vertical = 0
-        confidences: list[float] = []
         written = weak = 0  # characters on the page, and on its lines below min_line_confidence
         for line in lines:
             vertical += bool(line.get("vertical"))
             conf = line.get("confidence")
             if isinstance(conf, (int, float)):
-                confidences.append(float(conf))
                 length = len("".join(str(line.get("text", "")).split()))
                 written += length
                 weak += length if conf < min_line_confidence else 0
@@ -64,6 +63,4 @@ def should_escalate_to_vlm(
             return True, "vertical_layout"
         if written and weak / written >= weak_share:
             return True, "low_line_confidence"
-        if confidences and statistics.median(confidences) < min_confidence:
-            return True, "low_confidence"
     return False, "fast_ok"

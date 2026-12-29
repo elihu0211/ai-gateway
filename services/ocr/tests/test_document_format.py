@@ -136,7 +136,7 @@ class Format(unittest.TestCase):
 
     def test_a_page_says_when_the_vision_model_wrote_it_or_could_not(self):
         for route, reason, codes in (("paddleocr-vl", "blurry_fax", ["vision_model_text"]),
-                                     ("pp-ocr", "fallback:low_confidence", ["vision_model_failed"]),
+                                     ("pp-ocr", "fallback:low_line_confidence", ["vision_model_failed"]),
                                      ("pp-ocr", "fast_ok", [])):
             with self.subTest(route=route, reason=reason):
                 read = {**READ, "engine": "auto-ocr", "lines": [], "routed_to": route, "route_reason": reason}

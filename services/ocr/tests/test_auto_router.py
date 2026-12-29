@@ -290,6 +290,25 @@ class AutoRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["route_reason"], "fast_ok")
         vlm_mock.assert_not_called()
 
+    async def test_a_page_read_with_middling_confidence_stays_on_the_fast_path(self) -> None:
+        clean = _clean_page()
+        fast_result: dict[str, Any] = {
+            "text": "FAST_UNSURE",
+            "lines": [{"bbox": [40, top, 360, top + 20], "confidence": confidence, "text": "第一行"}
+                      for top, confidence in ((40, 0.62), (80, 0.71), (120, 0.97))],
+        }
+        vlm_mock = mock.Mock()
+        with (
+            mock.patch.object(jobs, "load", return_value=clean),
+            mock.patch.object(jobs, "present", return_value=True),
+            mock.patch.object(worker, "run_fast", mock.AsyncMock(return_value=(clean.size, fast_result))),
+            mock.patch.object(worker, "_call_mlx_vlm", vlm_mock),
+        ):
+            _, result = await worker.run_auto_ocr("src", ReadOptions(), _fake_request())
+        self.assertEqual((result["text"], result["routed_to"], result["route_reason"]),
+                         ("FAST_UNSURE", "pp-ocr", "fast_ok"))
+        vlm_mock.assert_not_called()
+
     async def test_pre_pass_vlm_failure_does_not_retry_vlm_in_post_pass(self) -> None:
         blurred = _blurred(_clean_page())
         fast_result: dict[str, Any] = {

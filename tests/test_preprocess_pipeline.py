@@ -270,6 +270,9 @@ class PluggablePipelineTests(unittest.TestCase):
         # A line at 0.50 or above is not weak, however much of the page it holds
         self.assertEqual(should_escalate_to_vlm(clean, lines=read((0.542, 20), (0.996, 20), (0.999, 20))),
                          (False, "fast_ok"))
+        # Nor does a low median with no weak line: the model read such pages no better than pp-ocr
+        self.assertEqual(should_escalate_to_vlm(clean, lines=read((0.62, 20), (0.71, 20), (0.97, 20))),
+                         (False, "fast_ok"))
 
     def test_prepare_with_base_skips_non_deskew_stages(self) -> None:
         page = np.full((300, 400, 3), 248, dtype=np.uint8)

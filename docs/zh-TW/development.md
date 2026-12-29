@@ -180,6 +180,8 @@ scripts/backup.sh && scripts/setup.sh
 uv lock --project services/ocr
 ```
 
+`services/ocr/src/recognizers/barbet_speed.py` 在載入時換掉了完整版 `barbet/` 的幾段程式與函式庫的生成迴圈，只讓 GPU 跑得快，輸出逐位元相同。`sikadeer-ocr` 的版本或 `full_rev` 改了之後，在已下載完整版權重的 Apple Silicon Mac 上跑 `scripts/test.sh`：`test_barbet_speed.py` 拿改過的與沒改的比對，缺權重或 GPU 時解碼器那項會跳過。
+
 換版後重量一次[OCR 實測](ocr-evaluation.md)。
 
 ## 加一個 OCR 引擎

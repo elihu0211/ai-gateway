@@ -21,6 +21,7 @@ from sikadeer_ocr.infer import llm_read, read_page_lines
 from sikadeer_ocr.tasks import SCHEMA_VERSION, parse_structured
 
 from pipeline.versions import version_of
+from recognizers import barbet_speed
 
 DEVICES = ("auto", "cpu", "mps")
 
@@ -40,6 +41,8 @@ class SikaDeerFullReader:
         self.dtype = torch.bfloat16 if device == "mps" else torch.float32
         self.version = version_of(folder / "model.safetensors")  # every weight of the release is in this one file
         self.model, self.charset = load(str(folder), device=device, dtype=self.dtype)
+        if device == "mps":
+            barbet_speed.speed_up(self.model)
 
     @contextlib.contextmanager
     def _job(self):

@@ -30,8 +30,8 @@ from pipeline.preprocess.stages.geometry import closer, line_height, quarter_tur
 from pipeline.regions import Regions
 from pipeline.reread import reread
 from pipeline.structure import ruled_tables
+from recognizers import ppocr_v6_reader
 from recognizers.base import LineRead, ReadOptions
-from recognizers.ppocr_v6_reader import PPOCRv6Reader
 
 log = logging.getLogger("uvicorn.error")
 
@@ -101,14 +101,12 @@ class DualReadEngine:
     def __init__(self, config: Config, third_reader: ThirdReader | None = None):
         self.third_reader = third_reader
         self.config = config
-        recognizer = config.recognizer
         ppocr = config.models.ppocr
         self.detector = TextDetector(ppocr / "det", config.detector, config.cpu.det_threads, config.coreml)
-        self.reader_a = PPOCRv6Reader(ppocr / "rec", config.cpu.reader_a_threads, recognizer.a_height,
-                                      recognizer.a_max_ratio, recognizer.a_batch, recognizer.traditional_only, config.coreml)
+        self.reader_a = ppocr_v6_reader.from_config(config)
         folder = config.models.orientation
         wanted = config.preprocess.orientation and (folder / "inference.onnx").is_file()
-        self.orientation = Orientation(folder, config.cpu.det_threads, self.detector) if wanted else None
+        self.orientation = Orientation(folder, config.cpu.det_threads, self.detector, self.reader_a.read) if wanted else None
         weights = config.models.dewarp / "inference.onnx"
         self.dewarp = Dewarp(weights, config.cpu.det_threads) if weights.is_file() else None
         self.arbitrate = Arbitrator(config.arbiter, load_common_characters(config.models.common_chars))

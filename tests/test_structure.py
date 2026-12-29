@@ -9,6 +9,8 @@ import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "services" / "ocr" / "src"))
 
 from pipeline import orientation  # noqa: E402
+from pipeline.detector import order_corners  # noqa: E402
+from recognizers.base import LineRead  # noqa: E402
 from pipeline.preprocess.stages.geometry import quarter_turn  # noqa: E402
 from pipeline.structure import Cell, Region, Structure, decode_table, fill, move, ruled_cells, table_html  # noqa: E402
 from pipeline.structure import table_tokens  # noqa: E402
@@ -65,6 +67,11 @@ class TableModel(unittest.TestCase):
         self.assertEqual([item["text"] for item in left], ["框外"])
 
 
+def unread(crops):
+    """A line reader that can make nothing of any line, whichever way: the classifier's word stands."""
+    return [LineRead()] * len(crops)
+
+
 class Direction(unittest.TestCase):
     def turn(self, *scores, boxes=3):
         """`scores`: of the whole page, and of its text when the classifier is asked again."""
@@ -78,7 +85,7 @@ class Direction(unittest.TestCase):
             return [np.array([[20, 20], [480, 20], [480, 280], [20, 280]], np.float32)] * boxes
 
         with mock.patch.object(orientation, "cpu_session", return_value=session):
-            model = orientation.Orientation(pathlib.Path("."), 1, detector)
+            model = orientation.Orientation(pathlib.Path("."), 1, detector, unread)
         return model.page_turn(np.zeros((300, 500, 3), np.uint8))
 
     def test_the_class_is_the_turn_and_doubt_leaves_the_page_alone(self):
@@ -100,7 +107,7 @@ class Direction(unittest.TestCase):
         mostly empty paper, and then says that the page stands upside down."""
         lines = [np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], np.float32) for x0, y0, x1, y1 in boxes]
         with mock.patch.object(orientation, "cpu_session"):
-            model = orientation.Orientation(pathlib.Path("."), 1, lambda image: lines)
+            model = orientation.Orientation(pathlib.Path("."), 1, lambda image: lines, unread)
         setattr(model, "scores", lambda image: np.array(
             [0.0, 0.0, 1.0, 0.0] if max(image.shape[:2]) <= 300 else [0.3, 0.3, 0.3, 0.1]))
         return model.page_turn(np.zeros((1000, 1000, 3), np.uint8))
@@ -114,11 +121,32 @@ class Direction(unittest.TestCase):
         card = [(x, 60, x + 16, 250) for x in (60, 90, 120, 150, 180)]
         self.assertEqual(self.turn_of(card + [(960, 480, 975, 540)]), 180)
 
+    def test_the_lines_overrule_a_classifier_that_is_sure_and_wrong(self):
+        """A line here is black in its first half; the reader is sure of one that comes to it that way round."""
+        def reader(crops):
+            return [LineRead("ab", (0.99, 0.99)) if np.median(crop[:, :crop.shape[1] // 2]) < 90
+                    else LineRead("x", (0.4,)) for crop in crops]
+
+        page = np.full((1000, 1000, 3), 255, np.uint8)
+        boxes = [np.array([[100, y], [899, y], [899, y + 40], [100, y + 40]], np.float32) for y in range(100, 900, 100)]
+        for y in range(100, 900, 100):
+            page[y:y + 40, 100:500], page[y:y + 40, 500:900] = 0, 180
+        for quarters, says, turn in ((0, 180, 0), (2, 180, 180), (1, 90, 270), (3, 90, 90)):
+            with self.subTest(quarters=quarters, says=says):
+                image, lines = np.ascontiguousarray(np.rot90(page, quarters)), boxes
+                for _ in range(quarters):
+                    lines = [order_corners(np.stack([line[:, 1], 999 - line[:, 0]], axis=1)) for line in lines]
+                with mock.patch.object(orientation, "cpu_session"):
+                    model = orientation.Orientation(pathlib.Path("."), 1, lambda image: lines, reader)
+                setattr(model, "scores", lambda image: np.eye(4)[says // 90])
+                self.assertEqual(model.page_turn(image), turn)
+
     @staticmethod
-    def aslant(tilt, quarters=0):
+    def aslant(tilt, quarters=0, apart=50):
         """A photographed page of print that lies `tilt` degrees aslant, turned `quarters` times counterclockwise, and
-        its text boxes. A square above the first line marks where the reading starts."""
-        boxes = [(200, 190, 230, 220)] + [(200, y, 600, y + 20) for y in (250, 300, 350, 400, 450)]
+        its text boxes. A square above the first line marks where the reading starts. Lines this far `apart` are one
+        block of text, or each on its own."""
+        boxes = [(200, 190, 230, 220)] + [(200, 250 + apart * at, 600, 270 + apart * at) for at in range(5)]
         image = np.full((800, 800, 3), 255, np.uint8)
         for x0, y0, x1, y1 in boxes:
             image[y0:y1, x0:x1] = 0
@@ -147,7 +175,7 @@ class Direction(unittest.TestCase):
 
         image, lines = self.aslant(tilt, quarters)
         with mock.patch.object(orientation, "cpu_session"):
-            model = orientation.Orientation(pathlib.Path("."), 1, lambda image: lines)
+            model = orientation.Orientation(pathlib.Path("."), 1, lambda image: lines, unread)
         setattr(model, "scores", classifier)
         return model.page_turn(image)
 
@@ -156,6 +184,14 @@ class Direction(unittest.TestCase):
             for quarters, turn in ((0, 0), (1, 270), (2, 180), (3, 90)):
                 with self.subTest(tilt=tilt, quarters=quarters):
                     self.assertEqual(self.turn_of_a_tilted_page(tilt, quarters), turn)
+
+    def test_a_page_set_level_is_judged_by_its_text_not_by_what_fills_its_corners(self):
+        image, lines = self.aslant(20, apart=90)
+        with mock.patch.object(orientation, "cpu_session"):
+            model = orientation.Orientation(pathlib.Path("."), 1, lambda image: lines, unread)
+        # sure that the whole canvas, which is larger than the picture, stands on its head, and that its text does not
+        setattr(model, "scores", lambda seen: np.eye(4)[2 if min(seen.shape[:2]) > 800 else 0])
+        self.assertEqual(model.page_turn(image), 0)
 
     def test_the_boxes_of_a_tilted_page_are_set_level_with_it(self):
         image, lines = self.aslant(20)
@@ -170,7 +206,7 @@ class Direction(unittest.TestCase):
         """A large page on which the classifier says `whole` about all of it and `of_text` about a part."""
         lines = [np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], np.float32) for x0, y0, x1, y1 in boxes]
         with mock.patch.object(orientation, "cpu_session"):
-            model = orientation.Orientation(pathlib.Path("."), 1, lambda image: lines)
+            model = orientation.Orientation(pathlib.Path("."), 1, lambda image: lines, unread)
         setattr(model, "scores", lambda image: np.array(whole if image.shape[:2] == (1000, 1000) else of_text))
         return model.page_turn(np.zeros((1000, 1000, 3), np.uint8))
 
@@ -186,7 +222,7 @@ class Direction(unittest.TestCase):
         print_ = [(60, y, 940, y + 16) for y in range(60, 800, 30)]
         lines = print_ + [(480, 975, 540, 990)]
         with mock.patch.object(orientation, "cpu_session"):
-            model = orientation.Orientation(pathlib.Path("."), 1, lambda image: [
+            model = orientation.Orientation(pathlib.Path("."), 1, reader=unread, detector=lambda image: [
                 np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], np.float32) for x0, y0, x1, y1 in lines])
         # sure only once the far mark is left out, which makes the part lower than 800
         setattr(model, "scores", lambda image: np.array(

@@ -10,7 +10,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from config import Coreml
+from config import Config, Coreml
 from pipeline.detector import cpu_session, infer, read_yaml, split_wide
 from pipeline.fixed_shapes import best_frames
 from pipeline.inference import on_gpu
@@ -128,3 +128,10 @@ class PPOCRv6Reader:
             shares = tuple((low / total, high / total) for low, high in found) if total else ()
             whole.append(LineRead(reading.text, reading.confidences, shares if len(shares) == len(reading.text) else ()))
         return whole
+
+
+def from_config(config: Config) -> PPOCRv6Reader:
+    """Reader A as the settings have it."""
+    recognizer = config.recognizer
+    return PPOCRv6Reader(config.models.ppocr / "rec", config.cpu.reader_a_threads, recognizer.a_height,
+                         recognizer.a_max_ratio, recognizer.a_batch, recognizer.traditional_only, config.coreml)

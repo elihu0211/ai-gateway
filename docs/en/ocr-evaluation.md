@@ -310,16 +310,17 @@ Corrections and limits come from one set of measurements (2026-12-23): nine clea
 
 | Photograph subset (flattened) | Pages | `pp-ocr` | `hybrid-ocr` |
 | :--- | ---: | ---: | ---: |
-| All (101) | 114 | 39.5 → **36.0%** | 39.7 → **36.2%** |
-| Printed, horizontal (24) | 27 | 11.5 → 8.9% | 12.0 → 9.3% |
-| Vertical (10) | 12 | 25.6 → 23.2% | 26.7 → 23.7% |
-| Handwriting (11) | 12 | 33.5 → 33.1% | 34.0 → 33.3% |
-| Mixed layouts (56) | 63 | 58.9 → 54.4% | 58.9 → 54.5% |
+| All (101) | 114 | 39.5 → **35.9%** | 39.7 → **36.2%** |
+| Printed, horizontal (24) | 27 | 11.5 → 8.9% | 12.1 → 9.3% |
+| Vertical (10) | 12 | 25.5 → 23.3% | 26.7 → 23.9% |
+| Handwriting (11) | 12 | 33.5 → 33.1% | 34.0 → 33.4% |
+| Mixed layouts (56) | 63 | 58.9 → 54.2% | 58.8 → 54.4% |
 
-- **Not every page gains**: of the 101 flattened by `pp-ocr`, the error rate fell by more than 1 point on 39 and rose by more than 1 point on 21 (by more than 5 points, 21 fell and 2 rose; the largest rise was 12).
-- **Why a page has to look photographed**: with the same scans pasted on a white or grey background, or made into screenshots with a toolbar, Vision finds a document just as well, and with only the confidence, corner and area conditions the screenshots' error rate rose by 2.4 points (the toolbar text outside the page was cut off) and the white and grey ones by 0.3 to 0.6. With the angle or side-length condition all three stay within 0.1 points of what they were; card-sized crops on white paper gain 1.9 points, and two pages side by side on a dark background are not affected.
-- **Not adopted: also flattening when line angles spread by 1.5 degrees or more.** It takes the photographs from 36.0 to 35.7%, nearly all of it on one page; 6 of the 38 scans with a few slanted lines added would be flattened by it, and flattening every scan by force takes `pp-ocr` from 33.7 to 34.8%.
-- **Cost**: a flattened page has its direction judged once more, besides Apple Vision's check and the flattening itself (about 0.2 s). On a machine busy with other work, 21 flattened pages read with and without the step took a median of 0.3 s more (about 2.1 s before); it was not timed idle. Slips and notes are looked for only once, before the flattening: looking again on the flat page cost about 1 s more, and on 100 of the 101 flattened pages gave the same text and line boxes; on the other it took something on the page for a sticky note, and both readings had as many wrong characters. A page that is not flattened takes about 0.1 s more (Apple Vision's check is about 50 ms). A CPU process (`OCR_COREML=false`) reading 8 photographs in a row peaked about 0.1 GB higher (1.9 → 2.0 GB), and one photograph of 49 megapixels about 0.3 GB higher (2.0 → 2.2 GB).
+- **Not every page gains**: of the 101 flattened by `pp-ocr`, the error rate fell by more than 1 point on 39 and rose by more than 1 point on 20 (by more than 5 points, 20 fell and 2 rose; the largest rise was 12). On made-up pages with little writing that are also turned, the flat page can come out wavy and read worse.
+- **Numbers**: the text of these pages holds 208 numbers of six digits or more. `pp-ocr` read 171 of them exactly both ways, 30 only with the step, none only without it, and 7 neither way.
+- **Why a page has to look photographed**: with the same scans pasted on a white or grey background, or made into screenshots with a toolbar, Vision finds a document just as well, and with only the confidence, corner and area conditions the screenshots' error rate rose by 2.4 points (the toolbar text outside the page was cut off; measured before what lies around the document was read separately) and the white and grey ones by 0.3 to 0.6. With the angle or side-length condition all three stay within 0.1 points of what they were; card-sized crops on white paper gain 1.9 points, and two pages side by side on a dark background are not affected.
+- **Not adopted: also flattening when line angles spread by 1.5 degrees or more.** It takes another 0.3 points off the photographs, nearly all of it on one page; 6 of the 38 scans with a few slanted lines added would be flattened by it, and flattening every scan by force takes `pp-ocr` from 33.7 to 34.8%.
+- **Cost**: a flattened page is first cut into lines as it was sent, for what lies around the document, then flattened and judged for its direction once more. The 101 flattened photographs read with and without the step back to back took a median of 0.2 s more (2.1 s without). Slips and notes are looked for only once, before the flattening: looking again on the flat page cost about 1 s more, and on all but one flattened page gave the same text and line boxes; on that one it took something on the page for a sticky note, and both readings had as many wrong characters. A page that is not flattened takes about 0.1 s more (Apple Vision's check is about 50 ms). A CPU process (`OCR_COREML=false`) reading 8 photographs in a row peaked about 0.1 GB higher (1.9 → 2.0 GB), and one photograph of 49 megapixels about 0.3 GB higher (3.6 → 3.9 GB).
 
 ## Low-resolution scans and faint writing
 

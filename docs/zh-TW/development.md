@@ -50,7 +50,7 @@ python3 -m unittest discover -s tests
 uv run --project services/ocr python -m unittest discover -s services/ocr/tests
 ```
 
-改了 `/v1/documents` 或 `/v1/ocr` 的欄位或路徑後重產 OpenAPI，否則上面的測試會失敗；[Postman 集合](../postman/)也要一起改，`tests/test_postman.py` 會檢查每個操作都有請求：
+改了對外 API（`/v1/documents`、`/v1/ocr`、Chat Completions）的欄位或路徑後重產 OpenAPI，否則上面的測試會失敗；整份對外 API 的 [`gateway.yaml`](../openapi/gateway.yaml) 由 `services/ocr/openapi_gateway.py` 組成，閘道與 MLX OCR 的部分在那裡手寫。[Postman 集合](../postman/)也要一起改，`tests/test_postman.py` 會檢查每個操作都有請求：
 
 ```bash
 uv run --project services/ocr python services/ocr/export_openapi.py

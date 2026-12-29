@@ -78,15 +78,17 @@ flowchart TB
     R2["去識別化 :8002<br/>規則、OpenCV、Apple Vision"] -->|"要辨識結果"| W["OCR :8001<br/>HTTP、佇列、OCR 引擎"] -->|"auto-ocr 難頁"| MX["MLX OCR :8004<br/>paddleocr-vl、uzhi-ocr"]
   end
   D[("PostgreSQL<br/>金鑰、模型、用量")]
+  H["呼叫端的接收端<br/>選用"]
   C --> E --> gw
   A --> gw
   gw --> sv
   gw --> D
+  sv -.->|"文件完成的 webhook"| H
   style gw fill:transparent,stroke:#3b82f6,stroke-width:1.5px
   style sv fill:transparent,stroke:#10b981,stroke-width:1.5px
 ```
 
-只有閘道面向呼叫端。服務靠只聽本機保護；只有[文件 API](documents-api.md)另外自己向閘道確認金鑰。
+只有閘道面向呼叫端。服務靠只聽本機保護；只有[文件 API](documents-api.md)另外自己向閘道確認金鑰。服務主動對外送的只有 [webhook](documents-api.md#webhook)：只送到管理員登記的網址，不含辨識文字。
 
 OCR 服務裡面分三個行程池：
 
@@ -111,7 +113,7 @@ flowchart LR
 | `full` 行程 | 爭議行第三讀、`kv` 與 `sikadeer-ocr` | HTTP | `services/ocr/src/recognizers/sikadeer_full_reader.py`、`barbet_speed.py` |
 | 去識別化服務 | 在辨識結果中找出個資並塗掉；用 Apple Vision 找人臉與條碼 | 讀頁面：它向本機的 OCR 服務要辨識結果 | `services/redact/` |
 | MLX OCR 服務 | `paddleocr-vl` 與 `uzhi-ocr` 生成整頁文字；`auto-ocr` 升級時呼叫 `paddleocr-vl` | 行框、雙讀、文件 API | `services/mlx-ocr/` |
-| 文件工作 | 整份 PDF 的拆頁、排程、重試、續跑與到期刪除；狀態存服務自己的 SQLite | 把內容寫進閘道資料庫 | `services/ocr/documents/` |
+| 文件工作 | 整份 PDF 的拆頁、排程、重試、續跑與到期刪除，完成時送 webhook；狀態存服務自己的 SQLite | 把內容寫進閘道資料庫 | `services/ocr/documents/` |
 | PostgreSQL | 閘道的狀態 | 輸入與結果（從不寫入） | `scripts/setup.sh`、`scripts/backup.sh` |
 
 ```text

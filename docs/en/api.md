@@ -2,7 +2,7 @@
 
 **English** · [繁體中文](../zh-TW/api.md)
 
-For client developers: which endpoint to call, what to send, what comes back and how to handle errors. Requests ready to import are in the [Postman collection](postman.md), and the machine-readable definitions in [OpenAPI](../openapi/).
+For client developers: which endpoint to call, what to send, what comes back and how to handle errors. Requests ready to import are in the [Postman collection](postman.md), and the machine-readable definitions in [OpenAPI](../openapi/) ([`gateway.yaml`](../openapi/gateway.yaml) is the whole public API). The one document to hand a third party is the [integration specification](integration-spec.md).
 
 ## Choose an endpoint
 
@@ -241,8 +241,9 @@ Exactly one image per request, as a base64 data URI in `image_url`. URLs are not
 | `task` (in `extra_body` with the OpenAI SDK) | `text` (default), `markdown`, `json`, `kv` | `markdown`, `json`: `pp-ocr` and `hybrid-ocr` assemble the recognised lines with the layout and table models, with no language model; `sikadeer-ocr` reads the page with the full model; `apple-vision` uses native document recognition on macOS 26+ with `vision-docs-native` compiled. `kv`: `hybrid-ocr` and `sikadeer-ocr` only. `auto-ocr` has only `text` |
 | `banned_chars` (in `extra_body`) | A string, up to 20,000 characters | `pp-ocr`, `hybrid-ocr` (`text`, `markdown`, `json`): no reader writes any of these characters, on top of the Simplified forms `OCR_LANGUAGES` already keeps out. Use it for forms of a locale the model confuses, such as `凈` in Taiwan. The caller owns the list; the gateway has no locale tables. The decoder that gives a disputed line its third reading generates text and cannot be held to a list: a reading that holds a banned character counts for nothing and the line stays marked |
 | `char_boxes` (in `extra_body`) | `true` or `false` (default) | `pp-ocr`, `hybrid-ocr` (`text`, `markdown`, `json`): adds `lines[].chars`, see below |
-| `response_format` | `{"type": "json_object"}` | `content` becomes a JSON string, see below |
-| `stream` | Not supported | `true` returns 400 |
+| `response_format` | `{"type": "json_object"}` or `{"type": "json_schema", "json_schema": {…}}` | `content` becomes a JSON string: the whole reading, or the fields filled into your schema, see below |
+| `stream` | `true` or `false` (default) | Answers as SSE, see below |
+| `stream_options` | `{"include_usage": true}` | Adds a last chunk that carries `usage` |
 
 The OCR service takes PNG, JPEG, TIFF, WebP, BMP, and HEIC decoded with macOS ImageIO; any other format gets a 400. `paddleocr-vl`, `uzhi-ocr` and `redact` do not decode HEIC. EXIF orientation is applied first. Transparency is laid on white, or on black when what is shown is light; grey levels of 16 bits or floating point are brought down to 8 bits; CMYK, palettes and 1 bit images are converted as usual. A request may be up to 32 MB and an image up to 50 megapixels ([settings](configuration.md#settingsenv)).
 
@@ -252,6 +253,25 @@ A standard `chat.completion`; the recognition result is in `choices[0].message.c
 
 - `finish_reason` `length` means the model output repeated or ran too long; review that page.
 - Token counts in `usage` are always 0.
+
+#### Streaming
+
+With `stream: true` the reply is `chat.completion.chunk` events ending in `data: [DONE]`, read by the OpenAI SDK like any stream. The page is read in full before anything is sent and the text comes in one chunk, so **you do not see words any sooner**; it is there for clients that only read streams. Errors are still HTTP statuses, never something in the middle of a stream. `redact` and the two MLX OCR models support it too.
+
+#### With `response_format` `json_schema`
+
+`content` is an object (as a JSON string) filled into your schema. How to write it, the types and the limits are those of [fields of a form](#fields-of-a-form) on `/v1/ocr`; warnings are in `warnings` at the top level of the reply.
+
+- The model has to find fields: `pp-ocr`, `hybrid-ocr` or `sikadeer-ocr`. `apple-vision` and `auto-ocr` answer 400; `paddleocr-vl` and `uzhi-ocr` do not take it.
+- Without `task`, `pp-ocr` and `hybrid-ocr` use `markdown` and `sikadeer-ocr` uses `kv`.
+
+```python
+reply = client.chat.completions.create(
+    model="hybrid-ocr", messages=messages,
+    response_format={"type": "json_schema", "json_schema": {"name": "form", "schema": {
+        "type": "object", "properties": {"name": {"type": "string", "title": "姓名"}}}}},
+)
+```
 
 #### With `response_format` `json_object`
 
@@ -412,7 +432,7 @@ Causes and fixes are in [Troubleshooting](troubleshooting.md#status-codes).
 | :--- | :--- | :--- | :--- |
 | Gateway `:4000` | `POST /v1/ocr` | Yes | [Read an image or a short document](#the-ocr-endpoint) |
 | | `POST /v1/chat/completions` | Yes | [Read one image](#chat-completions), or [de-identify](redact-api.md) |
-| | `/v1/documents` | Yes | Whole PDFs, asynchronously: the [Documents API](documents-api.md) |
+| | `/v1/documents` | Yes | Whole PDFs, asynchronously, their list and a webhook when one is done: the [Documents API](documents-api.md) |
 | | `GET /v1/models` | Yes | Models this key may use |
 | | `/ui` | Password | Admin UI |
 | | `GET /health/readiness` | No | Includes database status; not public through the Tunnel |

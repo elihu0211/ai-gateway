@@ -285,7 +285,7 @@ services/ocr/
 │   ├── trainer_ctc.py           CTC 微調
 │   └── evaluate.py              用自己的資料比較架構；`--quality` 對照影像品質與錯誤率
 ├── worker.py                    HTTP 介面、行程池、auto-ocr 兩階段路由
-├── documents/                   文件 API：上傳、排程、存放、結果、刪除紀錄
+├── documents/                   文件 API：上傳、排程、存放、結果、刪除紀錄、webhook
 ├── mistral.py                   /v1/ocr 的請求與回應，格式同 Mistral OCR API
 ├── annotation.py                照呼叫端的 JSON Schema 把欄位填成一個物件
 ├── jobs.py                      各行程池執行的工作
@@ -293,7 +293,7 @@ services/ocr/
 ├── fetch.sh                     下載固定版本的模型並核對雜湊
 ├── smoke.py                     對執行中的服務每個模型讀一張
 ├── bench.py、regression.py      壓測與發版迴歸量測
-├── client.py、export_openapi.py 範例客戶端、重產 OpenAPI
+├── client.py、export_openapi.py 範例客戶端、重產 OpenAPI（openapi_gateway.py 是整份對外 API）
 └── run.sh
 ```
 

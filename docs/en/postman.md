@@ -79,8 +79,8 @@ Red and blue stamps count, black ones do not: [rules and limits](api.md#missing-
 
 | Folder | Use | Note |
 | :--- | :--- | :--- |
-| 2. OCR：Chat Completions | Read one image in the OpenAI-compatible format | Takes no PDF |
-| 3. 文件 API (Documents API) | Read long documents | The key needs [access to the Documents API](documents-api.md#1-let-a-key-use-the-documents-api). Send the upload first; it fills in `document_id` |
+| 2. OCR：Chat Completions | Read one image in the OpenAI-compatible format, streaming and fields by JSON Schema included | Takes no PDF |
+| 3. 文件 API (Documents API) | Read long documents and list your own | The key needs [access to the Documents API](documents-api.md#1-let-a-key-use-the-documents-api). Send the upload first; it fills in `document_id` |
 | 4. 去識別化 (de-identification) | Paint out personal data | Have a person check pages that matter |
 | 5. 錯誤 (errors) | See what error answers look like | These answer 4xx on purpose |
 | 6. 直連服務 (direct calls) | Debugging | On the server itself only |

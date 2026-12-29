@@ -155,6 +155,7 @@ See the [Documents API](documents-api.md).
 | `services/<name>/run.sh`, `gateway/run.sh` | Foreground runs for debugging |
 | `scripts/wireguard.sh` | Runs WireGuard in the foreground; `--check` only checks the configuration |
 | `scripts/documents-key.sh` | Makes, or grants access to, a key for the documents API |
+| `scripts/webhook.sh` | Registers, lists, removes and tests the [webhooks](documents-api.md#webhooks) of finished documents |
 | `services/<name>/smoke.py <port>` | One real inference per engine |
 | `services/redact/evaluate.py` | Measures the [recall](redact-spec.md#recall) of de-identification: `generate` draws pages of invented data, `score` counts per kind |
 | `services/ocr/fetch.sh` | Downloads the PP-OCRv6, orientation, layout, table, SikaDeer-Flash and SikaDeer-OCR models at pinned revisions, checks their hashes and fails when one is missing; `setup.sh` calls it |
@@ -193,7 +194,7 @@ See the [Documents API](documents-api.md).
 | `~/macos-ai-gateway/` | Code and configuration (git) |
 | `~/macos-ai-gateway/models/` | Weights, not in version control |
 | `~/macos-ai-gateway/var/` | Files generated at run time, not in version control; with the GPU on, `coreml/` holds the compiled models (about 1.5 GB, safe to delete) |
-| `~/Library/Application Support/macos-ai-gateway/` | `settings.env`, `backups/`, `documents/` (document jobs, not backed up) |
+| `~/Library/Application Support/macos-ai-gateway/` | `settings.env`, `backups/`, `documents/` (document jobs and the webhook registrations `webhooks.json`, not backed up) |
 | `~/Library/Logs/macos-ai-gateway/` | One log per job; rotated above 20 MB by the backup job |
 | `~/Library/Application Support/macos-ai-gateway/allowed_signers` | Who may sign versions for [automatic updates](operations.md#automatic-updates); you create it |
 | `~/Library/Application Support/macos-ai-gateway/wireproxy.conf` | Peers and addresses of WireGuard, without the private key; you create it |

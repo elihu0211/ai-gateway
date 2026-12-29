@@ -84,7 +84,7 @@ remove_all() { # [job to leave alone]
 # by name, not the whole folder: DOCUMENTS_DIR is a setting and may point at a folder with other things in it
 remove_documents() {
   rm -rf -- "$DOCUMENTS_DIR/files" "$DOCUMENTS_DIR/incoming" "$DOCUMENTS_DIR"/documents.db{,-wal,-shm} \
-    "$DOCUMENTS_DIR"/record-key{,.pub}
+    "$DOCUMENTS_DIR"/record-key{,.pub} "$DOCUMENTS_DIR"/webhooks.json
   rmdir -- "$DOCUMENTS_DIR" 2>/dev/null || true
 }
 

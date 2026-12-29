@@ -1,0 +1,37 @@
+# Source: docs/en/integration-spec.md, gateway/config.yaml, deploy/cloudflared.example.yml,
+# services/ocr/documents/webhooks.py (checked 2026-12-29)
+# Seen from a third party: no ports, hosts or hardware
+# Redraw: uv run <draw-layered-diagrams>/scripts/draw.py docs/assets
+title: How a third party connects
+subtitle: (your system only ever talks to one HTTPS address)
+footer: Synchronous calls answer at once; long documents return a job ID and a signed webhook can tell you when done
+bands:
+  - color: blue
+    name: Your system
+    rows:
+      - - {id: app, at: [3, 19], strong: true, text: [Backend service, "OpenAI or Mistral SDK, or HTTP", The key stays on your server]}
+        - {id: receiver, at: [29, 17], text: [Webhook receiver, "Optional · HTTPS", "Verify, then fetch"]}
+  - color: orange
+    name: Network
+    rows:
+      - - {id: entry, at: [3, 19], text: [HTTPS entry, Cloudflare Tunnel or WireGuard]}
+  - color: purple
+    name: API gateway
+    note: Keys · access · limits
+    rows:
+      - - {id: sync, at: [3, 19], strong: true, text: [Synchronous API, "/v1/ocr · /v1/chat/completions", Answers with the result]}
+        - {id: docs, at: [29, 17], text: [Documents API, /v1/documents, "202 job ID · SSE"]}
+  - color: teal
+    name: Processing
+    note: On the provider's host
+    rows:
+      - - {id: engines, at: [3, 19], text: [OCR and de-identification, No third-party model service]}
+        - {id: jobs, at: [29, 17], text: [Background jobs, Pages read one by one, Results expire and are deleted]}
+edges:
+  - {from: app, to: entry, weight: thick, label: Bearer key}
+  - {from: entry, to: sync, weight: thick}
+  - {from: entry.right, to: docs.top}
+  - {from: sync, to: engines, arrow: both}
+  - {from: docs, to: jobs}
+  - {from: jobs.left, to: engines.right}
+  - {from: jobs.right, to: receiver.right, style: dashed, label: [Done notice, signed]}

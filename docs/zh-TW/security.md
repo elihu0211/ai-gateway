@@ -134,6 +134,8 @@ LiteLLM 有兩個環境變數會讓內容開始被記錄，所以 `settings.env`
 - **對外入口沒有限流。** Cloudflare Free 只有[一條速率限制規則，而且只能依 IP 計數](https://developers.cloudflare.com/waf/rate-limiting-rules/)，部署步驟沒有設定它。改由 LiteLLM 限制每把金鑰：新金鑰預設同時 16 件、每分鐘 600 件，可以[另外指定](deploy-server.md#8-發金鑰)。在這個預設之前建的金鑰沒有上限，要自己補設。文件上傳不受閘道的速率限制，只有件數上限。
 - **WireGuard 的對端連得到管理介面與管理 API。** 它不像 Cloudflare Tunnel 能只放行呼叫路徑，只剩登入與金鑰擋著。在對端用防火牆或網路政策限制誰能連，並且不要把主金鑰交給對端。
 - **綁 `127.0.0.1` 不分帳號。** 同一台 Mac 上的任何程式都能不帶金鑰使用推論服務，但看不到別人的文件工作。
+- **服務主動連出去的只有 [webhook](documents-api.md#webhook)。** 只送到管理員用 `scripts/webhook.sh` 登記的 `https://` 網址，請求裡指定不了；不跟轉址、不走系統 proxy。內容是工作編號、狀態、頁數與呼叫端自己給的 `metadata`，沒有檔名與辨識文字。簽章密鑰在文件資料夾的 `webhooks.json`，只有服務帳號讀得到，不進 Time Machine。
+- **閘道的回應標頭帶內部資訊。** `x-litellm-model-api-base` 是服務的本機位址與埠，`x-litellm-version` 是版本（以 LiteLLM 1.113.7 實測）。開給第三方時，建議在對外入口移除這兩個標頭。
 
 ## 記憶體、引擎與惡意檔案
 
@@ -149,7 +151,7 @@ LiteLLM 有兩個環境變數會讓內容開始被記錄，所以 `settings.env`
 | 影像 | 5,000 萬像素 | `OCR_MAX_MEGAPIXELS`、`REDACT_MAX_MEGAPIXELS` |
 | PDF 頁數 | OCR 200 頁、去識別化 20 頁 | `DOCUMENTS_MAX_PAGES`、`REDACT_MAX_PAGES` |
 | 等待的工作 | fast 64、dual 32、full 16 | `OCR_QUEUE_FAST` 等 |
-| 未完成的文件 | 每人 10 件、全部 100 件 | `DOCUMENTS_MAX_ACTIVE_JOBS`、`DOCUMENTS_MAX_QUEUED_JOBS` |
+| 未完成的文件 | 每人 20 件、全部 100 件 | `DOCUMENTS_MAX_ACTIVE_JOBS`、`DOCUMENTS_MAX_QUEUED_JOBS` |
 | 單件工作的時間 | OCR 300 秒、去識別化 900 秒 | `OCR_JOB_TIMEOUT`、`REDACT_JOB_TIMEOUT` |
 | 單一工作行程的記憶體 | fast 與去識別化 4 GB、dual 5 GB、完整版模型 14 GB | `OCR_FAST_MAX_MEMORY_MB` 等 |
 | PDF 解析行程的記憶體 | 1.5 GB，另計於工作行程之外；正在處理 PDF 的每個工作行程各一個 | `PDF_MAX_MEMORY_MB` |

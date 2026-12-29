@@ -134,6 +134,8 @@ Masking logs is not a defence: the filter built into LiteLLM knows the pattern o
 - **The public entry has no rate limit.** Cloudflare Free has [one rate limiting rule, which counts by IP only](https://developers.cloudflare.com/waf/rate-limiting-rules/), and the deployment steps do not set it. LiteLLM limits each key instead: a new one gets 16 requests at a time and 600 a minute unless you [give it others](deploy-server.md#8-issue-keys). Keys made before this default have no limit until you set one. Document uploads are not covered by the gateway's rate limits, only by a number of jobs.
 - **A WireGuard peer reaches the admin UI and the management API.** Unlike Cloudflare Tunnel it cannot let only the calling paths through, so the login and the keys are all that stand in between. Use a firewall or network policy on the peer's side to restrict who can connect, and never give a peer the master key.
 - **`127.0.0.1` does not tell accounts apart.** Any program on the same Mac can use the inference services without a key, though it cannot see other callers' documents.
+- **The one thing the services send out on their own is the [webhook](documents-api.md#webhooks).** Only to an `https://` address the administrator registered with `scripts/webhook.sh`; no request can name one. Redirects are not followed and no system proxy is used. It carries the job ID, status, page counts and the caller's own `metadata`, no file name and no recognised text. The signing secrets are in `webhooks.json` in the documents folder, readable by the service account only and left out of Time Machine.
+- **The gateway's response headers give away internals.** `x-litellm-model-api-base` is the local address and port of a service and `x-litellm-version` the version (seen with LiteLLM 1.113.7). Before third parties call, remove both at the public entry.
 
 ## Memory, engines and hostile files
 
@@ -149,7 +151,7 @@ Masking logs is not a defence: the filter built into LiteLLM knows the pattern o
 | Image | 50 megapixels | `OCR_MAX_MEGAPIXELS`, `REDACT_MAX_MEGAPIXELS` |
 | Pages of a PDF | OCR 200, de-identification 20 | `DOCUMENTS_MAX_PAGES`, `REDACT_MAX_PAGES` |
 | Waiting jobs | fast 64, dual 32, full 16 | `OCR_QUEUE_FAST` and so on |
-| Unfinished documents | 10 per caller, 100 in total | `DOCUMENTS_MAX_ACTIVE_JOBS`, `DOCUMENTS_MAX_QUEUED_JOBS` |
+| Unfinished documents | 20 per caller, 100 in total | `DOCUMENTS_MAX_ACTIVE_JOBS`, `DOCUMENTS_MAX_QUEUED_JOBS` |
 | Time of one job | OCR 300 s, de-identification 900 s | `OCR_JOB_TIMEOUT`, `REDACT_JOB_TIMEOUT` |
 | Memory of one worker process | fast and de-identification 4 GB, dual 5 GB, the full model 14 GB | `OCR_FAST_MAX_MEMORY_MB` and so on |
 | Memory of the PDF parser | 1.5 GB, on top of the worker's; one beside each worker that has a PDF | `PDF_MAX_MEMORY_MB` |

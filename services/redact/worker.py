@@ -12,14 +12,12 @@ Neither pages nor findings are logged.
 import asyncio
 import base64
 import json
-import time
-import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from typing import Any, Literal, Protocol, TypedDict
 
 import redaction
-from aigw import document, errors, upload
+from aigw import completions, document, errors, upload
 from aigw.images import media_type
 from aigw.memory import MB
 from aigw.queueing import (
@@ -39,7 +37,7 @@ from aigw.queueing import (
 from aigw.settings import Redact, load, performance_cores
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ValidationError
 
 import jobs
@@ -111,6 +109,7 @@ class ChatRequest(BaseModel):
     model: str
     messages: list[Message]
     stream: bool = False
+    stream_options: dict[str, Any] | None = None  # include_usage
     # in extra_body with the OpenAI SDK
     entities: list[str] | None = None  # kinds of text to find; omitted: all of redaction.ENTITIES; []: none
     visual: list[str] = []  # what is not text, from redaction.VISUAL
@@ -268,10 +267,15 @@ def list_models() -> dict[str, Any]:
     return {"object": "list", "data": [{"id": MODEL, "object": "model", "owned_by": "local"}]}
 
 
-@app.post("/v1/chat/completions")
-async def chat_completions(request: Request) -> dict[str, Any]:
+@app.post("/v1/chat/completions", response_model=None)
+async def chat_completions(request: Request) -> dict[str, Any] | StreamingResponse:
     async with bodies.admit(request) as place:
-        return await answer(await read_request(request, place, ChatRequest), request)
+        body = await read_request(request, place, ChatRequest)
+        reply = await answer(body, request)
+    if body.stream:
+        return StreamingResponse(completions.events(reply, body.stream_options),
+                                 media_type=completions.STREAM_TYPE, headers=completions.STREAM_HEADERS)
+    return reply
 
 
 @app.post("/v1/redact")
@@ -298,8 +302,6 @@ async def redact_document(request: Request) -> dict[str, Any]:
 async def answer(body: ChatRequest, request: Request) -> dict[str, Any]:
     if body.model.removeprefix("openai/") != MODEL:
         raise HTTPException(404, f"unknown model {body.model}; available: {MODEL}")
-    if body.stream:
-        raise HTTPException(400, "stream is not supported; set stream=false")
     job = plan_of(body)
 
     async def wanted() -> bool:
@@ -314,13 +316,5 @@ async def answer(body: ChatRequest, request: Request) -> dict[str, Any]:
             priority=priority_from_headers(request.headers),
             max_wait=settings.redact_queue_max_wait,
         )
-    return {
-        "id": f"chatcmpl-{uuid.uuid4().hex}",
-        "object": "chat.completion",
-        "created": int(time.time()),
-        "model": MODEL,
-        # one JSON document: the painted image as a data URI, and what was painted
-        "choices": [{"index": 0, "message": {"role": "assistant", "content": json.dumps(result)},
-                     "finish_reason": "stop"}],
-        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-    }
+    # one JSON document: the painted image as a data URI, and what was painted
+    return completions.completion(MODEL, json.dumps(result))

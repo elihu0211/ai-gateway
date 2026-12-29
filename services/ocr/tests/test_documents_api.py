@@ -2,6 +2,7 @@
 
     services/ocr/.venv/bin/python -m unittest discover -s services/ocr/tests
 """
+import ast
 import asyncio
 import hashlib
 import io
@@ -228,6 +229,51 @@ class Api(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((names[0], names.count("page"), names[-1]), ("progress", 2, "done"))
         _, _, again = await self.call("GET", f"/v1/documents/{job['id']}/events")
         self.assertEqual(again.count("event: page"), 2)
+
+    async def test_the_list_is_paged_and_one_callers_own(self):
+        self.documents.max_active = self.documents.max_queued = 10
+        ids = []
+        for number in range(3):
+            _, _, job = await self.upload(metadata=json.dumps({"number": str(number)}))
+            await self.finished(job["id"])
+            ids.append(job["id"])
+        _, _, other = await self.upload(key="sk-bob")
+        _, _, page = await self.call("GET", "/v1/documents?limit=2")
+        self.assertEqual((page["object"], [item["id"] for item in page["data"]], page["has_more"]),
+                         ("list", ids[::-1][:2], True))
+        self.assertEqual((page["first_id"], page["last_id"]), (ids[2], ids[1]))
+        self.assertEqual(page["data"][0]["metadata"], {"number": "2"})
+        self.assertNotIn("page_status", page["data"][0])
+        self.assertNotIn(other["id"], json.dumps(page))
+        await self.call("DELETE", f"/v1/documents/{page['last_id']}")  # the cursor may be gone by the next call
+        _, _, rest = await self.call("GET", f"/v1/documents?limit=2&after={page['last_id']}")
+        self.assertEqual(([item["id"] for item in rest["data"]], rest["has_more"]), ([ids[0]], False))
+        _, _, oldest = await self.call("GET", "/v1/documents?order=asc&limit=1&status=completed")
+        self.assertEqual([item["id"] for item in oldest["data"]], [ids[0]])
+        _, _, empty = await self.call("GET", "/v1/documents?status=failed")
+        self.assertEqual((empty["data"], empty["first_id"], empty["last_id"], empty["has_more"]), ([], None, None, False))
+        for query in ("limit=0", "limit=101", "order=sideways", "status=lost"):
+            status, _, body = await self.call("GET", f"/v1/documents?{query}")
+            self.assertEqual((status, body["error"]["code"]), (422, "invalid_request"), query)
+        status, _, _ = await self.call("GET", "/v1/documents", key=None)
+        self.assertEqual(status, 401)
+
+    async def test_metadata_comes_back_and_is_part_of_the_request(self):
+        wanted = {"case": "A-1", "備註": "虛構"}
+        key = {"Idempotency-Key": "m-1"}
+        _, _, job = await self.upload(headers=key, metadata=json.dumps(wanted))
+        self.assertEqual(job["metadata"], wanted)
+        done = await self.finished(job["id"])
+        _, _, result = await self.call("GET", f"/v1/documents/{job['id']}/result")
+        self.assertEqual((done["metadata"], result["metadata"]), (wanted, wanted))
+        _, headers, again = await self.upload(headers=key, metadata=json.dumps(wanted, ensure_ascii=False))
+        self.assertEqual((again["id"], headers["Idempotent-Replayed"]), (job["id"], "true"))
+        status, _, _ = await self.upload(headers=key, metadata=json.dumps({"case": "A-2"}))
+        self.assertEqual(status, 422)
+        for wrong in ("[1]", "{", json.dumps({"n": 1}), json.dumps({"k" * 65: ""}), json.dumps({"k": "v" * 513}),
+                      json.dumps({str(n): "" for n in range(17)})):
+            status, _, _ = await self.upload(metadata=wrong)
+            self.assertEqual(status, 422, wrong[:40])
 
     async def test_callers_are_kept_apart(self):
         _, _, job = await self.upload()
@@ -463,8 +509,19 @@ class Rendering(unittest.TestCase):
 class Description(unittest.TestCase):
     def test_openapi_files_match_the_code(self):
         for target, text in ((export_openapi.TARGET, export_openapi.dump(worker.app)),
-                             (export_openapi.OCR_TARGET, export_openapi.as_yaml(export_openapi.ocr_spec(worker)))):
+                             (export_openapi.OCR_TARGET, export_openapi.as_yaml(export_openapi.ocr_spec(worker))),
+                             (export_openapi.GATEWAY_TARGET, export_openapi.as_yaml(export_openapi.whole_spec(worker)))):
             self.assertEqual(target.read_text(), text, "run services/ocr/export_openapi.py")
+
+    def test_the_whole_api_names_every_option_the_services_take(self):
+        offered = set(export_openapi.whole_spec(worker)["components"]["schemas"]["ChatRequest"]["properties"])
+        redact = ast.parse((export_openapi.ROOT / "services" / "redact" / "worker.py").read_text())
+        redact_fields = {line.target.id for node in ast.walk(redact)
+                         if isinstance(node, ast.ClassDef) and node.name == "RedactRequest"
+                         for line in node.body
+                         if isinstance(line, ast.AnnAssign) and isinstance(line.target, ast.Name)} - {"file"}
+        self.assertTrue(redact_fields)
+        self.assertLessEqual(redact_fields | set(worker.ChatRequest.model_fields), offered)
 
 
 if __name__ == "__main__":

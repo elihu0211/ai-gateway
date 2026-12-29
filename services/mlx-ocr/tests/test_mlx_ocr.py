@@ -1,6 +1,7 @@
 """Unit tests for services/mlx-ocr/worker.py (no real weights required)."""
 import base64
 import io
+import json
 import pathlib
 import sys
 import types
@@ -66,6 +67,19 @@ class MlxOcrServiceTests(unittest.TestCase):
             )
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["choices"][0]["message"]["content"], "臺北市政府")
+
+    def test_a_stream_is_the_answer_as_events(self) -> None:
+        asked = {"model": "paddleocr-vl", "stream": True,
+                 "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": _png_data_uri()}}]}]}
+        with mock.patch.object(worker, "weights_present", return_value=True), mock.patch.object(
+            worker, "_run_mlx", return_value=("臺北市政府", False)
+        ):
+            resp = self.client.post("/v1/chat/completions", json=asked)
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.headers["content-type"].startswith("text/event-stream"))
+        events = [event for event in resp.text.split("\n\n") if event]
+        self.assertEqual(events[-1], "data: [DONE]")
+        self.assertEqual(json.loads(events[1].removeprefix("data: "))["choices"][0]["delta"], {"content": "臺北市政府"})
 
     def test_ocr_endpoint_mocked(self) -> None:
         with mock.patch.object(worker, "weights_present", return_value=True), mock.patch.object(

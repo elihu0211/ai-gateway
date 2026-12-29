@@ -27,6 +27,7 @@ import worker  # noqa: E402
 from aigw import document  # noqa: E402
 from aigw.queueing import Lane, Overloaded, Rejected  # noqa: E402
 from fastapi import HTTPException, Request  # noqa: E402
+from fastapi.responses import StreamingResponse  # noqa: E402
 from PIL import Image  # noqa: E402
 from test_redaction import line, region  # noqa: E402
 
@@ -186,7 +187,7 @@ class Asked:
 
 async def chat(request: object) -> dict[str, Any]:
     """worker.chat_completions with a stand-in for the request, which needs only `stream()` and `is_disconnected()`."""
-    return await worker.chat_completions(cast(Request, request))
+    return cast(dict[str, Any], await worker.chat_completions(cast(Request, request)))
 
 
 class Inline:
@@ -429,9 +430,20 @@ class TheEndpoint(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_model_name_and_streaming(self):
         self.assertEqual(await self.refused(model="pp-ocr"), 404)
-        self.assertEqual(await self.refused(stream=True), 400)
         reply = await chat(Asked(model="openai/redact"))
         self.assertEqual(reply["model"], "redact")
+        asked = Asked(stream=True, stream_options={"include_usage": True})
+        streamed = await worker.chat_completions(cast(Request, asked))
+        assert isinstance(streamed, StreamingResponse)
+        events = [str(part) async for part in streamed.body_iterator]
+        self.assertEqual(events[-1], "data: [DONE]\n\n")
+        chunks = [json.loads(event.removeprefix("data: ")) for event in events[:-1]]
+        self.assertEqual({chunk["object"] for chunk in chunks}, {"chat.completion.chunk"})
+        said = [json.loads(chunks[1]["choices"][0]["delta"]["content"]), json.loads(reply["choices"][0]["message"]["content"])]
+        for content in said:
+            content.pop("seconds")  # each call took its own time
+        self.assertEqual(said[0], said[1])
+        self.assertEqual((chunks[2]["choices"][0]["finish_reason"], chunks[3]["choices"]), ("stop", []))
 
     async def test_a_body_that_is_not_a_request(self):
         class Garbage(Asked):

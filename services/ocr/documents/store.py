@@ -50,10 +50,15 @@ create index if not exists pages_by_status on pages (status, job_id);
 create table if not exists deletions (
   job_id text primary key, owner text not null, deleted real not null, statement text not null
 );
+-- finished documents a webhook has not yet been told about
+create table if not exists events (
+  id text primary key, job_id text not null, owner text not null, type text not null,
+  created real not null, attempts integer not null default 0, next_attempt real not null
+);
 """
 # columns a database made by an earlier version lacks; an earlier version ignores them, so it can be gone back to
 ADDED = {"sha256": "text", "file_deleted": "real", "results_deleted": "real", "delete_reason": "text",
-         "page_selection": "text"}
+         "page_selection": "text", "metadata": "text"}
 
 
 class IdempotencyConflict(Exception):
@@ -69,6 +74,7 @@ class Store:
                  record_ttl: float = float("inf")):
         self.folder, self.ttl, self.clock = Path(folder), ttl, clock
         self.record_ttl = record_ttl
+        self.notifies: Callable[[str], bool] = lambda owner: False  # whether this owner is told of finished documents
         self.files, self.incoming = self.folder / "files", self.folder / "incoming"
         for path in (self.folder, self.files, self.incoming):
             path.mkdir(parents=True, exist_ok=True)
@@ -109,6 +115,30 @@ class Store:
     def get(self, job_id: str, owner: str) -> dict | None:
         return self._one("select * from jobs where id = ? and owner = ? and expires > ?", job_id, owner, self.clock())
 
+    def list(self, owner: str, limit: int, after: str | None = None, order: str = "desc",
+             status: str | None = None) -> tuple[list[dict], bool]:
+        """A page of this owner's jobs by id, which begins with the time, and whether more follow. `after`: the last
+        id of the page before; it need not exist any more."""
+        sql, values = "select * from jobs where owner = ? and expires > ?", [owner, self.clock()]
+        if status:
+            sql += " and status = ?"
+            values.append(status)
+        if after:
+            sql += " and id < ?" if order == "desc" else " and id > ?"
+            values.append(after)
+        sql += " order by id desc limit ?" if order == "desc" else " order by id limit ?"
+        rows = self._all(sql, *values, limit + 1)
+        return rows[:limit], len(rows) > limit
+
+    def page_counts(self, job_ids: Sequence[str]) -> dict[str, tuple[int, int, int]]:
+        """(completed, failed, lines to review) of each job that has pages, in one query for a whole list."""
+        if not job_ids:
+            return {}
+        marks = ",".join("?" * len(job_ids))
+        rows = self._all("select job_id, sum(status = 'completed') as completed, sum(status = 'failed') as failed,"
+                         f" sum(review) as review from pages where job_id in ({marks}) group by job_id", *job_ids)
+        return {row["job_id"]: (row["completed"], row["failed"], row["review"]) for row in rows}
+
     def pages(self, job_id: str) -> list[dict]:
         return self._all("select * from pages where job_id = ? order by number", job_id)
 
@@ -142,7 +172,8 @@ class Store:
 
     def create(self, owner: str, upload: Path, *, lane: str, model: str, task: str, dpi: int, filename: str,
                media_type: str, size: int, sha256: str, fingerprint: str,
-               idempotency_key: str | None, page_selection: str | None = None) -> tuple[dict, bool]:
+               idempotency_key: str | None, page_selection: str | None = None,
+               metadata: str | None = None) -> tuple[dict, bool]:
         """Takes over the uploaded file. Returns (job, created); created is False for a replay."""
         with self.lock:
             if idempotency_key:
@@ -154,18 +185,19 @@ class Store:
                 for row in self._all("select id from jobs where owner = ? and idempotency_key = ?",
                                      owner, idempotency_key):
                     self._remove(row["id"], "expired")
-            job_id = "doc_" + secrets.token_hex(12)
+            now = self.clock()
+            # the milliseconds first, so that a list in the order of the ids is in the order of the uploads
+            job_id = f"doc_{int(now * 1000):012x}{secrets.token_hex(6)}"
             target = self.source(job_id)
             target.parent.mkdir(mode=0o700)
             upload.replace(target)
-            now = self.clock()
             with self.db:
                 self.db.execute(
                     "insert into jobs (id, owner, status, lane, model, task, dpi, filename, media_type, bytes,"
-                    " sha256, fingerprint, idempotency_key, created, updated, expires, page_selection)"
-                    " values (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " sha256, fingerprint, idempotency_key, created, updated, expires, page_selection, metadata)"
+                    " values (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (job_id, owner, lane, model, task, dpi, filename, media_type, size, sha256, fingerprint,
-                     idempotency_key, now, now, now + self.ttl, page_selection))
+                     idempotency_key, now, now, now + self.ttl, page_selection, metadata))
             created = self.get(job_id, owner)
             if created is None:
                 raise RuntimeError("the job that was just inserted is gone")
@@ -187,6 +219,7 @@ class Store:
         with self.lock:
             with self.db:
                 self.db.execute("delete from pages where job_id = ?", (job_id,))
+                self.db.execute("delete from events where job_id = ?", (job_id,))
                 self.db.execute("update jobs set expires = 0, idempotency_key = null,"
                                 " results_deleted = coalesce(results_deleted, ?),"
                                 " delete_reason = coalesce(delete_reason, ?) where id = ?",
@@ -343,7 +376,25 @@ class Store:
         now = self.clock()
         self.db.execute("update jobs set status = ?, error = ?, updated = ?, expires = ? where id = ?",
                         (status, error, now, now + self.ttl, job_id))
+        job = self._one("select owner from jobs where id = ?", job_id)
+        if job and self.notifies(job["owner"]):  # in the transaction that finishes it, so that a crash loses neither
+            self.db.execute("insert into events (id, job_id, owner, type, created, next_attempt) values (?, ?, ?, ?, ?, ?)",
+                            (f"evt_{secrets.token_hex(12)}", job_id, job["owner"], f"document.{status}", now, now))
         self._discard(job_id)
+
+    # what the webhooks do
+
+    def due_events(self, limit: int) -> list[dict]:
+        return self._all("select * from events where next_attempt <= ? order by next_attempt limit ?", self.clock(), limit)
+
+    def forget_event(self, event_id: str) -> None:
+        with self.lock, self.db:
+            self.db.execute("delete from events where id = ?", (event_id,))
+
+    def retry_event(self, event_id: str, next_attempt: float) -> None:
+        with self.lock, self.db:
+            self.db.execute("update events set attempts = attempts + 1, next_attempt = ? where id = ?",
+                            (next_attempt, event_id))
 
     def recover(self) -> None:
         """After a restart: whatever was in progress is waiting again, and stray files are removed. One that cannot

@@ -1,5 +1,6 @@
 # Source: services/, gateway/config.yaml, lib/aigw/queueing.py, scripts/ (checked 2026-12-26)
-# The auto-ocr edge was checked 2026-12-29 against services/ocr/worker.py
+# The auto-ocr edge was checked 2026-12-29 against services/ocr/worker.py, the webhook edge against
+# services/ocr/documents/webhooks.py
 # Redraw: uv run <draw-layered-diagrams>/scripts/draw.py docs/assets
 title: How a request flows
 subtitle: (runs natively on Mac Studio M5 Max 48 GB)
@@ -9,7 +10,8 @@ bands:
     name: Clients
     rows:
       - - {id: app, at: [7, 15], text: [Your application, any OpenAI SDK]}
-        - {id: admin, at: [27, 15], text: [Administrator, web browser]}
+        - {id: admin, at: [23, 10], text: [Administrator, web browser]}
+        - {id: hook, at: [34, 15], text: [Caller's receiver, Optional · when a document is done]}
   - color: orange
     name: Entry
     note: optional
@@ -58,6 +60,7 @@ edges:
   - {from: gateway, to: mlx, label: "127.0.0.1:8004"}
   - {from: redact.right, to: ocr.left, style: dashed}
   - {from: ocr.right, to: mlx.left, style: dashed, label: auto-ocr}
+  - {from: ocr.top@0.97, to: hook.bottom@0.07, style: dashed, label: webhook}
   - {from: ocr.bottom, to: vision.top}
   - {from: ocr.bottom, to: turn.top}
   - {from: turn.right, to: split.left}

@@ -1,0 +1,37 @@
+# Source: docs/zh-TW/integration-spec.md, gateway/config.yaml, deploy/cloudflared.example.yml,
+# services/ocr/documents/webhooks.py (checked 2026-12-29)
+# Seen from a third party: no ports, hosts or hardware
+# Redraw: uv run <draw-layered-diagrams>/scripts/draw.py docs/assets
+title: 第三方怎麼串接
+subtitle: （你的系統只會碰到一個 HTTPS 位址）
+footer: 同步呼叫直接拿結果；長文件先拿工作 ID，完成時可用簽章 webhook 通知你
+bands:
+  - color: blue
+    name: 你的系統
+    rows:
+      - - {id: app, at: [3, 19], strong: true, text: [後端服務, "OpenAI／Mistral SDK 或 HTTP", 金鑰只放在伺服器端]}
+        - {id: receiver, at: [29, 17], text: [Webhook 接收端, "選用・HTTPS", 驗章後取結果]}
+  - color: orange
+    name: 連線
+    rows:
+      - - {id: entry, at: [3, 19], text: [HTTPS 入口, "Cloudflare Tunnel 或 WireGuard"]}
+  - color: purple
+    name: API 閘道
+    note: 金鑰・權限・上限
+    rows:
+      - - {id: sync, at: [3, 19], strong: true, text: [同步 API, "/v1/ocr・/v1/chat/completions", 當下回結果]}
+        - {id: docs, at: [29, 17], text: [文件 API, /v1/documents, "202 工作 ID・SSE"]}
+  - color: teal
+    name: 處理
+    note: 在提供者的主機上
+    rows:
+      - - {id: engines, at: [3, 19], text: [辨識與去識別化, 影像不送往第三方模型服務]}
+        - {id: jobs, at: [29, 17], text: [背景工作, 逐頁辨識, "結果到期自動刪除"]}
+edges:
+  - {from: app, to: entry, weight: thick, label: Bearer 金鑰}
+  - {from: entry, to: sync, weight: thick}
+  - {from: entry.right, to: docs.top}
+  - {from: sync, to: engines, arrow: both}
+  - {from: docs, to: jobs}
+  - {from: jobs.left, to: engines.right}
+  - {from: jobs.right, to: receiver.right, style: dashed, label: [完成通知, 簽章]}

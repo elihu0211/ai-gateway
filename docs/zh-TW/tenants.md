@@ -2,7 +2,7 @@
 
 從全新安裝的閘道，做到每個租戶有自己的金鑰、模型清單與速率上限。指令以 LiteLLM 1.114.3、沒有企業授權實跑驗證；介面選單名稱可能隨版本不同。
 
-先照[伺服器部署](deploy-server.md)裝好閘道。
+先照[伺服器部署](deploy-server.md)裝好閘道。只用介面、附畫面的步驟見[維運操作手冊](admin-manual.md)。
 
 ## 租戶是什麼
 
@@ -87,7 +87,7 @@ TEAM_ID=貼上team_id
 
 **每一把租戶金鑰都要指定 Team。** 沒指定 Team 的金鑰可以用全部模型，也不受租戶上限。
 
-介面：**Virtual Keys** → **Create New Key**，**Team** 選該租戶。或用指令：
+介面：**Virtual Keys** → **Create New Key**，**Owned By** 選 **Service Account**，**Team** 選該租戶（[畫面](admin-manual.md#4-發金鑰)）。**Owned By** 不要選 **You**：金鑰會掛在你自己的使用者底下，有文件權限時，不同租戶看得到彼此的文件。或用指令：
 
 ```bash
 api /key/generate -d "{\"team_id\": \"$TEAM_ID\", \"key_alias\": \"acme-app\", \"duration\": \"90d\"}"

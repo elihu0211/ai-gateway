@@ -109,7 +109,7 @@ stateDiagram-v2
 | 區塊、段落、詞、字的階層（Vision、Document AI、Textract） | 以行為單位，逐字框可選 | 不做詞層：中文沒有詞界，兩讀仲裁以行為單位 |
 | 輸出 Markdown（Mistral OCR） | `task=markdown`，`/v1/ocr` 的預設 | 採用；版面與表格由模型組合辨識出的行，不由語言模型改寫 |
 | 信心值（各家） | 每行信心值 | 採用，`hybrid-ocr` 另附第二讀法 |
-| 完成通知（Textract 的 SNS） | SSE | 不做 webhook：伺服器要能對外連線 |
+| 完成通知（Textract 的 SNS、OpenAI 的 webhook） | SSE，以及文件 API 的 [webhook](documents-api.md#webhook) | 網址只能由管理員在伺服器上登記：請求裡指定不了，伺服器不會被指使去連外 |
 | 手寫旗標（Azure 的 `isHandwritten`、Textract 的 `TextType`、Document AI 的 `styleInfo`） | 沒有 | 缺口 |
 | 選頁（Vision、Document AI、Azure、Mistral 的 `pages` 類參數） | `/v1/ocr` 與文件 API 的 `pages` | 採用 |
 | 影像品質分數（Document AI） | 每頁的 `quality`：分數、缺陷（字太小、模糊、太淡、太暗、雜訊、字被切掉）與各項量測 | 採用，不用模型量；太淡、太暗、字太小的頁面讀之前先修正（[實測](ocr-evaluation.md#影像品質)）。反光與整份文件被切掉沒有量 |
@@ -135,7 +135,7 @@ stateDiagram-v2
 | :--- | :--- | :--- |
 | 讀到別人的物件 | [OWASP API1](https://api-security.owasp.org/editions/2023/en/0x11-t10) | 依擁有者查詢，別人的回 `404` |
 | 資源被耗盡 | OWASP API4 | 大小、像素、頁數、佇列、件數、時間、記憶體都有上限；文件上傳不受閘道的速率限制，只有件數上限 |
-| 伺服器被指使去連外 | OWASP API7 | 不抓網址 |
+| 伺服器被指使去連外 | OWASP API7 | 不抓請求裡的網址；webhook 只送到管理員登記的網址，不跟轉址 |
 | 管理設定把內容送出去 | 本專案安全問答 | 管理員仍能替團隊設定外部紀錄服務，內容會不會送出沒有實測；管理權限要限縮（[安全問答](security.md#8-litellm-會不會記下檔案或辨識結果)） |
 | 偽裝的檔案型別 | [File Upload Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html) | 依檔頭認格式，不信 `Content-Type` |
 | 檔名帶路徑 | 同上 | 存檔名由伺服器產生，原檔名只供顯示 |
@@ -162,11 +162,10 @@ services/ocr/.venv/bin/python services/ocr/src/evaluate.py labels.jsonl --full-p
 
 | 決定 | 建議 | 需要什麼 |
 | :--- | :--- | :--- |
-| 版本與淘汰政策 | `/v1` 內只加欄位、不改意義；淘汰時送 `Deprecation`（[RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)）與 `Sunset`（[RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)） | 先決定舊版支援多久 |
+| 版本與淘汰政策 | `/v1` 內只加欄位、不改意義（已寫進[串接規格書](integration-spec.md#版本與相容性)）；淘汰時送 `Deprecation`（[RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)）與 `Sunset`（[RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)）尚未實作 | 先決定舊版支援多久（建議至少 6 個月） |
 | 固定的錯誤代碼經閘道送達 | 服務與文件 API 已有固定的 `error.code`；`/v1/ocr` 與 Chat Completions 經閘道後只剩狀態碼 | LiteLLM 支援，或在閘道加一段轉換 |
 | 手寫旗標 | 每行標手寫或印刷 | 分類器與評測資料 |
 | 真實單據評測集 | 上線門檻用自己的文件量 | 虛構個資的樣本與標準答案 |
-| 完成通知 | 暫不做；要做就照 [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md) 簽章 | 對外連線，以及 SSRF 防護 |
 | 去識別化經閘道回 `document.v1` | 先不做；經閘道用 `redact` 模型 | LiteLLM 沒有對應的路由：[格式](document-format.md#尚未做) |
 
 ## 出處

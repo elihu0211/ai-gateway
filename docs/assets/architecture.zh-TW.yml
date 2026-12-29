@@ -1,5 +1,6 @@
 # Source: services/, gateway/config.yaml, lib/aigw/queueing.py, scripts/ (checked 2026-12-26)
-# The auto-ocr edge was checked 2026-12-29 against services/ocr/worker.py
+# The auto-ocr edge was checked 2026-12-29 against services/ocr/worker.py, the webhook edge against
+# services/ocr/documents/webhooks.py
 # Redraw: uv run <draw-layered-diagrams>/scripts/draw.py docs/assets
 title: 一個請求怎麼走
 subtitle: （全部原生跑在一台 Mac Studio M5 Max 48 GB）
@@ -9,7 +10,8 @@ bands:
     name: 呼叫端
     rows:
       - - {id: app, at: [7, 15], text: [你的應用程式, 任何 OpenAI SDK]}
-        - {id: admin, at: [27, 15], text: [管理者, 網頁瀏覽器]}
+        - {id: admin, at: [23, 10], text: [管理者, 網頁瀏覽器]}
+        - {id: hook, at: [34, 15], text: [呼叫端的接收端, 選用・文件完成時]}
   - color: orange
     name: 入口
     note: 選用
@@ -57,6 +59,7 @@ edges:
   - {from: gateway, to: mlx, label: "127.0.0.1:8004"}
   - {from: redact.right, to: ocr.left, style: dashed}
   - {from: ocr.right, to: mlx.left, style: dashed, label: auto-ocr}
+  - {from: ocr.top@0.97, to: hook.bottom@0.07, style: dashed, label: webhook}
   - {from: ocr.bottom, to: vision.top}
   - {from: ocr.bottom, to: turn.top}
   - {from: turn.right, to: split.left}

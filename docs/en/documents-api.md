@@ -2,13 +2,14 @@
 
 **English** · [繁體中文](../zh-TW/documents-api.md)
 
-For callers that send whole PDFs or multi-page images. An upload returns a job ID at once; the server splits the file into pages, reads several at a time, and you follow the progress, fetch the result and delete it. For a single image or a document of up to 5 pages, [`/v1/ocr`](api.md#the-ocr-endpoint) is enough; pages count from 0 there and from 1 here. You need a server installed as in [Deploy a server](deploy-server.md), with the OCR weights. Every field is defined in the [OpenAPI description](../openapi/documents.yaml).
+For callers that send whole PDFs or multi-page images. An upload returns a job ID at once; the server splits the file into pages, reads several at a time, and you follow the progress, fetch the result and delete it. You can also list your documents and be told by [webhook](#webhooks) when one is done. For a single image or a document of up to 5 pages, [`/v1/ocr`](api.md#the-ocr-endpoint) is enough; pages count from 0 there and from 1 here. You need a server installed as in [Deploy a server](deploy-server.md), with the OCR weights. Every field is defined in the [OpenAPI description](../openapi/documents.yaml).
 
 The address is the one of the other endpoints: `http://127.0.0.1:4000` on the server, the public `https://` address from [other machines](deploy-server.md#10-let-other-machines-in).
 
 | Method and path | What it does |
 | :--- | :--- |
 | `POST /v1/documents` | Upload; answers `202` with the job ID |
+| `GET /v1/documents` | [List your documents](#list-your-documents) |
 | `GET /v1/documents/{id}` | Progress and the state of every page |
 | `GET /v1/documents/{id}/events` | Progress as Server-Sent Events |
 | `GET /v1/documents/{id}/result` | The result, `format=json`, `text`, `markdown` or `document.v1` |
@@ -65,7 +66,7 @@ With `format=json` (the default) the answer has this shape; the content is illus
 
 ```json
 {"id": "doc_…", "object": "document.result", "status": "completed", "model": "pp-ocr", "task": "text",
- "error": null, "pages": [{"page": 1, "status": "completed", "text": "Delivery note No.2026-1219\n…"}], "review": []}
+ "metadata": {}, "error": null, "pages": [{"page": 1, "status": "completed", "text": "Delivery note No.2026-1219\n…"}], "review": []}
 ```
 
 **6. Delete.** Without this, the results are deleted by themselves after 24 hours:
@@ -107,17 +108,33 @@ curl -s http://127.0.0.1:4000/v1/documents -H "Authorization: Bearer $OCR_API_KE
 | `task` | `text`, `markdown`, `json`, `kv`; `apple-vision` and `auto-ocr` read `text` only and `pp-ocr` has no `kv`. For `pp-ocr` and `hybrid-ocr`, `markdown` and `json` assemble the recognised lines with the layout and table models | `text` |
 | `dpi` | Resolution PDF pages are rendered at, 72 to 300 | 200 |
 | `pages` | Read only these pages, for example `1-3,5`; they keep their numbers in the file. A page the file does not have makes the job `failed` | all |
+| `metadata` | A JSON object of strings, up to 16 pairs (names of 64 characters, values of 512); given back with the document, its result, the list and webhooks, to match it with your own records | none |
 
 The answer is `202`, a `Location` header, `Retry-After` saying when to ask, and the job:
 
 ```json
 {"id": "doc_5785a2f700069d093cfe87c0", "object": "document", "status": "queued", "model": "hybrid-ocr",
- "task": "text", "filename": "scan.pdf", "bytes": 202394, "pages": {"total": null, "completed": 0, "failed": 0},
+ "task": "text", "filename": "scan.pdf", "bytes": 202394, "metadata": {}, "pages": {"total": null, "completed": 0, "failed": 0},
  "page_status": [], "review_lines": 0, "error": null, "created_at": 1797652000, "updated_at": 1797652000,
  "expires_at": 1797738400}
 ```
 
 **Sending it again does not read it again**: with an `Idempotency-Key` (up to 255 characters), the same key with the same file and fields returns the original job and `Idempotent-Replayed: true`; with anything different it is `422`. A key lasts as long as its job and is private to the caller.
+
+### List your documents
+
+```bash
+curl -s "http://127.0.0.1:4000/v1/documents?limit=20&status=completed" -H "Authorization: Bearer $OCR_API_KEY"
+```
+
+| Parameter | Value | Default |
+| :--- | :--- | :--- |
+| `limit` | 1 to 100 | 20 |
+| `order` | `desc` (newest first) or `asc`, by time of upload | `desc` |
+| `after` | `last_id` of the page before | from the start |
+| `status` | `queued`, `processing`, `completed`, `failed` | all |
+
+The answer is `{"object": "list", "data": [...], "first_id", "last_id", "has_more"}`; each item of `data` is like a single document without `page_status`. Only jobs this key can see and that have not expired are listed.
 
 ## 3. Follow the progress
 
@@ -233,6 +250,26 @@ It passes only with `Good "deletion-record" signature`.
 cat "$HOME/Library/Application Support/macos-ai-gateway/documents/record-key.pub"
 ```
 
+## Webhooks
+
+When a document is done (`completed` or `failed`) the server `POST`s one event to the address registered for the caller, signed as [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks) describes, so `client.webhooks.verify_signature` of the OpenAI SDK verifies it. An event says which document, what became of it and your `metadata`, **never the file name or recognised text**; the format and a verification example are in the [integration specification](integration-spec.md#webhooks).
+
+The administrator registers the address on the server; no request can name one. There is one address for a `user_id`, so the keys need one (`scripts/documents-key.sh new NAME USER_ID`):
+
+```bash
+scripts/webhook.sh set alice https://hooks.example.com/ocr
+```
+
+```bash
+scripts/webhook.sh test alice
+```
+
+`set` prints the signing secret; give it to the receiver over a secure channel. Another `set` changes the address only, `--rotate` replaces the secret. `list` shows them and `remove alice` removes one. No restart is needed; it applies to documents that finish afterwards.
+
+- The address is `https://` (`http://127.0.0.1` for a local test only); redirects are not followed and no system proxy is used.
+- Without a `2xx` the event is sent again after 5 s, 30 s, 2 min, 10 min, 1 h and 3 h, then given up with one warning in the log. A restart of the service loses nothing.
+- Nothing is sent once the document was deleted or has expired. An event may arrive more than once: tell them apart by `webhook-id`.
+
 ## Runnable examples
 
 | File | Needs |
@@ -260,12 +297,12 @@ OCR_API_KEY=sk-... python3 services/ocr/examples/documents.py scan.pdf --format 
 | :--- | :--- | :--- |
 | File size | 50 MB | `413` |
 | Pages | 200 | The job is `failed` |
-| Unfinished jobs of one caller | 10 | `429` with `Retry-After` |
+| Unfinished jobs of one caller | 20 | `429` with `Retry-After` |
 | Unfinished jobs of everybody | 100 | `429` with `Retry-After` |
 
 They can be changed in [the settings](configuration.md#settingsenv). Also:
 
-- The upload (`POST`) is not subject to the gateway's rate and budget limits; the limits above apply. Reads and deletes count towards RPM.
+- The upload (`POST`) and the list (`GET /v1/documents`) are not subject to the gateway's rate and budget limits; the limits above apply to uploads. Reads and deletes of one `{id}` count towards RPM.
 - A blocked or revoked key keeps working for up to 30 seconds.
 - One server has one job database; several servers do not share jobs.
 
@@ -282,7 +319,7 @@ The shape is `{"error": {"message": "...", "type": "...", "code": "...", "retrya
 | 409 | Not finished, nothing could be read, or not deleted yet so there is no record |
 | 413 | File too large |
 | 415 | Not a supported format |
-| 422 | Invalid field value, or an `Idempotency-Key` reused for a different request |
+| 422 | Invalid field value (`metadata` included), or an `Idempotency-Key` reused for a different request |
 | 429 | Too many unfinished jobs, or over the key's RPM |
 | 500 | The gateway cannot reach the OCR service; for `DELETE`, the source file could not be deleted yet |
 | 503 | Model weights missing, the gateway cannot confirm the key right now, or a record cannot be signed |

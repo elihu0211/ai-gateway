@@ -79,8 +79,8 @@ Schema 的寫法與限制見[取回表單欄位](api.md#取回表單欄位)。
 
 | 資料夾 | 用途 | 注意 |
 | :--- | :--- | :--- |
-| 2. OCR：Chat Completions | 用 OpenAI 相容的格式讀一張影像 | 不收 PDF |
-| 3. 文件 API | 讀長文件 | 金鑰要有[文件 API 的權限](documents-api.md#1-讓金鑰可以用文件-api)。先送「1. 上傳」，`document_id` 會自動填入 |
+| 2. OCR：Chat Completions | 用 OpenAI 相容的格式讀一張影像，含串流與照 JSON Schema 取回欄位 | 不收 PDF |
+| 3. 文件 API | 讀長文件、列出自己的文件 | 金鑰要有[文件 API 的權限](documents-api.md#1-讓金鑰可以用文件-api)。先送「1. 上傳」，`document_id` 會自動填入 |
 | 4. 去識別化 | 把個資塗掉 | 重要的頁面要由人看過 |
 | 5. 錯誤 | 看錯誤回應的樣子 | 本來就會得到 4xx |
 | 6. 直連服務 | 除錯 | 只能在伺服器本機用 |

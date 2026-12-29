@@ -50,7 +50,7 @@ The tests of the documents API run the real HTTP service with a stand-in reader 
 uv run --project services/ocr python -m unittest discover -s services/ocr/tests
 ```
 
-After changing a field or path of `/v1/documents` or `/v1/ocr`, regenerate the OpenAPI files, or the tests above fail. Change the [Postman collection](../postman/) too: `tests/test_postman.py` checks that every operation has a request:
+After changing a field or path of the public API (`/v1/documents`, `/v1/ocr`, Chat Completions), regenerate the OpenAPI files, or the tests above fail. [`gateway.yaml`](../openapi/gateway.yaml), the whole public API, is put together by `services/ocr/openapi_gateway.py`; what the gateway and MLX OCR add is written by hand there. Change the [Postman collection](../postman/) too: `tests/test_postman.py` checks that every operation has a request:
 
 ```bash
 uv run --project services/ocr python services/ocr/export_openapi.py

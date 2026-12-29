@@ -155,6 +155,7 @@ Apple Silicon 原生 MLX BF16 VLM 服務（`services/mlx-ocr/`，`paddleocr-vl` 
 | `services/<name>/run.sh`、`gateway/run.sh` | 前景執行，除錯用 |
 | `scripts/wireguard.sh` | 前景執行 WireGuard；加 `--check` 只檢查設定檔 |
 | `scripts/documents-key.sh` | 發一把或授權一把能用文件 API 的金鑰 |
+| `scripts/webhook.sh` | 登記、列出、移除與測試文件完成的 [webhook](documents-api.md#webhook) |
 | `services/<name>/smoke.py <埠>` | 每個引擎實際推論一次 |
 | `services/redact/evaluate.py` | 量去識別化的[召回率](redact-spec.md#召回率)：`generate` 產生虛構個資的頁面，`score` 逐類計分 |
 | `services/ocr/fetch.sh` | 下載固定版本的 PP-OCRv6、方向、版面、表格、SikaDeer-Flash 與 SikaDeer-OCR 模型並核對雜湊，少一個就失敗；`setup.sh` 會呼叫 |
@@ -193,7 +194,7 @@ Apple Silicon 原生 MLX BF16 VLM 服務（`services/mlx-ocr/`，`paddleocr-vl` 
 | `~/macos-ai-gateway/` | 程式與設定（git） |
 | `~/macos-ai-gateway/models/` | 權重，不進版控 |
 | `~/macos-ai-gateway/var/` | 執行時產生的檔案，不進版控；開啟 GPU 時 `coreml/` 放編譯好的模型（約 1.5 GB，可以刪除） |
-| `~/Library/Application Support/macos-ai-gateway/` | `settings.env`、`backups/`、`documents/`（文件工作，不備份） |
+| `~/Library/Application Support/macos-ai-gateway/` | `settings.env`、`backups/`、`documents/`（文件工作與 webhook 登記 `webhooks.json`，不備份） |
 | `~/Library/Logs/macos-ai-gateway/` | 每個工作一份紀錄；超過 20 MB 由備份工作輪替 |
 | `~/Library/Application Support/macos-ai-gateway/allowed_signers` | 誰能簽[自動更新](operations.md#自動更新)的版本；你自己建立 |
 | `~/Library/Application Support/macos-ai-gateway/wireproxy.conf` | WireGuard 的對端與位址，不含私鑰；你自己建立 |

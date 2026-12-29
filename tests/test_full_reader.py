@@ -18,12 +18,14 @@ PAGE = np.zeros((48, 96, 3), np.uint8)
 class GivesMemoryBack(unittest.TestCase):
     def setUp(self):
         self.done: list[str] = []
+        self.speed_up = mock.Mock()  # needs a real decoder: see services/ocr/tests/test_barbet_speed.py
         self.answer = mock.Mock(side_effect=lambda model, images, task: self.did("read", [("字", {"stop": "eos"})] * len(images)))
         for target, name, stub in (
                 (full, "load", lambda *_, **__: ("model", ["字"])), (full, "llm_read", self.answer),
                 (full, "read", lambda *_, **__: self.did("read", {"text": "{}", "stop": "eos"})),
                 (full.torch, "autocast", lambda *_, **__: contextlib.nullcontext()),
-                (full.torch.mps, "empty_cache", lambda: self.did("give back"))):
+                (full.torch.mps, "empty_cache", lambda: self.did("give back")),
+                (full.barbet_speed, "speed_up", self.speed_up)):
             patcher = mock.patch.object(target, name, stub)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -38,6 +40,7 @@ class GivesMemoryBack(unittest.TestCase):
         self.assertEqual(reader.read(PAGE)["text"], "字")
         self.assertEqual(reader.read(PAGE, "kv")["text"], "{}")
         self.assertEqual(self.done, ["read", "give back"] * 3)
+        self.speed_up.assert_called_once_with("model")
 
     def test_after_a_job_that_failed(self):
         self.answer.side_effect = RuntimeError("no")
@@ -50,6 +53,7 @@ class GivesMemoryBack(unittest.TestCase):
             reader = full.SikaDeerFullReader(Path("unused"), "cpu")
         reader.read(PAGE)
         self.assertEqual(self.done, ["read"])
+        self.speed_up.assert_not_called()
 
 
 class Fields(unittest.TestCase):

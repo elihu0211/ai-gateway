@@ -180,6 +180,8 @@ The library versions are the two `rev` values in `services/ocr/pyproject.toml`; 
 uv lock --project services/ocr
 ```
 
+`services/ocr/src/recognizers/barbet_speed.py` replaces, at load time, a few parts of the full model's `barbet/` code and the library's generation loop, only to keep the GPU busy; the output is the same to the bit. After changing the `sikadeer-ocr` version or `full_rev`, run `scripts/test.sh` on an Apple Silicon Mac that has the full weights: `test_barbet_speed.py` compares the changed code with the unchanged one, and skips the decoder check without the weights or the GPU.
+
 Re-measure the [evaluation](ocr-evaluation.md) after changing versions.
 
 ## Add an OCR engine

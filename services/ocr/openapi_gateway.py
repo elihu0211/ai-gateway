@@ -47,9 +47,9 @@ def header(name: str) -> dict:
 HEADERS = {
     "RequestId": {"description": "Quote it when you report a problem", "schema": {"type": "string"}},
     "RetryAfter": {"description": "Seconds to wait before trying again", "schema": {"type": "integer"}},
-    "Limit": {"description": "Requests a minute of the key; also `x-ratelimit-team-limit-requests` for the team",
+    "Limit": {"description": "Requests a minute of the key; also `x-ratelimit-team-limit-requests` for the team. Not on a streamed reply",
               "schema": {"type": "integer"}},
-    "Remaining": {"description": "What is left this minute; also `x-ratelimit-team-remaining-requests`",
+    "Remaining": {"description": "What is left this minute; also `x-ratelimit-team-remaining-requests`. Not on a streamed reply",
                   "schema": {"type": "integer"}},
 }
 RATE_HEADERS = {"x-litellm-call-id": header("RequestId"), "x-ratelimit-api_key-limit-requests": header("Limit"),

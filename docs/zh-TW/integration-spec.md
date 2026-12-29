@@ -67,7 +67,7 @@ sequenceDiagram
 | 檔案 | 只收請求裡的內容（上傳，或 `data:...;base64,` URI）。**不接受網址**，服務不會替你下載 |
 | 逾時 | 含排隊可能要數分鐘，客戶端逾時設 600 秒。經 Cloudflare 時單一請求超過 125 秒會回 524，長文件改用文件 API |
 | 請求編號 | 回應標頭 `x-litellm-call-id`，回報問題時附上 |
-| 用量上限標頭 | `x-ratelimit-api_key-limit-requests`、`-remaining-requests`，以及 `team` 版本（Chat Completions 與 `/v1/ocr`） |
+| 用量上限標頭 | `x-ratelimit-api_key-limit-requests`、`-remaining-requests`，以及 `team` 版本（`/v1/ocr` 與不串流的 Chat Completions；串流回應沒有） |
 | 多餘的欄位 | 忽略回應裡不認得的欄位 |
 
 ## 模型

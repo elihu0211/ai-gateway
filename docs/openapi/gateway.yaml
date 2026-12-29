@@ -2377,11 +2377,12 @@ components:
       schema:
         type: integer
     Limit:
-      description: Requests a minute of the key; also `x-ratelimit-team-limit-requests` for the team
+      description: Requests a minute of the key; also `x-ratelimit-team-limit-requests` for the team. Not on a streamed
+        reply
       schema:
         type: integer
     Remaining:
-      description: What is left this minute; also `x-ratelimit-team-remaining-requests`
+      description: What is left this minute; also `x-ratelimit-team-remaining-requests`. Not on a streamed reply
       schema:
         type: integer
   securitySchemes:

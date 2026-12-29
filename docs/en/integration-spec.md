@@ -67,7 +67,7 @@ sequenceDiagram
 | Files | Only what is in the request (an upload, or a `data:...;base64,` URI). **URLs are not accepted**; the service downloads nothing for you |
 | Timeouts | With queueing an answer can take minutes: set 600 seconds. Through Cloudflare a request over 125 seconds gets a 524, so send long files to the documents API |
 | Request ID | Response header `x-litellm-call-id`; quote it when you report a problem |
-| Limit headers | `x-ratelimit-api_key-limit-requests`, `-remaining-requests`, and the `team` ones (Chat Completions and `/v1/ocr`) |
+| Limit headers | `x-ratelimit-api_key-limit-requests`, `-remaining-requests`, and the `team` ones (`/v1/ocr` and Chat Completions without streaming; a streamed reply has none) |
 | Unknown fields | Ignore fields of a response you do not know |
 
 ## Models

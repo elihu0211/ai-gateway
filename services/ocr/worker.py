@@ -23,21 +23,20 @@ import tempfile
 import time
 import unicodedata
 import urllib.request
-import uuid
 from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from PIL import Image
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
 from pydantic_core import PydanticCustomError
 
 import jobs
 import mistral
-from aigw import document, errors, upload
+from aigw import completions, document, errors, upload
 from aigw.images import media_type
 from aigw.memory import MB, memory_pressure_level
 from aigw.queueing import (
@@ -58,6 +57,7 @@ from aigw.queueing import (
 from aigw.settings import Ocr, load, memory_gb, performance_cores
 from annotation import Annotation
 from documents import api as documents_api
+from documents import webhooks
 from documents.identity import Gateway
 from documents.records import Signer
 from documents.render import MAX_SELECTION, PageRef, select_pages
@@ -525,13 +525,15 @@ class Message(BaseModel):
 
 
 class ResponseFormat(BaseModel):
-    type: Literal["text", "json_object"] = "text"
+    type: Literal["text", "json_object", "json_schema"] = "text"
+    json_schema: dict | None = None  # with json_schema: {"name": ..., "schema": {...}}, the fields wanted
 
 
 class ChatRequest(BaseModel):
     model: str
     messages: list[Message]
     stream: bool = False
+    stream_options: dict | None = None  # include_usage
     response_format: ResponseFormat | None = None
     # markdown and json: layout and tables over the recognised lines; kv needs field extraction by the full model
     task: Literal["text", "markdown", "json", "kv"] = "text"
@@ -704,6 +706,7 @@ async def lifespan(application: FastAPI):
     }
     store = Store(settings.documents_dir, ttl=settings.documents_ttl_hours * 3600,
                   record_ttl=settings.documents_record_days * 86400)
+    notifier = webhooks.Notifier(store, webhooks.Endpoints(settings.documents_dir / webhooks.FILE))
     signer = Signer(settings.documents_dir / "record-key")  # in the folder Time Machine leaves out
     signer.prepare()
     # two runners per dual and full worker keep every worker fed while finished pages wait on other pools
@@ -716,7 +719,9 @@ async def lifespan(application: FastAPI):
         max_queued=settings.documents_max_queued_jobs, unavailable=unavailable, signer=signer,
         full_model=needs_full)
     await scheduler.start()
+    await notifier.start()
     yield
+    await notifier.stop()
     await scheduler.stop()
     for pool in state["pools"].values():
         await pool.close()
@@ -806,7 +811,12 @@ def list_models():
 @app.post("/v1/chat/completions")
 async def chat_completions(request: Request):
     async with bodies.admit(request) as place:
-        return await answer(await read_request(request, place, ChatRequest), request)
+        body = await read_request(request, place, ChatRequest)
+        reply = await answer(body, request)
+    if body.stream:
+        return StreamingResponse(completions.events(reply, body.stream_options),
+                                 media_type=completions.STREAM_TYPE, headers=completions.STREAM_HEADERS)
+    return reply
 
 
 @app.post("/v1/ocr")
@@ -896,10 +906,32 @@ async def read_one(body: ChatRequest, source, request: Request, stamp_fields: Se
     return result
 
 
-async def answer(body: ChatRequest, request: Request):
+def schema_wanted(body: ChatRequest) -> tuple[ChatRequest, Annotation | None]:
+    """`response_format` of type json_schema asks for form fields: the answer is then an object filled from the
+    fields that were read, as `document_annotation` of /v1/ocr is."""
+    wanted = body.response_format
+    if not wanted or wanted.type != "json_schema":
+        return body, None
+    name = model_of(body)
+    annotation = Annotation(wanted.model_dump(), "response_format")
+    if "task" not in body.model_fields_set:  # fields come from the layout models, else from the full model
+        body = body.model_copy(update={"task": "markdown" if structured(name, "markdown") else "kv"})
+    if name in ("apple-vision", "auto-ocr") or body.task != "kv" and not structured(name, body.task):
+        raise HTTPException(400, f"{name} finds no fields with task {body.task}; use pp-ocr or hybrid-ocr with "
+                                 "markdown or json, or hybrid-ocr or sikadeer-ocr with kv")
+    return body, annotation
+
+
+def annotated(annotation: Annotation, result: dict, uri: str, task: str) -> tuple[str, list[dict]]:
+    """-> (the object as JSON, warnings)"""
+    data = upload.decode_uri(uri)
+    out = document.ocr([result], media_type(data[:16]) or "application/octet-stream", data, task)
+    found, warnings = annotation.fill(out["pages"])
+    return json.dumps(found, ensure_ascii=False), out["warnings"] + warnings
+
+
+async def answer(body: ChatRequest, request: Request) -> dict:
     model_of(body)
-    if body.stream:
-        raise HTTPException(400, "stream is not supported; set stream=false")
     urls = [
         part.image_url["url"] if isinstance(part.image_url, dict) else part.image_url
         for message in body.messages if isinstance(message.content, list)
@@ -907,20 +939,17 @@ async def answer(body: ChatRequest, request: Request):
     ]
     if len(urls) != 1:
         raise HTTPException(400, f"exactly one image per request, got {len(urls)}")
+    body, annotation = schema_wanted(body)
     result = await read_one(body, urls[0], request)
     name = result["engine"]
 
-    wants_json = body.response_format and body.response_format.type == "json_object"
-    content = await asyncio.to_thread(json.dumps, result, ensure_ascii=False) if wants_json else result["text"]
-    return {
-        "id": f"chatcmpl-{uuid.uuid4().hex}",
-        "object": "chat.completion",
-        "created": int(time.time()),
-        "model": name,
-        "choices": [{
-            "index": 0,
-            "message": {"role": "assistant", "content": content},
-            "finish_reason": "length" if result.get("stop") in ("cap", "loop") else "stop",
-        }],
-        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-    }
+    extra = {}
+    if annotation:
+        content, warnings = await asyncio.to_thread(annotated, annotation, result, urls[0], body.task)
+        if warnings:  # fields a person has to look at; without them the object looks confirmed
+            extra["warnings"] = warnings
+    elif body.response_format and body.response_format.type == "json_object":
+        content = await asyncio.to_thread(json.dumps, result, ensure_ascii=False)
+    else:
+        content = result["text"]
+    return completions.completion(name, content, "length" if result.get("stop") in ("cap", "loop") else "stop", **extra)

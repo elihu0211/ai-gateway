@@ -50,7 +50,7 @@ The tests of the documents API run the real HTTP service with a stand-in reader 
 uv run --project services/ocr python -m unittest discover -s services/ocr/tests
 ```
 
-After changing a field or path of `/v1/documents` or `/v1/ocr`, regenerate the OpenAPI files, or the tests above fail. Change the [Postman collection](../postman/) too: `tests/test_postman.py` checks that every operation has a request:
+After changing a field or path of the public API (`/v1/documents`, `/v1/ocr`, Chat Completions), regenerate the OpenAPI files, or the tests above fail. [`gateway.yaml`](../openapi/gateway.yaml), the whole public API, is put together by `services/ocr/openapi_gateway.py`; what the gateway and MLX OCR add is written by hand there. Change the [Postman collection](../postman/) too: `tests/test_postman.py` checks that every operation has a request:
 
 ```bash
 uv run --project services/ocr python services/ocr/export_openapi.py
@@ -142,7 +142,7 @@ The automated tests cover queueing, arbitration, the Documents API, de-identific
 | Changed | Check |
 | :--- | :--- |
 | Anything | `scripts/test.sh`, and with the services up `scripts/test.sh --live` |
-| `lib/aigw/`, `pipeline/arbiter.py` | `python3 -m unittest discover -s tests` |
+| `lib/aigw/`, `pipeline/arbiter.py` | `uv run --project services/ocr python -m unittest discover -s tests` |
 | `services/redact/` | `uv run --project services/redact python -m unittest discover -s services/redact/tests`, then `services/redact/smoke.py 8002` Changes to finding names: also `services/redact/evaluate_names.py` with the OCR service running |
 | `services/mlx-ocr/` | `uv run --project services/mlx-ocr python -m unittest discover -s services/mlx-ocr/tests`, then `services/mlx-ocr/smoke.py 8004` with the service up |
 | `documents/` | Both `unittest` sets above, then `services/ocr/examples/documents.py` through the gateway |
@@ -172,9 +172,11 @@ scripts/backup.sh && scripts/setup.sh
 
 `setup.sh` rejects versions that ship without the Admin UI. Database migrations run when the gateway starts; once it starts cleanly, commit and push.
 
+The gateway uses a startup hook of LiteLLM to keep internal addresses and the version from ordinary callers ([security](security.md#9-how-is-inference-kept-apart-from-the-network)). With a version that has no such hooks, or one it cannot attach to, `gateway/run.sh` does not start instead of sending them; change `gateway/hide_internals.py` then. After an upgrade, call `/model/info` once with an ordinary key and once with the master key: `api_base` should read `http://hidden/…` for the first and the real address for the second. Also call `/health` with an ordinary key: it should answer `403`.
+
 ## Upgrade the OCR models
 
-The library versions are the two `rev` values in `services/ocr/pyproject.toml`; the revisions and hashes of the OCR service models are in `services/ocr/fetch.sh` (for the full model `full_rev` and the hash of its `SHA256SUMS`). `services/mlx-ocr/fetch.sh` downloads PaddleOCR-VL and Uzhi-OCR with no pinned revision and no hash check. `barbet/` in the full weights repository contains code that runs on load, so read the diff before changing it. Then relock:
+The library versions are the two `rev` values in `services/ocr/pyproject.toml`; the revisions and hashes of the OCR service models are in `services/ocr/fetch.sh` (for the full model `full_rev` and the hash of its `SHA256SUMS`). `services/mlx-ocr/fetch.sh` downloads PaddleOCR-VL and Uzhi-OCR pinned to a revision and checked by hash. `barbet/` in the full weights repository contains code that runs on load, so read the diff before changing it. Then relock:
 
 ```bash
 uv lock --project services/ocr
@@ -216,6 +218,6 @@ Use `Lane` and `WorkerPool` from `lib/aigw/queueing.py` for admission and worker
 
 ## Ship to the server
 
-GitHub rejects a direct push to `main`: open a pull request and merge it once `ci` passes. Wait for `ci` to pass on `main` too, then run `scripts/update.sh` on the server; one with automatic updates waits for you to [release a version](operations.md#release-a-version). A `v*` tag cannot be moved or deleted once it is pushed. Change documentation in the same commit as the code it describes.
+GitHub rejects a direct push to `main`: open a pull request and merge it once `ci` passes and CodeQL reports no error and no security alert of high severity or above. Wait for `ci` to pass on `main` too, then run `scripts/update.sh` on the server; one with automatic updates waits for you to [release a version](operations.md#release-a-version). A `v*` tag cannot be moved or deleted once it is pushed. Change documentation in the same commit as the code it describes.
 
 The index is `README.md` and `README.zh-TW.md`. Documents exist in `docs/en/` and `docs/zh-TW/`; change both. Architecture images are drawn from the `.yml` files in `docs/assets/`; edit the spec and redraw.

@@ -11,10 +11,10 @@ import io
 import os
 import tempfile
 import time
-import uuid
 from pathlib import Path
 from typing import Any, cast
 
+from aigw import completions
 from aigw.images import FORMATS, PILLOW_NAMES
 from aigw.memory import MB, memory_pressure_level
 from aigw.queueing import (
@@ -29,7 +29,7 @@ from aigw.queueing import (
 )
 from aigw.settings import MlxOcr, load
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel
 
@@ -74,6 +74,7 @@ class ChatRequest(BaseModel):
     messages: list[Message]
     task: str = "text"
     stream: bool = False
+    stream_options: dict[str, Any] | None = None  # include_usage
     max_tokens: int | None = None
 
 
@@ -204,8 +205,8 @@ async def _infer(
     return text, cut, round(elapsed, 3)
 
 
-@app.post("/v1/chat/completions")
-async def chat_completions(request: Request) -> JSONResponse:
+@app.post("/v1/chat/completions", response_model=None)
+async def chat_completions(request: Request) -> JSONResponse | StreamingResponse:
     raw = await request.body()
     if len(raw) > MAX_BODY:
         raise HTTPException(413, f"request body larger than {settings.mlx_ocr_max_body_mb} MB")
@@ -213,8 +214,6 @@ async def chat_completions(request: Request) -> JSONResponse:
     name = body.model.removeprefix("openai/")
     if name not in MODELS:
         raise HTTPException(404, f"unknown model {body.model}; available: {', '.join(MODELS)}")
-    if body.stream:
-        raise HTTPException(400, "stream is not supported; set stream=false")
     if not weights_present(name):
         raise HTTPException(503, f"model weights missing at {MODEL_DIRS[name]}; run services/mlx-ocr/fetch.sh")
     try:
@@ -229,23 +228,11 @@ async def chat_completions(request: Request) -> JSONResponse:
         tenant=tenant_from_headers(request.headers),
         priority=priority_from_headers(request.headers),
     )
-    return JSONResponse(
-        {
-            "id": f"chatcmpl-{uuid.uuid4().hex}",
-            "object": "chat.completion",
-            "created": int(time.time()),
-            "model": name,
-            "choices": [
-                {
-                    "index": 0,
-                    "message": {"role": "assistant", "content": text},
-                    "finish_reason": "length" if cut else "stop",
-                }
-            ],
-            "engine": name,
-            "seconds": seconds,
-        }
-    )
+    reply = completions.completion(name, text, "length" if cut else "stop", engine=name, seconds=seconds)
+    if body.stream:
+        return StreamingResponse(completions.events(reply, body.stream_options),
+                                 media_type=completions.STREAM_TYPE, headers=completions.STREAM_HEADERS)
+    return JSONResponse(reply)
 
 
 @app.post("/v1/ocr")

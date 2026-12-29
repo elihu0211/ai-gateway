@@ -27,7 +27,7 @@
 | `fill` | `black`（預設）、`#RRGGBB` 或 `background` | 框怎麼擦。`#RRGGBB` 塗成指定的單色，例如 `#FFFFFF`；顏色接近紙張或文字時，複核的人看不出哪裡塗過。`background` 會取樣框周圍的紙張，讓欄位看起來像沒填過。見[填補方式](#填補方式) |
 | `dry_run` | `true` 或 `false`（預設） | 只找不塗：`image` 與 `pdf` 為 `null` |
 | `dpi` | 72 到 300，預設 200（`REDACT_PDF_DPI`） | 只用於 PDF：頁面轉圖與辨識的解析度 |
-| `stream` | 不支援 | `true` 回 400 |
+| `stream` | `true` 或 `false`（預設） | 以 SSE 回應：處理完才送出，行為同[辨識的串流](api.md#串流) |
 
 影像格式為 PNG、JPEG、TIFF、WebP、BMP。請求上限 32 MB，影像或 PDF 單頁上限 5000 萬像素，PDF 上限 20 頁（[可調](configuration.md#去識別化服務)）。太大的頁面會被拒絕，不會縮小處理。只收內嵌的 data URI，服務不抓網址。直接呼叫服務的 `POST /v1/redact` 另收 [multipart 上傳](document-format.md#怎麼要求)。
 

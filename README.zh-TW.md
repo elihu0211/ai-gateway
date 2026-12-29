@@ -117,11 +117,13 @@ cd ~/macos-ai-gateway && scripts/service.sh install
 | [架構](docs/zh-TW/architecture.md) | 說明 | 理解元件、排隊與設計取捨 |
 | [各語言架構分工](docs/zh-TW/language-architecture.md) | 說明 | Go、Rust、Swift、C++ 與 Python 在本專案的最佳位置與重構路線 |
 | [伺服器部署](docs/zh-TW/deploy-server.md) | 操作指南 | 把一台 Mac 從空機裝到上線 |
+| [維運操作手冊](docs/zh-TW/admin-manual.md) | 操作指南 | 照畫面做：管理員帳號、租戶、金鑰、停用、紀錄與日常維運 |
 | [管理員帳號與租戶](docs/zh-TW/tenants.md) | 操作指南 | 從個人管理員帳號到各有金鑰的租戶 |
 | [資安與穩定性問答](docs/zh-TW/security.md) | 說明 | 傳輸加密、資料留存、金鑰、記憶體與惡意檔案：做到哪裡、沒做到哪裡 |
 | [維運](docs/zh-TW/operations.md) | 操作指南 | 更新、調校、備份、還原、管帳號 |
 | [故障排除](docs/zh-TW/troubleshooting.md) | 操作指南 | 依看到的現象排除問題 |
 | [開發](docs/zh-TW/development.md) | 操作指南 | 修改、測試、新增服務、升級與發佈 |
+| [第三方串接規格書](docs/zh-TW/integration-spec.md) | 參考 | 交給串接方的一份文件；[整套對外 API 的 OpenAPI](docs/openapi/gateway.yaml) |
 | [API](docs/zh-TW/api.md) | 參考 | 選端點、欄位、錯誤與範例；[OpenAPI](docs/openapi/ocr.yaml) |
 | [用 Postman 呼叫](docs/zh-TW/postman.md) | 操作指南 | 匯入哪些檔案、設定、上傳圖片、取回表單欄位 |
 | [文件 API](docs/zh-TW/documents-api.md) | 操作指南 | 送整份 PDF，追進度、取結果；[OpenAPI](docs/openapi/documents.yaml) |

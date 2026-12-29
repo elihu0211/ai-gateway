@@ -99,6 +99,92 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+    get:
+      tags:
+      - documents
+      summary: The caller's documents, newest first
+      operationId: list_documents_v1_documents_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      - name: after
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          description: '`last_id` of the page before'
+          title: After
+        description: '`last_id` of the page before'
+      - name: order
+        in: query
+        required: false
+        schema:
+          enum:
+          - desc
+          - asc
+          type: string
+          description: By time of upload
+          default: desc
+          title: Order
+        description: By time of upload
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - queued
+            - processing
+            - completed
+            - failed
+            type: string
+          - type: 'null'
+          description: Only documents in this state
+          title: Status
+        description: Only documents in this state
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentList'
+        '401':
+          description: Invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The key may not do this
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Invalid field, or an Idempotency-Key reused for a different request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Model or gateway not available, or the record could not be signed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /v1/documents/{document_id}:
     get:
       tags:
@@ -424,6 +510,13 @@ components:
           - type: 'null'
           title: Pages
           description: 'Pages to read, such as "1-3,5"; omitted: all'
+        metadata:
+          anyOf:
+          - type: string
+            maxLength: 16384
+          - type: 'null'
+          title: Metadata
+          description: A JSON object of up to 16 strings, given back with the document and its webhooks
       type: object
       required:
       - file
@@ -512,13 +605,14 @@ components:
         bytes:
           type: integer
           title: Bytes
+        metadata:
+          additionalProperties:
+            type: string
+          type: object
+          title: Metadata
+          description: What the caller sent with the upload
         pages:
           $ref: '#/components/schemas/PageCount'
-        page_status:
-          items:
-            $ref: '#/components/schemas/PageStatus'
-          type: array
-          title: Page Status
         review_lines:
           type: integer
           title: Review Lines
@@ -538,6 +632,11 @@ components:
           type: integer
           title: Expires At
           description: Unix time after which the job and its results are deleted
+        page_status:
+          items:
+            $ref: '#/components/schemas/PageStatus'
+          type: array
+          title: Page Status
       type: object
       required:
       - id
@@ -547,14 +646,48 @@ components:
       - task
       - filename
       - bytes
+      - metadata
       - pages
-      - page_status
       - review_lines
       - error
       - created_at
       - updated_at
       - expires_at
+      - page_status
       title: Document
+    DocumentList:
+      properties:
+        object:
+          type: string
+          const: list
+          title: Object
+        data:
+          items:
+            $ref: '#/components/schemas/DocumentSummary'
+          type: array
+          title: Data
+        first_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: First Id
+        last_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Last Id
+          description: Give it as `after` for the next page
+        has_more:
+          type: boolean
+          title: Has More
+      type: object
+      required:
+      - object
+      - data
+      - first_id
+      - last_id
+      - has_more
+      title: DocumentList
     DocumentResult:
       properties:
         id:
@@ -589,6 +722,11 @@ components:
           - json
           - kv
           title: Task
+        metadata:
+          additionalProperties:
+            type: string
+          type: object
+          title: Metadata
         error:
           anyOf:
           - type: string
@@ -616,10 +754,95 @@ components:
       - status
       - model
       - task
+      - metadata
       - error
       - pages
       - review
       title: DocumentResult
+    DocumentSummary:
+      properties:
+        id:
+          type: string
+          title: Id
+        object:
+          type: string
+          const: document
+          title: Object
+        status:
+          type: string
+          enum:
+          - queued
+          - processing
+          - completed
+          - failed
+          title: Status
+        model:
+          type: string
+          enum:
+          - hybrid-ocr
+          - pp-ocr
+          - sikadeer-ocr
+          - apple-vision
+          - auto-ocr
+          title: Model
+        task:
+          type: string
+          enum:
+          - text
+          - markdown
+          - json
+          - kv
+          title: Task
+        filename:
+          type: string
+          title: Filename
+        bytes:
+          type: integer
+          title: Bytes
+        metadata:
+          additionalProperties:
+            type: string
+          type: object
+          title: Metadata
+          description: What the caller sent with the upload
+        pages:
+          $ref: '#/components/schemas/PageCount'
+        review_lines:
+          type: integer
+          title: Review Lines
+          description: Lines, or for sikadeer-ocr places, a person still has to check
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        created_at:
+          type: integer
+          title: Created At
+        updated_at:
+          type: integer
+          title: Updated At
+        expires_at:
+          type: integer
+          title: Expires At
+          description: Unix time after which the job and its results are deleted
+      type: object
+      required:
+      - id
+      - object
+      - status
+      - model
+      - task
+      - filename
+      - bytes
+      - metadata
+      - pages
+      - review_lines
+      - error
+      - created_at
+      - updated_at
+      - expires_at
+      title: DocumentSummary
     Error:
       properties:
         error:

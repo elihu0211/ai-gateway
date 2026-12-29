@@ -109,7 +109,7 @@ Limits of one request and one file:
 | A hierarchy of blocks, paragraphs, words and characters (Vision, Document AI, Textract) | Lines, with character boxes on request | No word level: Chinese has no word boundaries and the two readers are arbitrated by line |
 | Markdown output (Mistral OCR) | `task=markdown`, the default of `/v1/ocr` | Adopted; layout and table models arrange the recognised lines, no language model rewrites them |
 | Confidence values (all of them) | One per line | Adopted, and `hybrid-ocr` adds the second reading |
-| Completion notifications (Textract SNS) | SSE | No webhooks: the server would have to call out |
+| Completion notifications (Textract SNS, OpenAI webhooks) | SSE, and [webhooks](documents-api.md#webhooks) of the Documents API | Only the administrator registers an address, on the server: no request can name one, so the server cannot be steered into calling out |
 | A handwriting flag (Azure `isHandwritten`, Textract `TextType`, Document AI `styleInfo`) | None | Gap |
 | Page selection (the `pages` kind of parameter in Vision, Document AI, Azure, Mistral) | `pages` in `/v1/ocr` and the Documents API | Adopted |
 | Image quality scores (Document AI) | `quality` of each page: a score, defects (text too small, blurry, faint, dark, noisy, text cut off) and the measures | Adopted, measured without a model; pages that are faint, dark or small are corrected before they are read ([measured](ocr-evaluation.md#image-quality)). Glare and a document cut off as a whole are not measured |
@@ -162,11 +162,10 @@ None of these is done.
 
 | Decision | Suggestion | What it needs |
 | :--- | :--- | :--- |
-| Versioning and deprecation policy | Within `/v1` only add fields, never change meaning; announce removal with `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)) and `Sunset` ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) | Decide first how long an old version is kept |
+| Versioning and deprecation policy | Within `/v1` only add fields, never change meaning (stated in the [integration specification](integration-spec.md#versions-and-compatibility)); announcing removal with `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)) and `Sunset` ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) is not built | Decide first how long an old version is kept (at least 6 months suggested) |
 | Stable error codes through the gateway | The services and the Documents API have a fixed `error.code`; `/v1/ocr` and Chat Completions keep only the status after the gateway | Support in LiteLLM, or a conversion added to the gateway |
 | Handwriting flag | Mark each line handwritten or printed | A classifier and evaluation data |
 | An evaluation set of real paperwork | Set the bar for release on your own documents | Samples with invented personal data, and their ground truth |
-| Completion notification | Not for now; if added, sign as [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md) does | Outbound connections and SSRF protection |
 | `document.v1` for de-identification through the gateway | Not for now; use the `redact` model through the gateway | LiteLLM has no such route: [format](document-format.md#not-done-yet) |
 
 ## Sources

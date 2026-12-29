@@ -2,7 +2,7 @@
 
 From a freshly installed gateway to tenants that each have their own keys, model list and rate limit. The commands were run against LiteLLM 1.114.3 without an enterprise licence; menu names may differ between versions.
 
-Install the gateway first: [server deployment](deploy-server.md).
+Install the gateway first: [server deployment](deploy-server.md). The steps in the admin UI, with screenshots, are in the [operations manual](admin-manual.md).
 
 ## What a tenant is
 
@@ -87,7 +87,7 @@ TEAM_ID=paste_the_team_id
 
 **Give every tenant key a team.** A key without a team may use every model and has no tenant limit.
 
-In the UI: **Virtual Keys** → **Create New Key**, and choose the tenant under **Team**. Or:
+In the UI: **Virtual Keys** → **Create New Key**, **Owned By** **Service Account**, and the tenant under **Team** ([screens](admin-manual.md#4-issue-a-key)). Do not choose **Owned By: You**: the key is filed under your own user, and with documents access, different tenants then see each other's documents. Or:
 
 ```bash
 api /key/generate -d "{\"team_id\": \"$TEAM_ID\", \"key_alias\": \"acme-app\", \"duration\": \"90d\"}"

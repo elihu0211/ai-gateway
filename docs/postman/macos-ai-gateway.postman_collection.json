@@ -1156,6 +1156,192 @@
        "body": "{\n  \"id\": \"chatcmpl-65500d2eafb9441aaaca7f2c09309a80\",\n  \"created\": 1797983336,\n  \"model\": \"apple-vision\",\n  \"object\": \"chat.completion\",\n  \"choices\": [\n    {\n      \"finish_reason\": \"stop\",\n      \"index\": 0,\n      \"message\": {\n        \"content\": \"{\\\"text\\\": \\\"清運登記表（虛構資料）\\\\n姓名\\\\n王小明\\\\n身分證字號\\\\nA123456789\\\\n聯絡電話\\\\n0912-345-678\\\\n地址\\\\n臺北市信義區松仁路100號7樓\\\\n重量\\\\n230公斤\\\", \\\"lines\\\": [{\\\"text\\\": \\\"清運登記表（虛構資料）\\\", \\\"confidence\\\": 0.5, \\\"bbox\\\": [296, 22, 616, 60]}, {\\\"text\\\": \\\"姓名\\\", \\\"confidence\\\": 1.0, \\\"bbox\\\": [55, 95, 118, 130]}, {\\\"text\\\": \\\"王小明\\\", \\\"confidence\\\": 0.5, \\\"bbox\\\": [299, 95, 392, 130]}, {\\\"text\\\": \\\"身分證字號\\\", \\\"confidence\\\": 1.0, \\\"bbox\\\": [55, 159, 210, 194]}, {\\\"text\\\": \\\"A123456789\\\", \\\"confidence\\\": 0.5, \\\"bbox\\\": [297, 159, 484, 192]}, {\\\"text\\\": \\\"聯絡電話\\\", \\\"confidence\\\": 0.3, \\\"bbox\\\": [55, 223, 179, 259]}, {\\\"text\\\": \\\"0912-345-678\\\", \\\"confidence\\\": 1.0, \\\"bbox\\\": [297, 223, 492, 254]}, {\\\"text\\\": \\\"地址\\\", \\\"confidence\\\": 1.0, \\\"bbox\\\": [55, 287, 118, 322]}, {\\\"text\\\": \\\"臺北市信義區松仁路100號7樓\\\", \\\"confidence\\\": 1.0, \\\"bbox\\\": [299, 287, 700, 322]}, {\\\"text\\\": \\\"重量\\\", \\\"confidence\\\": 1.0, \\\"bbox\\\": [55, 351, 118, 386]}, {\\\"text\\\": \\\"230公斤\\\", \\\"confidence\\\": 0.5, \\\"bbox\\\": [295, 348, 421, 388]}], \\\"model_versions\\\": {\\\"apple_vision\\\": \\\"macOS 27.3.1, revision 3\\\"}, \\\"engine\\\": \\\"apple-vision\\\", \\\"width\\\": 900, \\\"height\\\": 420, \\\"seconds\\\": 0.064}\",\n        \"role\": \"assistant\"\n      },\n      \"provider_specific_fields\": {}\n    }\n  ],\n  \"usage\": {\n    \"completion_tokens\": 0,\n    \"prompt_tokens\": 0,\n    \"total_tokens\": 0\n  }\n}"
       }
      ]
+    },
+    {
+     "name": "串流（SSE）",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"狀態碼 200\", () => {",
+         "    pm.response.to.have.status(200);",
+         "});",
+         "pm.test(\"以 [DONE] 結束\", () => {",
+         "    pm.expect(pm.response.text().trim().endsWith(\"data: [DONE]\")).to.be.true;",
+         "});"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": {
+       "raw": "{{gateway}}/v1/chat/completions",
+       "host": [
+        "{{gateway}}"
+       ],
+       "path": [
+        "v1",
+        "chat",
+        "completions"
+       ]
+      },
+      "description": "`stream: true` 讓只支援串流的客戶端可以用。整頁讀完才送出，文字在一個區塊裡，不會比較快；錯誤仍以 HTTP 狀態回報。",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"model\": \"{{ocr_model}}\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": [\n        {\n          \"type\": \"image_url\",\n          \"image_url\": {\n            \"url\": \"{{sample_image}}\"\n          }\n        }\n      ]\n    }\n  ],\n  \"stream\": true\n}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      }
+     },
+     "response": [
+      {
+       "name": "200（示意）",
+       "originalRequest": {
+        "method": "POST",
+        "header": [
+         {
+          "key": "Content-Type",
+          "value": "application/json"
+         }
+        ],
+        "url": {
+         "raw": "{{gateway}}/v1/chat/completions",
+         "host": [
+          "{{gateway}}"
+         ],
+         "path": [
+          "v1",
+          "chat",
+          "completions"
+         ]
+        },
+        "body": {
+         "mode": "raw",
+         "raw": "{\n  \"model\": \"{{ocr_model}}\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": [\n        {\n          \"type\": \"image_url\",\n          \"image_url\": {\n            \"url\": \"{{sample_image}}\"\n          }\n        }\n      ]\n    }\n  ],\n  \"stream\": true\n}",
+         "options": {
+          "raw": {
+           "language": "json"
+          }
+         }
+        }
+       },
+       "status": "OK",
+       "code": 200,
+       "_postman_previewlanguage": "text",
+       "header": [
+        {
+         "key": "Content-Type",
+         "value": "text/event-stream"
+        }
+       ],
+       "body": "data: {\"id\":\"chatcmpl-0f3a…\",\"object\":\"chat.completion.chunk\",\"created\":1798515788,\"model\":\"pp-ocr\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-0f3a…\",\"object\":\"chat.completion.chunk\",\"created\":1798515788,\"model\":\"pp-ocr\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"清運登記表（虛構資料）\\n姓名\\n王小明\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-0f3a…\",\"object\":\"chat.completion.chunk\",\"created\":1798515788,\"model\":\"pp-ocr\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+      }
+     ]
+    },
+    {
+     "name": "照 JSON Schema 取回欄位（Chat）",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"狀態碼 200\", () => {",
+         "    pm.response.to.have.status(200);",
+         "});",
+         "pm.test(\"content 是物件\", () => {",
+         "    pm.expect(JSON.parse(pm.response.json().choices[0].message.content)).to.be.an(\"object\");",
+         "});"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       }
+      ],
+      "url": {
+       "raw": "{{gateway}}/v1/chat/completions",
+       "host": [
+        "{{gateway}}"
+       ],
+       "path": [
+        "v1",
+        "chat",
+        "completions"
+       ]
+      },
+      "description": "`response_format` 是 `json_schema` 時，`content` 是照 schema 填好的 JSON 字串。欄位用頁面上的標籤找，找不到是 `null`；要人核對的欄位列在回應最外層的 `warnings`。用 `pp-ocr` 或 `hybrid-ocr`。",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"model\": \"{{ocr_model}}\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": [\n        {\n          \"type\": \"image_url\",\n          \"image_url\": {\n            \"url\": \"{{sample_image}}\"\n          }\n        }\n      ]\n    }\n  ],\n  \"response_format\": {\n    \"type\": \"json_schema\",\n    \"json_schema\": {\n      \"name\": \"waste_form\",\n      \"schema\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"name\": {\n            \"type\": \"string\",\n            \"title\": \"\\u59d3\\u540d\"\n          },\n          \"weight_kg\": {\n            \"type\": \"number\",\n            \"title\": \"\\u91cd\\u91cf\"\n          }\n        }\n      }\n    }\n  }\n}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      }
+     },
+     "response": [
+      {
+       "name": "200（示意）",
+       "originalRequest": {
+        "method": "POST",
+        "header": [
+         {
+          "key": "Content-Type",
+          "value": "application/json"
+         }
+        ],
+        "url": {
+         "raw": "{{gateway}}/v1/chat/completions",
+         "host": [
+          "{{gateway}}"
+         ],
+         "path": [
+          "v1",
+          "chat",
+          "completions"
+         ]
+        },
+        "body": {
+         "mode": "raw",
+         "raw": "{\n  \"model\": \"{{ocr_model}}\",\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": [\n        {\n          \"type\": \"image_url\",\n          \"image_url\": {\n            \"url\": \"{{sample_image}}\"\n          }\n        }\n      ]\n    }\n  ],\n  \"response_format\": {\n    \"type\": \"json_schema\",\n    \"json_schema\": {\n      \"name\": \"waste_form\",\n      \"schema\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"name\": {\n            \"type\": \"string\",\n            \"title\": \"\\u59d3\\u540d\"\n          },\n          \"weight_kg\": {\n            \"type\": \"number\",\n            \"title\": \"\\u91cd\\u91cf\"\n          }\n        }\n      }\n    }\n  }\n}",
+         "options": {
+          "raw": {
+           "language": "json"
+          }
+         }
+        }
+       },
+       "status": "OK",
+       "code": 200,
+       "_postman_previewlanguage": "json",
+       "header": [
+        {
+         "key": "Content-Type",
+         "value": "application/json"
+        }
+       ],
+       "body": "{\n  \"id\": \"chatcmpl-0f3a…\",\n  \"object\": \"chat.completion\",\n  \"created\": 1798515788,\n  \"model\": \"pp-ocr\",\n  \"choices\": [\n    {\n      \"index\": 0,\n      \"finish_reason\": \"stop\",\n      \"message\": {\n        \"role\": \"assistant\",\n        \"content\": \"{\\\"name\\\": \\\"王小明\\\", \\\"weight_kg\\\": 230}\"\n      }\n    }\n  ],\n  \"usage\": {\n    \"prompt_tokens\": 0,\n    \"completion_tokens\": 0,\n    \"total_tokens\": 0\n  }\n}"
+      }
+     ]
     }
    ]
   },
@@ -1313,6 +1499,83 @@
        ],
        "cookie": [],
        "body": "{\n  \"id\": \"doc_f713174f77d042469b7107ff\",\n  \"object\": \"document\",\n  \"status\": \"queued\",\n  \"model\": \"apple-vision\",\n  \"task\": \"text\",\n  \"filename\": \"form.png\",\n  \"bytes\": 20960,\n  \"pages\": {\n    \"total\": null,\n    \"completed\": 0,\n    \"failed\": 0\n  },\n  \"page_status\": [],\n  \"review_lines\": 0,\n  \"error\": null,\n  \"created_at\": 1797983336,\n  \"updated_at\": 1797983336,\n  \"expires_at\": 1798069736\n}"
+      }
+     ]
+    },
+    {
+     "name": "列出文件",
+     "event": [
+      {
+       "listen": "test",
+       "script": {
+        "type": "text/javascript",
+        "exec": [
+         "pm.test(\"狀態碼 200\", () => {",
+         "    pm.response.to.have.status(200);",
+         "});",
+         "pm.test(\"是清單\", () => {",
+         "    pm.expect(pm.response.json().object).to.eql(\"list\");",
+         "});"
+        ]
+       }
+      }
+     ],
+     "request": {
+      "method": "GET",
+      "header": [],
+      "url": {
+       "raw": "{{gateway}}/v1/documents?limit=20",
+       "host": [
+        "{{gateway}}"
+       ],
+       "path": [
+        "v1",
+        "documents"
+       ],
+       "query": [
+        {
+         "key": "limit",
+         "value": "20",
+         "description": "1 到 100"
+        }
+       ]
+      },
+      "description": "自己的文件，新的在前。`has_more` 是 `true` 時把 `last_id` 放進 `after` 取下一頁。清單不含逐頁狀態。"
+     },
+     "response": [
+      {
+       "name": "200（示意）",
+       "originalRequest": {
+        "method": "GET",
+        "header": [],
+        "url": {
+         "raw": "{{gateway}}/v1/documents?limit=20",
+         "host": [
+          "{{gateway}}"
+         ],
+         "path": [
+          "v1",
+          "documents"
+         ],
+         "query": [
+          {
+           "key": "limit",
+           "value": "20",
+           "description": "1 到 100"
+          }
+         ]
+        }
+       },
+       "status": "OK",
+       "code": 200,
+       "_postman_previewlanguage": "json",
+       "header": [
+        {
+         "key": "Content-Type",
+         "value": "application/json"
+        }
+       ],
+       "body": "{\n  \"object\": \"list\",\n  \"data\": [\n    {\n      \"id\": \"doc_01a2bfe50e94de22fe79e763\",\n      \"object\": \"document\",\n      \"status\": \"completed\",\n      \"model\": \"pp-ocr\",\n      \"task\": \"text\",\n      \"filename\": \"scan.pdf\",\n      \"bytes\": 202394,\n      \"metadata\": {\n        \"order\": \"A-1001\"\n      },\n      \"pages\": {\n        \"total\": 3,\n        \"completed\": 3,\n        \"failed\": 0\n      },\n      \"review_lines\": 0,\n      \"error\": null,\n      \"created_at\": 1798515789,\n      \"updated_at\": 1798515801,\n      \"expires_at\": 1798602201\n    }\n  ],\n  \"first_id\": \"doc_01a2bfe50e94de22fe79e763\",\n  \"last_id\": \"doc_01a2bfe50e94de22fe79e763\",\n  \"has_more\": false\n}"
       }
      ]
     },

@@ -50,7 +50,7 @@ python3 -m unittest discover -s tests
 uv run --project services/ocr python -m unittest discover -s services/ocr/tests
 ```
 
-改了 `/v1/documents` 或 `/v1/ocr` 的欄位或路徑後重產 OpenAPI，否則上面的測試會失敗；[Postman 集合](../postman/)也要一起改，`tests/test_postman.py` 會檢查每個操作都有請求：
+改了對外 API（`/v1/documents`、`/v1/ocr`、Chat Completions）的欄位或路徑後重產 OpenAPI，否則上面的測試會失敗；整份對外 API 的 [`gateway.yaml`](../openapi/gateway.yaml) 由 `services/ocr/openapi_gateway.py` 組成，閘道與 MLX OCR 的部分在那裡手寫。[Postman 集合](../postman/)也要一起改，`tests/test_postman.py` 會檢查每個操作都有請求：
 
 ```bash
 uv run --project services/ocr python services/ocr/export_openapi.py
@@ -142,7 +142,7 @@ CI 不放任何密鑰，因此用 `SKIP_GATED_MODELS=1` 略過需要授權下載
 | 改了什麼 | 驗什麼 |
 | :--- | :--- |
 | 任何改動 | `scripts/test.sh`，服務已啟動時再跑 `scripts/test.sh --live` |
-| `lib/aigw/`、`pipeline/arbiter.py` | `python3 -m unittest discover -s tests` |
+| `lib/aigw/`、`pipeline/arbiter.py` | `uv run --project services/ocr python -m unittest discover -s tests` |
 | `services/redact/` | `uv run --project services/redact python -m unittest discover -s services/redact/tests`，再在 OCR 服務執行中跑 `services/redact/smoke.py 8002`。改到姓名偵測另跑 `services/redact/evaluate_names.py` |
 | `services/mlx-ocr/` | `uv run --project services/mlx-ocr python -m unittest discover -s services/mlx-ocr/tests`，服務已啟動時再跑 `services/mlx-ocr/smoke.py 8004` |
 | `documents/` | 上面兩組 `unittest`，再經閘道跑一次 `services/ocr/examples/documents.py` |
@@ -172,9 +172,11 @@ scripts/backup.sh && scripts/setup.sh
 
 `setup.sh` 會擋掉沒附 Admin UI 的版本。啟動閘道時資料表遷移自動套用，確認能啟動後提交推送。
 
+閘道靠 LiteLLM 的啟動掛鉤，不讓一般呼叫端看到內部位址與版本（[安全](security.md#9-推論層與外部網路怎麼隔開)）。新版沒有掛鉤，或掛不上去，`gateway/run.sh` 就起不來，不會默默把它們送出去；這時改 `gateway/hide_internals.py`。升級後用一般金鑰與主金鑰各打一次 `/model/info`：前者的 `api_base` 應是 `http://hidden/…`，後者是原位址。另用一般金鑰打一次 `/health`，應得到 `403`。
+
 ## 升級 OCR 模型
 
-函式庫版本是 `services/ocr/pyproject.toml` 裡兩個 `rev`；OCR 服務模型的權重版本和雜湊在 `services/ocr/fetch.sh`（完整版的 `full_rev` 與它的 `SHA256SUMS` 的雜湊）。`services/mlx-ocr/fetch.sh` 下載 PaddleOCR-VL 與 Uzhi-OCR，沒有固定 revision，也不核對雜湊。完整版權重 repo 的 `barbet/` 含載入時會執行的程式，換版前先看差異。改完重產鎖檔：
+函式庫版本是 `services/ocr/pyproject.toml` 裡兩個 `rev`；OCR 服務模型的權重版本和雜湊在 `services/ocr/fetch.sh`（完整版的 `full_rev` 與它的 `SHA256SUMS` 的雜湊）。`services/mlx-ocr/fetch.sh` 下載 PaddleOCR-VL 與 Uzhi-OCR，固定 revision 並核對雜湊。完整版權重 repo 的 `barbet/` 含載入時會執行的程式，換版前先看差異。改完重產鎖檔：
 
 ```bash
 uv lock --project services/ocr
@@ -216,6 +218,6 @@ OCR 服務的引擎：
 
 ## 發佈到伺服器
 
-GitHub 不接受直接推送到 `main`：開 PR，`ci` 通過後合併。等 `main` 上的 `ci` 也通過，再到伺服器執行 `scripts/update.sh`；開了自動更新的伺服器則等你[發布版本](operations.md#發布版本)。`v*` 標籤推上去後不能改也不能刪。文件和它描述的程式在同一個提交裡改。
+GitHub 不接受直接推送到 `main`：開 PR，`ci` 通過、且 CodeQL 沒有找到錯誤與高風險以上的安全警告後合併。等 `main` 上的 `ci` 也通過，再到伺服器執行 `scripts/update.sh`；開了自動更新的伺服器則等你[發布版本](operations.md#發布版本)。`v*` 標籤推上去後不能改也不能刪。文件和它描述的程式在同一個提交裡改。
 
 索引是 `README.md` 與 `README.zh-TW.md`。文件有 `docs/en/`、`docs/zh-TW/` 兩份，一起改。架構圖由 `docs/assets/` 的 `.yml` 畫出，改規格再重畫。

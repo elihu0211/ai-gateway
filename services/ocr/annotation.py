@@ -21,29 +21,30 @@ _KINDS = ("string", "number", "integer", "object")
 _AMOUNT = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 
-def _refuse(why: str) -> HTTPException:
-    return HTTPException(400, f"{OPTION}: {why}")
-
-
 class Annotation:
     """The part of a JSON Schema that is used here, checked before a page is read."""
 
-    def __init__(self, given: Mapping[str, Any]):
+    def __init__(self, given: Mapping[str, Any], option: str = OPTION):
+        """`option`: the field of the request the schema came in, for the errors."""
+        self.option = option
         wrapped = given.get("json_schema")
         schema = wrapped.get("schema") if isinstance(wrapped, Mapping) else None
         if given.get("type") != "json_schema" or not isinstance(schema, Mapping):
-            raise _refuse('{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}} is required')
+            raise self._refuse('{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}} is required')
         self.root = schema
         self.count = 0
         self.tree = self._node(schema, "", 0)
         if self.tree["kind"] != "object":
-            raise _refuse("the schema has to describe an object")
+            raise self._refuse("the schema has to describe an object")
+
+    def _refuse(self, why: str) -> HTTPException:
+        return HTTPException(400, f"{self.option}: {why}")
 
     def _node(self, given: Any, path: str, depth: int) -> dict[str, Any]:
         """A schema -> {kind, labels, enum, properties, rest}; what cannot be filled from fields is refused."""
         self.count += 1
         if self.count > MAX_PROPERTIES or depth > MAX_DEPTH:
-            raise _refuse(f"up to {MAX_PROPERTIES} properties, nested up to {MAX_DEPTH} deep")
+            raise self._refuse(f"up to {MAX_PROPERTIES} properties, nested up to {MAX_DEPTH} deep")
         schema = given
         labels = [schema.get(name) for name in ("title", "description")] if isinstance(schema, Mapping) else []
         for _ in range(MAX_DEPTH):  # what the SDK helpers write for an optional or a nested value
@@ -59,19 +60,19 @@ class Annotation:
                 break
         where = path or "the schema"
         if not isinstance(schema, Mapping):
-            raise _refuse(f"{where}: one type is required")
+            raise self._refuse(f"{where}: one type is required")
         kinds = schema.get("type", "object" if "properties" in schema else "string")
         kinds = [kind for kind in (kinds if isinstance(kinds, list) else [kinds]) if kind != "null"]
         if len(kinds) != 1 or kinds[0] not in _KINDS:
-            raise _refuse(f"{where}: type has to be one of {', '.join(_KINDS)}; lists and checkboxes are not read as fields")
+            raise self._refuse(f"{where}: type has to be one of {', '.join(_KINDS)}; lists and checkboxes are not read as fields")
         node: dict[str, Any] = {"kind": kinds[0], "enum": schema.get("enum"),
                                 "labels": [label[:MAX_LABEL] for label in labels if isinstance(label, str)]}
         if node["enum"] is not None and not isinstance(node["enum"], list):
-            raise _refuse(f"{where}: enum has to be a list")
+            raise self._refuse(f"{where}: enum has to be a list")
         if node["kind"] == "object":
             properties, rest = schema.get("properties", {}), schema.get("additionalProperties")
             if not isinstance(properties, Mapping):
-                raise _refuse(f"{where}: properties has to be an object")
+                raise self._refuse(f"{where}: properties has to be an object")
             node["properties"] = {name: self._node(part, f"{path}.{name}".lstrip("."), depth + 1)
                                   for name, part in properties.items()}
             # an object that names nothing asks for whatever there is
@@ -80,7 +81,7 @@ class Annotation:
             node["rest"] = None if rest is False else self._node({} if rest is True else rest, f"{where} (others)",
                                                                  depth + 1)
             if node["rest"] and node["rest"]["kind"] == "object":
-                raise _refuse(f"{where}: additionalProperties cannot be objects")
+                raise self._refuse(f"{where}: additionalProperties cannot be objects")
         return node
 
     def _definition(self, reference: str) -> Any:

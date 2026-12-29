@@ -30,18 +30,28 @@ def to_check(result: dict) -> list[dict]:
     return places
 
 
-def document(job: dict, pages: list[dict]) -> dict:
-    count = {status: sum(p["status"] == status for p in pages) for status in ("completed", "failed")}
+def metadata(job: dict) -> dict:
+    """What the caller sent with the upload, to find the document in their own records."""
+    return json.loads(job["metadata"]) if job.get("metadata") else {}
+
+
+def summary(job: dict, completed: int, failed: int, review: int) -> dict:
+    """A job without the state of each page, as the list gives it."""
     return {
         "id": job["id"], "object": "document", "status": job["status"], "model": job["model"], "task": job["task"],
-        "filename": job["filename"], "bytes": job["bytes"],
-        "pages": {"total": job["pages"], **count},
-        "page_status": [{"page": p["number"], "status": p["status"], "review_lines": p["review"], "error": p["error"]}
-                        for p in pages],
-        "review_lines": sum(p["review"] for p in pages),
+        "filename": job["filename"], "bytes": job["bytes"], "metadata": metadata(job),
+        "pages": {"total": job["pages"], "completed": completed, "failed": failed},
+        "review_lines": review,
         "error": job["error"],
         "created_at": int(job["created"]), "updated_at": int(job["updated"]), "expires_at": int(job["expires"]),
     }
+
+
+def document(job: dict, pages: list[dict]) -> dict:
+    count = {status: sum(p["status"] == status for p in pages) for status in ("completed", "failed")}
+    return {**summary(job, count["completed"], count["failed"], sum(p["review"] for p in pages)),
+            "page_status": [{"page": p["number"], "status": p["status"], "review_lines": p["review"],
+                             "error": p["error"]} for p in pages]}
 
 
 def _read(pages: list[dict]) -> list[dict]:
@@ -53,7 +63,7 @@ def as_json(job: dict, pages: list[dict]) -> dict:
     read = _read(pages)
     review = [{"page": page["page"], **place} for page in read for place in to_check(page)]
     return {"id": job["id"], "object": "document.result", "status": job["status"], "model": job["model"],
-            "task": job["task"], "error": job["error"], "pages": read, "review": review}
+            "task": job["task"], "metadata": metadata(job), "error": job["error"], "pages": read, "review": review}
 
 
 def as_text(pages: list[dict]) -> str:

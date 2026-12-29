@@ -1,0 +1,2392 @@
+openapi: 3.1.0
+info:
+  title: macos-ai-gateway API
+  version: 1.0.0
+  description: 'OCR, document processing and de-identification behind one gateway, in the shapes of OpenAI''s Chat
+
+    Completions, Mistral''s OCR API and Standard Webhooks. Every request needs a virtual key, sent as
+
+    `Authorization: Bearer <key>`; only `/health/liveliness` needs none. Files are sent inline or uploaded: no request
+
+    names a URL the server would fetch.
+
+
+    Errors come in two shapes. The gateway''s own (GatewayError: a bad key, a model the key may not use, a rate
+    limit, and
+
+    every error of Chat Completions and `/v1/ocr`) has the HTTP status as `code`. The documents service''s (Error)
+    has a
+
+    `code` that does not change between releases. Branch on the HTTP status first.
+
+
+    Guide: docs/en/integration-spec.md and docs/zh-TW/integration-spec.md.'
+  license:
+    name: MIT
+servers:
+- url: https://{host}
+  description: The address your administrator gives you
+  variables:
+    host:
+      default: ai.example.com
+paths:
+  /v1/chat/completions:
+    post:
+      tags:
+      - chat
+      summary: Read one image, or de-identify one image or PDF
+      operationId: chat_completions
+      security:
+      - HTTPBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+            example:
+              model: pp-ocr
+              messages:
+              - role: user
+                content:
+                - type: image_url
+                  image_url:
+                    url: data:image/png;base64,iVBORw0KGgo...
+      responses:
+        '200':
+          description: 'The answer, or with `stream` its events, ending with `data: [DONE]`'
+          headers:
+            x-litellm-call-id:
+              $ref: '#/components/headers/RequestId'
+            x-ratelimit-api_key-limit-requests:
+              $ref: '#/components/headers/Limit'
+            x-ratelimit-api_key-remaining-requests:
+              $ref: '#/components/headers/Remaining'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatCompletion'
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/ChatCompletionChunk'
+        '400':
+          description: The request or the image has a problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '401':
+          description: Invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '403':
+          description: The key may not use this model, or there is no such model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '413':
+          description: Too large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '422':
+          description: Invalid field
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '429':
+          description: A limit of the key or team, or the queue is full
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '503':
+          description: Model files missing, or a worker being replaced
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+  /v1/models:
+    get:
+      tags:
+      - models
+      summary: The models this key may use
+      operationId: list_models
+      security:
+      - HTTPBearer: []
+      responses:
+        '200':
+          description: The models
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelList'
+        '401':
+          description: Invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+  /health/liveliness:
+    get:
+      tags:
+      - health
+      summary: Whether the gateway is up
+      operationId: liveliness
+      security: []
+      responses:
+        '200':
+          description: Up; it says nothing about the models
+          content:
+            application/json:
+              schema:
+                type: string
+  /v1/ocr:
+    post:
+      tags:
+      - ocr
+      summary: Read an image or a short PDF
+      operationId: ocr
+      security:
+      - HTTPBearer: []
+      description: Up to 5 pages a request, unless the server sets OCR_SYNC_MAX_PAGES.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OcrRequest'
+            example:
+              model: pp-ocr
+              document:
+                type: document_url
+                document_url: data:application/pdf;base64,JVBERi0xLjQK...
+              pages:
+              - 0
+              - 1
+              extra_body:
+                task: markdown
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OcrUpload'
+            encoding:
+              document_annotation_format:
+                contentType: application/json
+              extra_body:
+                contentType: application/json
+      responses:
+        '200':
+          description: What was read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OcrAnswer'
+          headers:
+            x-litellm-call-id:
+              $ref: '#/components/headers/RequestId'
+            x-ratelimit-api_key-limit-requests:
+              $ref: '#/components/headers/Limit'
+            x-ratelimit-api_key-remaining-requests:
+              $ref: '#/components/headers/Remaining'
+        '400':
+          description: The request or the file has a problem, or an option is not supported
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '401':
+          description: Invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '403':
+          description: The key may not use this model, or there is no such model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '413':
+          description: Too large, or too many pages
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '415':
+          description: Not a PDF or a supported image
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '422':
+          description: Invalid field
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '429':
+          description: Queue full, or a limit of the key reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+        '503':
+          description: Model files missing, or a worker being replaced
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+  /v1/documents:
+    post:
+      tags:
+      - documents
+      summary: Upload a document
+      description: Store the file and return at once. Pages are then read in the background, several at a time.
+      operationId: create_document_v1_documents_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            minLength: 1
+            maxLength: 255
+          - type: 'null'
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_create_document_v1_documents_post'
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+          headers:
+            Retry-After:
+              description: Seconds to wait before asking how far it is
+              schema:
+                type: integer
+        '400':
+          description: The request or the file has a problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The key may not do this
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Too large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Not a PDF or a supported image
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Invalid field, or an Idempotency-Key reused for a different request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many unfinished documents
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Model or gateway not available, or the record could not be signed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    get:
+      tags:
+      - documents
+      summary: The caller's documents, newest first
+      operationId: list_documents_v1_documents_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      - name: after
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          description: '`last_id` of the page before'
+          title: After
+        description: '`last_id` of the page before'
+      - name: order
+        in: query
+        required: false
+        schema:
+          enum:
+          - desc
+          - asc
+          type: string
+          description: By time of upload
+          default: desc
+          title: Order
+        description: By time of upload
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - queued
+            - processing
+            - completed
+            - failed
+            type: string
+          - type: 'null'
+          description: Only documents in this state
+          title: Status
+        description: Only documents in this state
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentList'
+        '401':
+          description: Invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The key may not do this
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Invalid field, or an Idempotency-Key reused for a different request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Model or gateway not available, or the record could not be signed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/documents/{document_id}:
+    get:
+      tags:
+      - documents
+      summary: Progress and state of every page
+      operationId: get_document_v1_documents__document_id__get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Document Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+          headers:
+            Retry-After:
+              description: Seconds to wait before asking again; only while the document is queued or processing
+              schema:
+                type: integer
+        '401':
+          description: Invalid API key, or one that may not use documents
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/GatewayError'
+                - $ref: '#/components/schemas/Error'
+        '403':
+          description: The key may not do this
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such document for this caller
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: A rate limit of the key or team
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '503':
+          description: Model or gateway not available, or the record could not be signed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags:
+      - documents
+      summary: Cancel and delete
+      description: 'Stops the remaining pages and removes the file and every result. Confirmed only when the file
+        is gone,
+
+        and then answered with the signed record of it.'
+      operationId: delete_document_v1_documents__document_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Document Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deleted'
+        '401':
+          description: Invalid API key, or one that may not use documents
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/GatewayError'
+                - $ref: '#/components/schemas/Error'
+        '403':
+          description: The key may not do this
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such document for this caller
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: A rate limit of the key or team
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '500':
+          description: The file could not be deleted yet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Model or gateway not available, or the record could not be signed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/documents/{document_id}/events:
+    get:
+      tags:
+      - documents
+      summary: Progress as Server-Sent Events
+      operationId: document_events_v1_documents__document_id__events_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Document Id
+      responses:
+        '200':
+          description: Events page, progress, done and deleted
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '401':
+          description: Invalid API key, or one that may not use documents
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/GatewayError'
+                - $ref: '#/components/schemas/Error'
+        '403':
+          description: The key may not do this
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such document for this caller
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: A rate limit of the key or team
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '503':
+          description: Model or gateway not available, or the record could not be signed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/documents/{document_id}/result:
+    get:
+      tags:
+      - documents
+      summary: The recognised text
+      operationId: document_result_v1_documents__document_id__result_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Document Id
+      - name: format
+        in: query
+        required: false
+        schema:
+          enum:
+          - json
+          - text
+          - markdown
+          - document.v1
+          type: string
+          default: json
+          title: Format
+      responses:
+        '200':
+          description: JSON, plain text or Markdown, by `format`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentResult'
+            text/plain:
+              schema:
+                type: string
+            text/markdown:
+              schema:
+                type: string
+        '401':
+          description: Invalid API key, or one that may not use documents
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/GatewayError'
+                - $ref: '#/components/schemas/Error'
+        '403':
+          description: The key may not do this
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such document for this caller
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Not finished yet, nothing could be read, or not deleted yet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Invalid field, or an Idempotency-Key reused for a different request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: A rate limit of the key or team
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '503':
+          description: Model or gateway not available, or the record could not be signed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/documents/{document_id}/deletion-record:
+    get:
+      tags:
+      - documents
+      summary: Signed record of a deletion
+      description: What was done to a document that is gone, deleted by a caller or expired, signed by this server.
+      operationId: deletion_record_v1_documents__document_id__deletion_record_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Document Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeletionRecord'
+        '401':
+          description: Invalid API key, or one that may not use documents
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/GatewayError'
+                - $ref: '#/components/schemas/Error'
+        '403':
+          description: The key may not do this
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such document for this caller
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Not finished yet, nothing could be read, or not deleted yet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: A rate limit of the key or team
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayError'
+        '503':
+          description: Model or gateway not available, or the record could not be signed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+webhooks:
+  document.completed:
+    post:
+      summary: A document was read
+      operationId: document_completed
+      parameters:
+      - name: webhook-id
+        in: header
+        required: true
+        schema:
+          type: string
+        description: 'Same for every try of one event: use it to drop repeats'
+      - name: webhook-timestamp
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Unix time of this try; refuse an old one
+      - name: webhook-signature
+        in: header
+        required: true
+        schema:
+          type: string
+        description: v1,<base64 HMAC-SHA256 of `id.timestamp.body`>
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookEvent'
+      responses:
+        2XX:
+          description: Received. Answer within 10 seconds and do the work afterwards
+        default:
+          description: Sent again after 5 s, 30 s, 120 s, 600 s, 3600 s, 10800 s, then given up. Redirects are not
+            followed
+  document.failed:
+    post:
+      summary: A document could not be read, or not all of it
+      operationId: document_failed
+      parameters:
+      - name: webhook-id
+        in: header
+        required: true
+        schema:
+          type: string
+        description: 'Same for every try of one event: use it to drop repeats'
+      - name: webhook-timestamp
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Unix time of this try; refuse an old one
+      - name: webhook-signature
+        in: header
+        required: true
+        schema:
+          type: string
+        description: v1,<base64 HMAC-SHA256 of `id.timestamp.body`>
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookEvent'
+      responses:
+        2XX:
+          description: Received. Answer within 10 seconds and do the work afterwards
+        default:
+          description: Sent again after 5 s, 30 s, 120 s, 600 s, 3600 s, 10800 s, then given up. Redirects are not
+            followed
+components:
+  schemas:
+    Body_create_document_v1_documents_post:
+      properties:
+        file:
+          type: string
+          format: binary
+          contentMediaType: application/octet-stream
+          title: File
+          description: PDF, PNG, JPEG, TIFF, WebP or BMP
+        model:
+          type: string
+          enum:
+          - hybrid-ocr
+          - pp-ocr
+          - sikadeer-ocr
+          - apple-vision
+          - auto-ocr
+          title: Model
+          default: hybrid-ocr
+        task:
+          type: string
+          enum:
+          - text
+          - markdown
+          - json
+          - kv
+          title: Task
+          description: apple-vision and auto-ocr read text only; kv needs hybrid-ocr or sikadeer-ocr
+          default: text
+        dpi:
+          type: integer
+          maximum: 300.0
+          minimum: 72.0
+          title: Dpi
+          description: Resolution PDF pages are rendered at
+          default: 200
+        pages:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Pages
+          description: 'Pages to read, such as "1-3,5"; omitted: all'
+        metadata:
+          anyOf:
+          - type: string
+            maxLength: 16384
+          - type: 'null'
+          title: Metadata
+          description: A JSON object of up to 16 strings, given back with the document and its webhooks
+      type: object
+      required:
+      - file
+      title: Body_create_document_v1_documents_post
+    ChatCompletion:
+      type: object
+      required:
+      - id
+      - object
+      - created
+      - model
+      - choices
+      - usage
+      properties:
+        id:
+          type: string
+        created:
+          type: integer
+        model:
+          type: string
+        object:
+          const: chat.completion
+        choices:
+          type: array
+          items:
+            type: object
+            required:
+            - index
+            - message
+            - finish_reason
+            properties:
+              index:
+                type: integer
+              finish_reason:
+                type: string
+                description: 'length: the output may be cut off, check the page'
+                enum:
+                - stop
+                - length
+              message:
+                type: object
+                required:
+                - role
+                - content
+                properties:
+                  role:
+                    const: assistant
+                  content:
+                    type: string
+                    description: The recognised text; a JSON string with response_format json_object or json_schema
+                      and for redact
+        usage:
+          type: object
+          properties:
+            prompt_tokens:
+              type: integer
+            completion_tokens:
+              type: integer
+            total_tokens:
+              type: integer
+          description: 'Always 0: nothing is counted in tokens'
+        warnings:
+          type: array
+          items:
+            type: object
+          description: 'Only with json_schema: fields a person should check'
+    ChatCompletionChunk:
+      type: object
+      required:
+      - id
+      - object
+      - created
+      - model
+      - choices
+      properties:
+        id:
+          type: string
+        created:
+          type: integer
+        model:
+          type: string
+        object:
+          const: chat.completion.chunk
+        choices:
+          type: array
+          items:
+            type: object
+            properties:
+              index:
+                type: integer
+              delta:
+                type: object
+                properties:
+                  role:
+                    type: string
+                  content:
+                    type: string
+              finish_reason:
+                anyOf:
+                - type: string
+                  description: 'length: the output may be cut off, check the page'
+                  enum:
+                  - stop
+                  - length
+                - type: 'null'
+        usage:
+          type: object
+          properties:
+            prompt_tokens:
+              type: integer
+            completion_tokens:
+              type: integer
+            total_tokens:
+              type: integer
+          description: 'Always 0: nothing is counted in tokens'
+    ChatRequest:
+      type: object
+      required:
+      - model
+      - messages
+      properties:
+        model:
+          type: string
+          description: The models a key may use are listed by GET /v1/models
+          enum:
+          - apple-vision
+          - pp-ocr
+          - hybrid-ocr
+          - sikadeer-ocr
+          - auto-ocr
+          - paddleocr-vl
+          - uzhi-ocr
+          - redact
+        messages:
+          type: array
+          items:
+            type: object
+            required:
+            - role
+            properties:
+              role:
+                type: string
+                example: user
+              content:
+                anyOf:
+                - type: string
+                - type: array
+                  items:
+                    type: object
+                    required:
+                    - type
+                    properties:
+                      type:
+                        type: string
+                        enum:
+                        - text
+                        - image_url
+                      text:
+                        type: string
+                      image_url:
+                        type: object
+                        required:
+                        - url
+                        properties:
+                          url:
+                            type: string
+                            description: A `data:...;base64,` URI; no other URL is fetched
+          description: Exactly one image in all, or for `redact` one image or PDF. Text parts are not read
+        stream:
+          type: boolean
+          default: false
+          description: Answer as Server-Sent Events. The page is read first and the text then arrives in one chunk,
+            so it does not arrive sooner; an error still has its HTTP status
+        stream_options:
+          type: object
+          properties:
+            include_usage:
+              type: boolean
+        response_format:
+          type: object
+          required:
+          - type
+          properties:
+            type:
+              type: string
+              enum:
+              - text
+              - json_object
+              - json_schema
+            json_schema:
+              type: object
+              required:
+              - schema
+              properties:
+                name:
+                  type: string
+                schema:
+                  type: object
+          description: 'OCR models. json_object: `content` is the whole reading as JSON. json_schema: `content`
+            is the object of fields asked for, found by their labels on the page, a field not found is null; hybrid-ocr,
+            pp-ocr or sikadeer-ocr'
+        task:
+          type: string
+          description: 'OCR models; omitted: text. kv: hybrid-ocr and sikadeer-ocr. table: paddleocr-vl'
+          enum:
+          - text
+          - markdown
+          - json
+          - kv
+          - table
+        banned_chars:
+          type: string
+          description: 'pp-ocr and hybrid-ocr: characters no reader may write'
+          maxLength: 20000
+        char_boxes:
+          type: boolean
+          description: 'pp-ocr and hybrid-ocr: a polygon for every character'
+        max_tokens:
+          type: integer
+          description: paddleocr-vl and uzhi-ocr only
+        entities:
+          type: array
+          items:
+            type: string
+          description: 'redact: kinds of text to erase; omitted: all, []: none'
+        visual:
+          type: array
+          items:
+            type: string
+          description: 'redact: seal, image, red_seal, faces, barcodes'
+        ocr_model:
+          type: string
+          description: 'redact: who reads the page'
+          enum:
+          - pp-ocr
+          - hybrid-ocr
+          - apple-vision
+          default: pp-ocr
+        mask_review:
+          type: boolean
+          description: 'redact with hybrid-ocr: erase the lines left for review too'
+        pad:
+          type: integer
+          minimum: 0
+          maximum: 64
+          default: 4
+        fill:
+          type: string
+          description: 'redact: black, background or #RRGGBB'
+          default: black
+        dpi:
+          type: integer
+          minimum: 72
+          maximum: 300
+          description: 'redact: PDF only'
+        dry_run:
+          type: boolean
+          description: 'redact: only report what would be erased'
+      description: With an OpenAI SDK, send what is not an OpenAI field in `extra_body`
+    Deleted:
+      properties:
+        id:
+          type: string
+          title: Id
+        object:
+          type: string
+          const: document
+          title: Object
+        deleted:
+          type: boolean
+          title: Deleted
+        record:
+          anyOf:
+          - $ref: '#/components/schemas/DeletionRecord'
+          - type: 'null'
+          description: Null when it could not be signed now; fetch it later
+      type: object
+      required:
+      - id
+      - object
+      - deleted
+      - record
+      title: Deleted
+    DeletionRecord:
+      properties:
+        statement:
+          type: string
+          title: Statement
+          description: 'The signed text, itself JSON: parse it after checking the signature'
+        signature:
+          type: string
+          title: Signature
+          description: SSH signature over the statement, namespace deletion-record
+        key_id:
+          type: string
+          title: Key Id
+          description: Fingerprint of the public key that verifies it
+      type: object
+      required:
+      - statement
+      - signature
+      - key_id
+      title: DeletionRecord
+    Document:
+      properties:
+        id:
+          type: string
+          title: Id
+        object:
+          type: string
+          const: document
+          title: Object
+        status:
+          type: string
+          enum:
+          - queued
+          - processing
+          - completed
+          - failed
+          title: Status
+        model:
+          type: string
+          enum:
+          - hybrid-ocr
+          - pp-ocr
+          - sikadeer-ocr
+          - apple-vision
+          - auto-ocr
+          title: Model
+        task:
+          type: string
+          enum:
+          - text
+          - markdown
+          - json
+          - kv
+          title: Task
+        filename:
+          type: string
+          title: Filename
+        bytes:
+          type: integer
+          title: Bytes
+        metadata:
+          additionalProperties:
+            type: string
+          type: object
+          title: Metadata
+          description: What the caller sent with the upload
+        pages:
+          $ref: '#/components/schemas/PageCount'
+        review_lines:
+          type: integer
+          title: Review Lines
+          description: Lines, or for sikadeer-ocr places, a person still has to check
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        created_at:
+          type: integer
+          title: Created At
+        updated_at:
+          type: integer
+          title: Updated At
+        expires_at:
+          type: integer
+          title: Expires At
+          description: Unix time after which the job and its results are deleted
+        page_status:
+          items:
+            $ref: '#/components/schemas/PageStatus'
+          type: array
+          title: Page Status
+      type: object
+      required:
+      - id
+      - object
+      - status
+      - model
+      - task
+      - filename
+      - bytes
+      - metadata
+      - pages
+      - review_lines
+      - error
+      - created_at
+      - updated_at
+      - expires_at
+      - page_status
+      title: Document
+    DocumentList:
+      properties:
+        object:
+          type: string
+          const: list
+          title: Object
+        data:
+          items:
+            $ref: '#/components/schemas/DocumentSummary'
+          type: array
+          title: Data
+        first_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: First Id
+        last_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Last Id
+          description: Give it as `after` for the next page
+        has_more:
+          type: boolean
+          title: Has More
+      type: object
+      required:
+      - object
+      - data
+      - first_id
+      - last_id
+      - has_more
+      title: DocumentList
+    DocumentResult:
+      properties:
+        id:
+          type: string
+          title: Id
+        object:
+          type: string
+          const: document.result
+          title: Object
+        status:
+          type: string
+          enum:
+          - queued
+          - processing
+          - completed
+          - failed
+          title: Status
+        model:
+          type: string
+          enum:
+          - hybrid-ocr
+          - pp-ocr
+          - sikadeer-ocr
+          - apple-vision
+          - auto-ocr
+          title: Model
+        task:
+          type: string
+          enum:
+          - text
+          - markdown
+          - json
+          - kv
+          title: Task
+        metadata:
+          additionalProperties:
+            type: string
+          type: object
+          title: Metadata
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+          description: Set when the document failed; the pages that were read are still here
+        pages:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Pages
+          description: 'Per page: page, status, error, text, lines and what the engine adds. A page that was read
+            has model_versions: each model that read it and the SHA-256 prefix of its weights, null when that could
+            not be told'
+        review:
+          items:
+            $ref: '#/components/schemas/ReviewLine'
+          type: array
+          title: Review
+      type: object
+      required:
+      - id
+      - object
+      - status
+      - model
+      - task
+      - metadata
+      - error
+      - pages
+      - review
+      title: DocumentResult
+    DocumentSummary:
+      properties:
+        id:
+          type: string
+          title: Id
+        object:
+          type: string
+          const: document
+          title: Object
+        status:
+          type: string
+          enum:
+          - queued
+          - processing
+          - completed
+          - failed
+          title: Status
+        model:
+          type: string
+          enum:
+          - hybrid-ocr
+          - pp-ocr
+          - sikadeer-ocr
+          - apple-vision
+          - auto-ocr
+          title: Model
+        task:
+          type: string
+          enum:
+          - text
+          - markdown
+          - json
+          - kv
+          title: Task
+        filename:
+          type: string
+          title: Filename
+        bytes:
+          type: integer
+          title: Bytes
+        metadata:
+          additionalProperties:
+            type: string
+          type: object
+          title: Metadata
+          description: What the caller sent with the upload
+        pages:
+          $ref: '#/components/schemas/PageCount'
+        review_lines:
+          type: integer
+          title: Review Lines
+          description: Lines, or for sikadeer-ocr places, a person still has to check
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        created_at:
+          type: integer
+          title: Created At
+        updated_at:
+          type: integer
+          title: Updated At
+        expires_at:
+          type: integer
+          title: Expires At
+          description: Unix time after which the job and its results are deleted
+      type: object
+      required:
+      - id
+      - object
+      - status
+      - model
+      - task
+      - filename
+      - bytes
+      - metadata
+      - pages
+      - review_lines
+      - error
+      - created_at
+      - updated_at
+      - expires_at
+      title: DocumentSummary
+    DocumentV1:
+      title: document.v1
+      description: See docs/en/document-format.md. Fields may be added; their meaning does not change.
+      type: object
+      required:
+      - schema
+      - id
+      - status
+      - model
+      - source
+      - pages
+      - review
+      - redactions
+      - output
+      - warnings
+      properties:
+        schema:
+          const: document.v1
+        id:
+          anyOf:
+          - type: string
+          - type: 'null'
+        status:
+          enum:
+          - completed
+          - failed
+        model:
+          type: string
+        source:
+          type: object
+          required:
+          - media_type
+          - sha256
+          - page_count
+          properties:
+            media_type:
+              type: string
+            sha256:
+              anyOf:
+              - type: string
+              - type: 'null'
+            page_count:
+              anyOf:
+              - type: integer
+              - type: 'null'
+        pages:
+          type: array
+          items:
+            type: object
+            required:
+            - page
+            - status
+            - width
+            - height
+            - rotation
+            - quality
+            - text
+            - markdown
+            - lines
+            - blocks
+            - fields
+            - model_versions
+            - error
+            properties:
+              page:
+                type: integer
+                minimum: 1
+              status:
+                enum:
+                - ok
+                - failed
+              width:
+                anyOf:
+                - type: integer
+                - type: 'null'
+              height:
+                anyOf:
+                - type: integer
+                - type: 'null'
+              rotation:
+                type: integer
+              quality:
+                anyOf:
+                - type: object
+                  required:
+                  - score
+                  - defects
+                  - text_height
+                  - blur
+                  - contrast
+                  - brightness
+                  - noise
+                  - cut_off
+                  properties:
+                    score:
+                      type: number
+                      minimum: 0
+                      maximum: 1
+                    defects:
+                      type: array
+                      items:
+                        enum:
+                        - text_too_small
+                        - blurry
+                        - faint
+                        - dark
+                        - noisy
+                        - text_cut_off
+                    text_height:
+                      anyOf:
+                      - type: number
+                      - type: 'null'
+                    blur:
+                      anyOf:
+                      - type: number
+                      - type: 'null'
+                    contrast:
+                      type: number
+                    brightness:
+                      type: number
+                    noise:
+                      type: number
+                    cut_off:
+                      anyOf:
+                      - type: number
+                      - type: 'null'
+                - type: 'null'
+              text:
+                anyOf:
+                - type: string
+                - type: 'null'
+              markdown:
+                anyOf:
+                - type: string
+                - type: 'null'
+              lines:
+                type: array
+                items:
+                  type: object
+                  required:
+                  - id
+                  - text
+                  - confidence
+                  - status
+                  - review
+                  - bbox
+                  - polygon
+                  - writing
+                  properties:
+                    id:
+                      type: string
+                    text:
+                      type: string
+                    confidence:
+                      anyOf:
+                      - type: number
+                      - type: 'null'
+                    status:
+                      description: How the two readers of hybrid-ocr compare; null with one reader. Whether a person
+                        has to look is in review
+                      enum:
+                      - agreed
+                      - resolved
+                      - review
+                      - null
+                    review:
+                      type: boolean
+                    bbox:
+                      type: array
+                      items:
+                        type: number
+                      minItems: 4
+                      maxItems: 4
+                    polygon:
+                      anyOf:
+                      - type: array
+                        items:
+                          type: array
+                          items:
+                            type: number
+                      - type: 'null'
+                    writing:
+                      enum:
+                      - printed
+                      - handwritten
+                      - null
+                    chars:
+                      type: array
+                    sheet:
+                      description: 'Only where sheets of paper lie on one another: 1 is the lowest'
+                      type: integer
+                      minimum: 1
+              blocks:
+                type: array
+                items:
+                  type: object
+                  required:
+                  - id
+                  - type
+                  - bbox
+                  - line_ids
+                  - html
+                  properties:
+                    id:
+                      type: string
+                    type:
+                      type: string
+                    bbox:
+                      type: array
+                      items:
+                        type: number
+                      minItems: 4
+                      maxItems: 4
+                    line_ids:
+                      type: array
+                      items:
+                        type: string
+                    html:
+                      anyOf:
+                      - type: string
+                      - type: 'null'
+                    sheet:
+                      type: integer
+                      minimum: 1
+              fields:
+                type: array
+                items:
+                  type: object
+                  required:
+                  - key
+                  - value
+                  - confidence
+                  - bbox
+                  - review
+                  properties:
+                    key:
+                      type: string
+                    value:
+                      type: string
+                    confidence:
+                      anyOf:
+                      - type: number
+                      - type: 'null'
+                    bbox:
+                      anyOf:
+                      - type: array
+                        items:
+                          type: number
+                        minItems: 4
+                        maxItems: 4
+                      - type: 'null'
+                    review:
+                      type: boolean
+                    sheet:
+                      type: integer
+                      minimum: 1
+              model_versions:
+                type: object
+                additionalProperties:
+                  anyOf:
+                  - type: string
+                  - type: 'null'
+              error:
+                anyOf:
+                - type: object
+                  required:
+                  - type
+                  - code
+                  - message
+                  - retryable
+                  - retry_after
+                  properties:
+                    type:
+                      type: string
+                    code:
+                      type: string
+                    message:
+                      type: string
+                    retryable:
+                      type: boolean
+                    retry_after:
+                      anyOf:
+                      - type: integer
+                      - type: 'null'
+                - type: 'null'
+        review:
+          type: array
+          items:
+            type: object
+            required:
+            - page
+            - line_id
+            - reason
+            - alternatives
+            properties:
+              page:
+                type: integer
+              line_id:
+                anyOf:
+                - type: string
+                - type: 'null'
+              reason:
+                type: string
+              alternatives:
+                type: array
+                items:
+                  type: object
+                  required:
+                  - text
+                  - source
+                  properties:
+                    text:
+                      type: string
+                    source:
+                      anyOf:
+                      - type: string
+                      - type: 'null'
+        redactions:
+          type: array
+          items:
+            type: object
+            required:
+            - page
+            - type
+            - source
+            - bbox
+            properties:
+              page:
+                type: integer
+              type:
+                type: string
+              source:
+                type: string
+              bbox:
+                type: array
+                items:
+                  type: number
+                minItems: 4
+                maxItems: 4
+        output:
+          anyOf:
+          - type: object
+            required:
+            - media_type
+            - data
+            properties:
+              media_type:
+                type: string
+              data:
+                type: string
+          - type: 'null'
+        warnings:
+          type: array
+          items:
+            type: object
+            required:
+            - page
+            - code
+            properties:
+              page:
+                type: integer
+              code:
+                type: string
+              field:
+                type: string
+              labels:
+                type: array
+                items:
+                  type: string
+        stamps:
+          description: Only when the request has stamp_fields
+          type: array
+          items:
+            type: object
+            required:
+            - id
+            - page
+            - bbox
+            - color
+            - confidence
+            properties:
+              id:
+                type: string
+              page:
+                type: integer
+              bbox:
+                type: array
+                items:
+                  type: number
+                minItems: 4
+                maxItems: 4
+              color:
+                enum:
+                - red
+                - blue
+              confidence:
+                anyOf:
+                - type: number
+                - type: 'null'
+        stamp_checks:
+          description: 'Only when the request has stamp_fields: one entry a field'
+          type: array
+          items:
+            type: object
+            required:
+            - field
+            - status
+            - page
+            - label
+            - bbox
+            - stamp_ids
+            - review
+            properties:
+              field:
+                type: string
+              status:
+                enum:
+                - stamped
+                - missing
+                - unknown
+              page:
+                anyOf:
+                - type: integer
+                - type: 'null'
+              label:
+                anyOf:
+                - type: string
+                - type: 'null'
+              bbox:
+                anyOf:
+                - type: array
+                  items:
+                    type: number
+                  minItems: 4
+                  maxItems: 4
+                - type: 'null'
+              stamp_ids:
+                type: array
+                items:
+                  type: string
+              review:
+                type: boolean
+    Error:
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorDetail'
+      type: object
+      required:
+      - error
+      title: Error
+    ErrorDetail:
+      properties:
+        message:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Type
+        code:
+          type: string
+          title: Code
+          description: Does not change between releases; branch on it, not on the message
+        retryable:
+          type: boolean
+          title: Retryable
+        retry_after:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Retry After
+          description: Seconds, when the answer also has Retry-After
+      type: object
+      required:
+      - message
+      - type
+      - code
+      - retryable
+      - retry_after
+      title: ErrorDetail
+    ExtraBody:
+      type: object
+      properties:
+        task:
+          anyOf:
+          - enum:
+            - text
+            - markdown
+            - json
+            - kv
+            type: string
+          - type: 'null'
+          default: null
+          description: 'Omitted: markdown, and text for apple-vision and auto-ocr. kv needs hybrid-ocr or sikadeer-ocr'
+          title: Task
+        dpi:
+          default: 200
+          description: Resolution PDF pages are rendered at
+          maximum: 300
+          minimum: 72
+          title: Dpi
+          type: integer
+        banned_chars:
+          default: ''
+          description: Characters no reader may write; pp-ocr and hybrid-ocr only
+          maxLength: 20000
+          title: Banned Chars
+          type: string
+        char_boxes:
+          default: false
+          description: Add lines[].chars, a polygon a character; pp-ocr and hybrid-ocr only
+          title: Char Boxes
+          type: boolean
+        stamp_fields:
+          default: []
+          description: Labels of the places that should carry a red or blue stamp, as printed on the form. The answer
+            is in `stamp_checks`, and the stamps found are in `stamps`; pp-ocr and hybrid-ocr with markdown or json
+          items:
+            maxLength: 100
+            minLength: 1
+            pattern: '[^\s:：*/()（）]'
+            type: string
+          maxItems: 50
+          title: Stamp Fields
+          type: array
+      description: What Mistral's API has no field for. At the top level the gateway drops it
+    GatewayError:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: object
+          required:
+          - message
+          - type
+          - code
+          properties:
+            message:
+              type: string
+              description: Carries the service's own error, with its stable code, as text
+            type:
+              type: string
+            param:
+              anyOf:
+              - type: string
+              - type: 'null'
+            code:
+              type: string
+              description: The HTTP status
+    ModelList:
+      type: object
+      required:
+      - object
+      - data
+      properties:
+        object:
+          const: list
+        data:
+          type: array
+          items:
+            type: object
+            required:
+            - id
+            - object
+            properties:
+              id:
+                type: string
+              object:
+                const: model
+              created:
+                type: integer
+              owned_by:
+                type: string
+    OcrAnswer:
+      allOf:
+      - $ref: '#/components/schemas/DocumentV1'
+      - type: object
+        required:
+        - usage_info
+        properties:
+          pages:
+            type: array
+            items:
+              type: object
+              required:
+              - index
+              - markdown
+              properties:
+                index:
+                  type: integer
+                  description: Counted from 0; `page` counts from 1
+                markdown:
+                  type: string
+                  description: 'Never null here: a task without Markdown gives the plain text'
+                images:
+                  type: array
+                  maxItems: 0
+                  description: 'Always empty: pictures are not cut out'
+                dimensions:
+                  type: object
+                  properties:
+                    dpi:
+                      type: integer
+                      description: As asked for; an image is not rescaled to it
+                    width:
+                      type: integer
+                    height:
+                      type: integer
+                blocks:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      top_left_x:
+                        type: integer
+                      top_left_y:
+                        type: integer
+                      bottom_right_x:
+                        type: integer
+                      bottom_right_y:
+                        type: integer
+                      content:
+                        type: string
+                        description: The text of its lines, or the HTML of a table
+          document_annotation:
+            anyOf:
+            - type: string
+            - type: 'null'
+            description: The object that `document_annotation_format` asked for, as a JSON string; a field not found
+              is null
+          usage_info:
+            type: object
+            properties:
+              pages_processed:
+                type: integer
+              doc_size_bytes:
+                type: integer
+    OcrRequest:
+      type: object
+      required:
+      - model
+      - document
+      properties:
+        model:
+          type: string
+          description: paddleocr-vl and uzhi-ocr take one image and answer with `pages`, `model` and `seconds` only
+          enum:
+          - apple-vision
+          - pp-ocr
+          - hybrid-ocr
+          - sikadeer-ocr
+          - auto-ocr
+          - paddleocr-vl
+          - uzhi-ocr
+        document:
+          $ref: '#/components/schemas/Source'
+        pages:
+          anyOf:
+          - type: string
+          - type: integer
+          - items:
+              type: integer
+            type: array
+          - type: 'null'
+          default: null
+          description: 'Pages to read, counted from 0: `[0, 2]` or `"0-2,4"`, up to 1000 numbers or characters.
+            Omitted: all'
+          title: Pages
+        document_annotation_format:
+          type: object
+          required:
+          - type
+          - json_schema
+          properties:
+            type:
+              const: json_schema
+            json_schema:
+              type: object
+              required:
+              - schema
+              properties:
+                name:
+                  type: string
+                schema:
+                  type: object
+          description: 'The fields wanted, as `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`.
+            A property is found by its label on the page: its name, `title` or `description`. The answer is in `document_annotation`'
+        extra_body:
+          $ref: '#/components/schemas/ExtraBody'
+    OcrUpload:
+      type: object
+      required:
+      - model
+      - file
+      properties:
+        model:
+          type: string
+          description: paddleocr-vl and uzhi-ocr take one image and answer with `pages`, `model` and `seconds` only
+          enum:
+          - apple-vision
+          - pp-ocr
+          - hybrid-ocr
+          - sikadeer-ocr
+          - auto-ocr
+          - paddleocr-vl
+          - uzhi-ocr
+        file:
+          type: string
+          format: binary
+          description: PDF, PNG, JPEG, TIFF, WebP, BMP, or a single HEIC image
+        pages:
+          anyOf:
+          - type: string
+          - type: integer
+          - items:
+              type: integer
+            type: array
+          - type: 'null'
+          default: null
+          description: 'Pages to read, counted from 0: `[0, 2]` or `"0-2,4"`, up to 1000 numbers or characters.
+            Omitted: all'
+          title: Pages
+        document_annotation_format:
+          type: object
+          required:
+          - type
+          - json_schema
+          properties:
+            type:
+              const: json_schema
+            json_schema:
+              type: object
+              required:
+              - schema
+              properties:
+                name:
+                  type: string
+                schema:
+                  type: object
+          description: 'The fields wanted, as `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`.
+            A property is found by its label on the page: its name, `title` or `description`. The answer is in `document_annotation`'
+        extra_body:
+          $ref: '#/components/schemas/ExtraBody'
+    PageCount:
+      properties:
+        total:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Total
+          description: Unknown until the file has been opened
+        completed:
+          type: integer
+          title: Completed
+        failed:
+          type: integer
+          title: Failed
+      type: object
+      required:
+      - total
+      - completed
+      - failed
+      title: PageCount
+    PageStatus:
+      properties:
+        page:
+          type: integer
+          title: Page
+        status:
+          type: string
+          enum:
+          - pending
+          - processing
+          - completed
+          - failed
+          title: Status
+        review_lines:
+          type: integer
+          title: Review Lines
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+      type: object
+      required:
+      - page
+      - status
+      - review_lines
+      - error
+      title: PageStatus
+    ReviewLine:
+      properties:
+        page:
+          type: integer
+          title: Page
+        line:
+          type: integer
+          title: Line
+        text:
+          type: string
+          title: Text
+          description: The line, or the surroundings, with the uncertain part as ⟦a|b⟧
+        bbox:
+          anyOf:
+          - items:
+              type: number
+            type: array
+          - type: 'null'
+          title: Bbox
+          description: Null for results of sikadeer-ocr, which have no line boxes
+      type: object
+      required:
+      - page
+      - line
+      - text
+      - bbox
+      title: ReviewLine
+    Source:
+      description: '`document`: the file as a data URI, in the field its type names.'
+      properties:
+        type:
+          enum:
+          - document_url
+          - image_url
+          title: Type
+          type: string
+        document_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          description: data:application/pdf;base64,... for a PDF. No http(s) address
+          title: Document Url
+        image_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          description: data:image/png;base64,... for an image. No http(s) address
+          title: Image Url
+      required:
+      - type
+      title: Source
+      type: object
+    WebhookEvent:
+      type: object
+      required:
+      - id
+      - object
+      - type
+      - created_at
+      - data
+      properties:
+        id:
+          type: string
+        object:
+          const: event
+        type:
+          type: string
+          description: webhook.test is what an administrator sends to try an address
+          enum:
+          - document.completed
+          - document.failed
+          - webhook.test
+        created_at:
+          type: integer
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+            object:
+              const: document
+            status:
+              type: string
+              enum:
+              - completed
+              - failed
+            model:
+              type: string
+            task:
+              type: string
+            pages:
+              type: object
+              properties:
+                total:
+                  type:
+                  - integer
+                  - 'null'
+                completed:
+                  type:
+                  - integer
+                  - 'null'
+                failed:
+                  type:
+                  - integer
+                  - 'null'
+            review_lines:
+              type: integer
+            metadata:
+              type: object
+              additionalProperties:
+                type: string
+            error:
+              type:
+              - string
+              - 'null'
+          description: 'No file name and no recognised text: fetch the result with your key'
+  headers:
+    RequestId:
+      description: Quote it when you report a problem
+      schema:
+        type: string
+    RetryAfter:
+      description: Seconds to wait before trying again
+      schema:
+        type: integer
+    Limit:
+      description: Requests a minute of the key; also `x-ratelimit-team-limit-requests` for the team. Not on a streamed
+        reply
+      schema:
+        type: integer
+    Remaining:
+      description: What is left this minute; also `x-ratelimit-team-remaining-requests`. Not on a streamed reply
+      schema:
+        type: integer
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      scheme: bearer
+      description: A virtual key of the gateway

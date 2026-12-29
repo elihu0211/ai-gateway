@@ -107,6 +107,9 @@ class Scripts(unittest.TestCase):
         self.bin = self.checkout / "gateway/.venv/bin"  # env.sh puts it first in PATH
         self.stub("python", f'#!/bin/bash\nexec "{sys.executable}" "$@"\n')
         self.stub("security", "#!/bin/bash\necho postgresql://litellm:secret@127.0.0.1:5432/litellm\n")
+        # gateway/run.sh reads here whether the installed LiteLLM runs startup hooks
+        self.proxy = self.checkout / "gateway/.venv/lib/python3.13/site-packages/litellm/proxy/proxy_server.py"
+        self.write(self.proxy, "LITELLM_WORKER_STARTUP_HOOKS\n")
 
     def write(self, path, text):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -198,6 +201,18 @@ class Scripts(unittest.TestCase):
             self.assertEqual(code, 1, output)
             self.assertIn("LITELLM_LOG must be", output)
             self.assertNotIn("--port", output)
+
+    def test_no_gateway_starts_that_would_give_away_its_services(self):
+        self.stub("litellm")
+        code, output, env = self.script("gateway/run.sh")
+        self.assertEqual((code, env["LITELLM_WORKER_STARTUP_HOOKS"], env["PYTHONPATH"]),
+                         (0, "hide_internals:install", str(self.checkout / "gateway")), output)
+        # a LiteLLM that would leave the hook unread would answer as it always does, so it is not started
+        self.write(self.proxy, "")
+        code, output, _ = self.script("gateway/run.sh")
+        self.assertEqual(code, 1, output)
+        self.assertIn("gateway/hide_internals.py needs", output)
+        self.assertNotIn("--port", output)
 
     def test_the_backup_keeps_as_many_as_asked(self):
         self.stub("pg_dump", '#!/bin/bash\nwhile [ "$1" != -f ]; do shift; done\necho new >"$2"\n')

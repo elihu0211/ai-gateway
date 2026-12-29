@@ -2,13 +2,14 @@
 
 [English](../en/documents-api.md) · **繁體中文**
 
-給要送整份 PDF 或多張影像的呼叫端。上傳後立刻拿到工作 ID，伺服器在背景拆頁併發辨識，你查進度、取結果、刪除。單張影像或 5 頁內的文件用 [`/v1/ocr`](api.md#ocr-端點) 即可，那裡的頁碼從 0 起算，這裡從 1。前提：服務已依[伺服器部署](deploy-server.md)裝好，OCR 權重已下載。欄位級的完整定義見 [OpenAPI 規格](../openapi/documents.yaml)。
+給要送整份 PDF 或多張影像的呼叫端。上傳後立刻拿到工作 ID，伺服器在背景拆頁併發辨識，你查進度、取結果、刪除，也能列出自己的文件、在完成時收到 [webhook](#webhook)。單張影像或 5 頁內的文件用 [`/v1/ocr`](api.md#ocr-端點) 即可，那裡的頁碼從 0 起算，這裡從 1。前提：服務已依[伺服器部署](deploy-server.md)裝好，OCR 權重已下載。欄位級的完整定義見 [OpenAPI 規格](../openapi/documents.yaml)。
 
 位址與其他端點相同：本機是 `http://127.0.0.1:4000`，其他機器用[對外公開](deploy-server.md#10-讓其他機器連入)的 `https://` 位址。
 
 | 方法與路徑 | 作用 |
 | :--- | :--- |
 | `POST /v1/documents` | 上傳，回 `202` 與工作 ID |
+| `GET /v1/documents` | [列出自己的文件](#列出自己的文件) |
 | `GET /v1/documents/{id}` | 進度與各頁狀態 |
 | `GET /v1/documents/{id}/events` | 以 SSE 推送進度 |
 | `GET /v1/documents/{id}/result` | 取結果，`format=json`、`text`、`markdown` 或 `document.v1` |
@@ -65,7 +66,7 @@ curl -sS "http://127.0.0.1:4000/v1/documents/$ID/result?format=text" -H "Authori
 
 ```json
 {"id": "doc_…", "object": "document.result", "status": "completed", "model": "pp-ocr", "task": "text",
- "error": null, "pages": [{"page": 1, "status": "completed", "text": "Delivery note No.2026-1219\n…"}], "review": []}
+ "metadata": {}, "error": null, "pages": [{"page": 1, "status": "completed", "text": "Delivery note No.2026-1219\n…"}], "review": []}
 ```
 
 **6. 刪除**。不刪的話，結果在 24 小時後自動刪除：
@@ -107,17 +108,33 @@ curl -s http://127.0.0.1:4000/v1/documents -H "Authorization: Bearer $OCR_API_KE
 | `task` | `text`、`markdown`、`json`、`kv`；`apple-vision` 與 `auto-ocr` 只有 `text`，`pp-ocr` 不做 `kv`。`markdown`、`json` 在 `pp-ocr` 與 `hybrid-ocr` 是版面與表格模型組合辨識出的行 | `text` |
 | `dpi` | PDF 頁面渲染解析度，72 到 300 | 200 |
 | `pages` | 只讀這些頁，例如 `1-3,5`；頁碼維持原檔的。超出檔案頁數時工作 `failed` | 全部 |
+| `metadata` | 字串的 JSON 物件，最多 16 組（鍵 64 字、值 512 字）；原樣回在文件、結果、清單與 webhook，用來對回你的資料 | 無 |
 
 回應是 `202`，`Location` 標頭指向工作，`Retry-After` 是多久後再問，內容是工作狀態：
 
 ```json
 {"id": "doc_5785a2f700069d093cfe87c0", "object": "document", "status": "queued", "model": "hybrid-ocr",
- "task": "text", "filename": "scan.pdf", "bytes": 202394, "pages": {"total": null, "completed": 0, "failed": 0},
+ "task": "text", "filename": "scan.pdf", "bytes": 202394, "metadata": {}, "pages": {"total": null, "completed": 0, "failed": 0},
  "page_status": [], "review_lines": 0, "error": null, "created_at": 1797652000, "updated_at": 1797652000,
  "expires_at": 1797738400}
 ```
 
 **重送不重做**：帶 `Idempotency-Key`（最長 255 字元）時，同一個鍵配同一份檔案與欄位會回原來那個工作，標頭多 `Idempotent-Replayed: true`；配不同內容回 `422`。鍵只在工作存在期間有效，各呼叫者互不影響。
+
+### 列出自己的文件
+
+```bash
+curl -s "http://127.0.0.1:4000/v1/documents?limit=20&status=completed" -H "Authorization: Bearer $OCR_API_KEY"
+```
+
+| 參數 | 值 | 預設 |
+| :--- | :--- | :--- |
+| `limit` | 1 到 100 | 20 |
+| `order` | `desc`（新的在前）或 `asc`，依上傳時間 | `desc` |
+| `after` | 上一頁的 `last_id` | 從頭 |
+| `status` | `queued`、`processing`、`completed`、`failed` | 全部 |
+
+回 `{"object": "list", "data": [...], "first_id", "last_id", "has_more"}`；`data` 的每一項與單一文件相同，但沒有 `page_status`。只列出這把金鑰看得到、還沒到期的工作。
 
 ## 3. 看進度
 
@@ -233,6 +250,26 @@ ssh-keygen -Y verify -f signers -I documents -n deletion-record -s statement.sig
 cat "$HOME/Library/Application Support/macos-ai-gateway/documents/record-key.pub"
 ```
 
+## Webhook
+
+文件做完（`completed` 或 `failed`）時，伺服器 `POST` 一則事件到呼叫者登記的網址，依 [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks) 簽章，OpenAI SDK 的 `client.webhooks.verify_signature` 可以直接驗。事件只說哪份文件、結果如何與你的 `metadata`，**不含檔名與辨識文字**；格式與驗章範例見[串接規格書](integration-spec.md#webhooks)。
+
+網址由管理員在伺服器上登記，請求裡不能指定。一個 `user_id` 一個網址，所以金鑰要帶 `user_id`（`scripts/documents-key.sh new 名稱 USER_ID`）：
+
+```bash
+scripts/webhook.sh set alice https://hooks.example.com/ocr
+```
+
+```bash
+scripts/webhook.sh test alice
+```
+
+`set` 不直接印出簽章密鑰（免得留在終端機紀錄與日誌），而是印出一行讀取它的 `jq` 指令；執行後把密鑰經安全管道交給接收端。再 `set` 一次只改網址，加 `--rotate` 換密鑰。`list` 列出、`remove alice` 移除。登記不用重啟服務，只對之後完成的文件生效。
+
+- 網址要 `https://`（只有本機測試可用 `http://127.0.0.1`）；不跟隨轉址，不走系統 proxy。
+- 沒回 `2xx` 時在 5 秒、30 秒、2 分、10 分、1 小時、3 小時後重送，之後放棄並記一行警告。服務重啟不會遺失。
+- 文件被刪除或到期後不再送。同一事件可能收到多次，用 `webhook-id` 去重。
+
 ## 可執行的範例
 
 | 檔案 | 需要 |
@@ -260,12 +297,12 @@ OCR_API_KEY=sk-... python3 services/ocr/examples/documents.py scan.pdf --format 
 | :--- | :--- | :--- |
 | 檔案大小 | 50 MB | `413` |
 | 頁數 | 200 | 工作 `failed` |
-| 每個呼叫者未完成的工作 | 10 | `429` 與 `Retry-After` |
+| 每個呼叫者未完成的工作 | 20 | `429` 與 `Retry-After` |
 | 全部未完成的工作 | 100 | `429` 與 `Retry-After` |
 
 可調整，見[設定](configuration.md#settingsenv)。另外：
 
-- 上傳（`POST`）不套用閘道的速率與預算限制，由上表的上限把關；查詢與刪除會套用 RPM 限制。
+- 上傳（`POST`）與清單（`GET /v1/documents`）不套用閘道的速率與預算限制，上傳由上表的上限把關；指定 `{id}` 的查詢與刪除會套用 RPM 限制。
 - 停用或撤銷的金鑰最多再有效 30 秒。
 - 一台伺服器一份工作資料庫，不支援多台分攤。
 
@@ -282,7 +319,7 @@ OCR_API_KEY=sk-... python3 services/ocr/examples/documents.py scan.pdf --format 
 | 409 | 還沒完成、整份讀不了，或還沒刪所以沒有紀錄 |
 | 413 | 檔案太大 |
 | 415 | 不是支援的格式 |
-| 422 | 欄位值不合法，或 `Idempotency-Key` 配了不同的請求 |
+| 422 | 欄位值（含 `metadata`）不合法，或 `Idempotency-Key` 配了不同的請求 |
 | 429 | 未完成的工作太多，或超過金鑰的 RPM |
 | 500 | 閘道連不到 OCR 服務；`DELETE` 時是原始檔還刪不掉 |
 | 503 | 缺模型權重、閘道暫時無法確認金鑰，或紀錄暫時簽不了 |

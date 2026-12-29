@@ -1,4 +1,5 @@
-"""Write the OpenAPI descriptions of the Documents API and of /v1/ocr, as callers see them through the gateway.
+"""Write the OpenAPI descriptions, as callers see the API through the gateway: the Documents API, /v1/ocr, and the whole
+public API (openapi_gateway.py).
 
     services/ocr/.venv/bin/python services/ocr/export_openapi.py
 
@@ -14,6 +15,7 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TARGET = ROOT / "docs" / "openapi" / "documents.yaml"
 OCR_TARGET = ROOT / "docs" / "openapi" / "ocr.yaml"
+GATEWAY_TARGET = ROOT / "docs" / "openapi" / "gateway.yaml"
 SERVERS = [{"url": "http://127.0.0.1:4000", "description": "The gateway, on the server itself"}]
 DESCRIPTION = """Upload a PDF or an image, follow its progress and fetch the text. Pages are read in the background.
 Every request needs a virtual key of the gateway; a caller only ever sees their own documents.
@@ -133,6 +135,14 @@ def ocr_spec(worker) -> dict:
     return json.loads(json.dumps(spec))  # no part shared, so the YAML has no anchors
 
 
+def whole_spec(worker) -> dict:
+    """Everything a third party may call, and what the server sends back to them."""
+    from documents import webhooks
+    from openapi_gateway import gateway_spec
+
+    return gateway_spec(public_spec(worker.app), ocr_spec(worker), worker, webhooks.BACKOFF)
+
+
 def as_yaml(spec: dict) -> str:
     return str(yaml.safe_dump(spec, sort_keys=False, allow_unicode=True, width=110))
 
@@ -146,6 +156,7 @@ if __name__ == "__main__":
     import worker
 
     TARGET.parent.mkdir(parents=True, exist_ok=True)
-    for target, text in ((TARGET, dump(worker.app)), (OCR_TARGET, as_yaml(ocr_spec(worker)))):
+    for target, text in ((TARGET, dump(worker.app)), (OCR_TARGET, as_yaml(ocr_spec(worker))),
+                         (GATEWAY_TARGET, as_yaml(whole_spec(worker)))):
         target.write_text(text)
         print(f"wrote {target.relative_to(ROOT)}")

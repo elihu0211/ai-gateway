@@ -86,7 +86,7 @@
 | `403`：`this key may not use documents` | 金鑰的 `allowed_routes` 沒列文件路徑 | `scripts/documents-key.sh grant` |
 | `POST` 成功但查詢回 `401` | 自訂的 `allowed_routes` 缺 `/v1/documents/*` | 同上 |
 | `403`：`this key may not use hybrid-ocr` | 金鑰、使用者或團隊限定了模型 | 改 `model`，或放寬模型權限 |
-| `500`：`Cannot connect to host 127.0.0.1:8001` | OCR 服務沒在跑 | `scripts/service.sh status` |
+| `500`：`The gateway could not complete this request.` | 多半是 OCR 服務沒在跑。原因寫在 `gateway.log`，例如 `Cannot connect to host 127.0.0.1:8001` | `scripts/service.sh status` |
 | 一直停在 `queued` | 前面還有別的工作，或服務正在載入模型 | 看 `/health` 的 `lanes` 與 `documents` |
 | 輪詢回 `429` | 金鑰的 RPM 上限 | 改用 `/events` |
 

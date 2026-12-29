@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Literal
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, Security, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, Response, Security, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field
@@ -24,7 +24,7 @@ from aigw.queueing import Rejected
 from documents.identity import Caller, Gateway
 from documents.records import Signer, SigningError
 from documents.render import MAX_SELECTION, parse_pages
-from documents.results import as_json, as_markdown, as_text, document
+from documents.results import as_json, as_markdown, as_text, document, summary
 from documents.scheduler import Scheduler
 from documents.store import COMPLETED, FAILED, IdempotencyConflict, NotDeleted, Store
 
@@ -33,6 +33,8 @@ Model = Literal["hybrid-ocr", "pp-ocr", "sikadeer-ocr", "apple-vision", "auto-oc
 Task = Literal["text", "markdown", "json", "kv"]
 Status = Literal["queued", "processing", "completed", "failed"]
 HEARTBEAT = 15.0
+# the limits of OpenAI's `metadata`
+MAX_PAIRS, MAX_KEY, MAX_VALUE, MAX_METADATA = 16, 64, 512, 16_384
 POLL_AFTER = 2  # seconds a caller waits before asking about an unfinished document again
 log = logging.getLogger("uvicorn.error")
 
@@ -66,7 +68,7 @@ class PageStatus(BaseModel):
     error: str | None
 
 
-class Document(BaseModel):
+class DocumentSummary(BaseModel):
     id: str
     object: Literal["document"]
     status: Status
@@ -74,13 +76,25 @@ class Document(BaseModel):
     task: Task
     filename: str
     bytes: int
+    metadata: dict[str, str] = Field(description="What the caller sent with the upload")
     pages: PageCount
-    page_status: list[PageStatus]
     review_lines: int = Field(description="Lines, or for sikadeer-ocr places, a person still has to check")
     error: str | None
     created_at: int
     updated_at: int
     expires_at: int = Field(description="Unix time after which the job and its results are deleted")
+
+
+class Document(DocumentSummary):
+    page_status: list[PageStatus]
+
+
+class DocumentList(BaseModel):
+    object: Literal["list"]
+    data: list[DocumentSummary]
+    first_id: str | None
+    last_id: str | None = Field(description="Give it as `after` for the next page")
+    has_more: bool
 
 
 class ReviewLine(BaseModel):
@@ -96,6 +110,7 @@ class DocumentResult(BaseModel):
     status: Status
     model: Model
     task: Task
+    metadata: dict[str, str]
     error: str | None = Field(description="Set when the document failed; the pages that were read are still here")
     pages: list[dict] = Field(description="Per page: page, status, error, text, lines and what the engine adds. A "
                                           "page that was read has model_versions: each model that read it and the "
@@ -194,6 +209,22 @@ def save(source: BinaryIO, folder: Path, limit: int) -> tuple[Path, int, str, st
     return path, size, digest.hexdigest(), kind
 
 
+def parse_metadata(given: str | None) -> str | None:
+    """A JSON object of strings -> the same in one spelling; None when there is nothing in it."""
+    if not given:
+        return None
+    try:
+        found = json.loads(given)
+    except ValueError:
+        raise HTTPException(422, "metadata: a JSON object of strings") from None
+    if not (isinstance(found, dict) and len(found) <= MAX_PAIRS and all(
+            0 < len(key) <= MAX_KEY and isinstance(value, str) and len(value) <= MAX_VALUE
+            for key, value in found.items())):
+        raise HTTPException(422, f"metadata: a JSON object of up to {MAX_PAIRS} pairs, names of up to {MAX_KEY} "
+                                 f"characters and values that are strings of up to {MAX_VALUE}")
+    return json.dumps(found, ensure_ascii=False, sort_keys=True) if found else None
+
+
 @router.post("", status_code=202, response_model=Document, summary="Upload a document",
              responses={202: {"headers": {"Retry-After": {
                  "description": "Seconds to wait before asking how far it is", "schema": {"type": "integer"}}}},
@@ -206,6 +237,8 @@ async def create_document(
     dpi: int = Form(200, ge=72, le=300, description="Resolution PDF pages are rendered at"),
     pages: str | None = Form(None, max_length=MAX_SELECTION,
                              description='Pages to read, such as "1-3,5"; omitted: all'),
+    metadata: str | None = Form(None, max_length=MAX_METADATA, description=(
+        f"A JSON object of up to {MAX_PAIRS} strings, given back with the document and its webhooks")),
     idempotency_key: str | None = Header(None, alias="Idempotency-Key", min_length=1, max_length=255),
     caller: Caller = Depends(current_caller),
     documents: Documents = Depends(service),
@@ -220,12 +253,14 @@ async def create_document(
             parse_pages(pages)  # whether the file has these pages is known once it has been opened
         except Rejected as error:
             raise HTTPException(error.status, error.message) from error
+    labels = parse_metadata(metadata)
     reason = documents.unavailable(model, task)
     if reason:
         raise HTTPException(503, reason)
     store = documents.store
     upload, size, sha, kind = await asyncio.to_thread(save, file.file, store.incoming, documents.max_bytes)
     asked = f"{sha}:{model}:{task}:{dpi}" + ("" if pages is None else f":{pages}")
+    asked += "" if labels is None else f"\nmetadata={labels}"
     fingerprint = hashlib.sha256(asked.encode()).hexdigest()
     try:
         # a replay is answered even when the caller is at the limit: it adds no work
@@ -238,7 +273,7 @@ async def create_document(
             name = "".join(c for c in os.path.basename(file.filename or "") if c.isprintable())[:255] or "upload"
             job, created = store.create(caller.owner, upload, lane=lane, model=model, task=task, dpi=dpi,
                                         filename=name, media_type=kind, size=size, sha256=sha,
-                                        fingerprint=fingerprint,
+                                        fingerprint=fingerprint, metadata=labels,
                                         idempotency_key=idempotency_key, page_selection=pages)
     except IdempotencyConflict:
         raise HTTPException(422, "this Idempotency-Key was used for a different request") from None
@@ -251,6 +286,24 @@ async def create_document(
     if job["status"] not in (COMPLETED, FAILED):
         response.headers["Retry-After"] = str(POLL_AFTER)
     return view(documents, job)
+
+
+@router.get("", response_model=DocumentList, summary="The caller's documents, newest first",
+            responses=errors(401, 403, 422, 503))
+async def list_documents(
+    limit: int = Query(20, ge=1, le=100),
+    after: str | None = Query(None, max_length=64, description="`last_id` of the page before"),
+    order: Literal["desc", "asc"] = Query("desc", description="By time of upload"),
+    status: Status | None = Query(None, description="Only documents in this state"),
+    caller: Caller = Depends(current_caller),
+    documents: Documents = Depends(service),
+):
+    jobs, more = documents.store.list(caller.owner, limit, after, order, status)
+    counts = documents.store.page_counts([job["id"] for job in jobs])
+    # no state per page: that is as long as the document, and GET /v1/documents/{id} has it
+    data = [summary(job, *counts.get(job["id"], (0, 0, 0))) for job in jobs]
+    return {"object": "list", "data": data, "first_id": data[0]["id"] if data else None,
+            "last_id": data[-1]["id"] if data else None, "has_more": more}
 
 
 @router.get("/{document_id}", response_model=Document, summary="Progress and state of every page",

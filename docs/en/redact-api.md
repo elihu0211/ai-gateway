@@ -27,7 +27,7 @@ Same shape as OCR: `POST /v1/chat/completions` with exactly one image or PDF as 
 | `fill` | `black` (default), `#RRGGBB` or `background` | How a box is erased. `#RRGGBB` paints one colour of your choice, such as `#FFFFFF`; in a colour close to the paper or the text, a reviewer cannot tell where. `background` samples the paper around the box so that the field looks never filled in. See [fill](#fill) |
 | `dry_run` | `true` or `false` (default) | Find only: `image` and `pdf` are `null` |
 | `dpi` | 72 to 300, default 200 (`REDACT_PDF_DPI`) | PDF only: the resolution its pages are rendered and read at |
-| `stream` | Not supported | `true` returns 400 |
+| `stream` | `true` or `false` (default) | Answers as SSE: sent when the work is done, as [streaming of a reading](api.md#streaming) |
 
 PNG, JPEG, TIFF, WebP or BMP. A request may be up to 32 MB, an image or a PDF page up to 50 megapixels, and a PDF up to 20 pages ([settings](configuration.md#redact-service)). A page that is too large is refused, not shrunk. Only inline data URIs; the service never fetches an address. `POST /v1/redact`, called on the service itself, also takes a [multipart upload](document-format.md#how-to-ask-for-it).
 

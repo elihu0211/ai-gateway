@@ -14,6 +14,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "services" / "ocr" / "src"), str(ROOT / "services" / "ocr")]
 
 from fastapi import HTTPException  # noqa: E402
+from fastapi.responses import StreamingResponse  # noqa: E402
 
 import jobs  # noqa: E402
 import worker  # noqa: E402
@@ -82,6 +83,65 @@ class ChatOptions(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(worker, "run_hybrid", run_hybrid):
             await worker.chat_completions(request(model="hybrid-ocr", banned_chars="x"))
         self.assertEqual(seen, [ReadOptions("x", False)])
+
+
+class Streaming(unittest.IsolatedAsyncioTestCase):
+    async def test_the_answer_comes_as_events(self):
+        async def run_fast(function, payload, request):
+            return (10, 10), {"text": "覆核完成", "lines": []}
+
+        with mock.patch.object(worker, "run_fast", run_fast), mock.patch.object(worker, "require"):
+            reply = await worker.chat_completions(request(stream=True))
+        assert isinstance(reply, StreamingResponse)
+        events = [str(part) async for part in reply.body_iterator]
+        self.assertEqual((reply.media_type, events[-1]), ("text/event-stream", "data: [DONE]\n\n"))
+        chunks = [json.loads(event.removeprefix("data: ")) for event in events[:-1]]
+        self.assertEqual([chunk["choices"][0]["delta"] for chunk in chunks],
+                         [{"role": "assistant", "content": ""}, {"content": "覆核完成"}, {}])
+        self.assertEqual([chunk["choices"][0]["finish_reason"] for chunk in chunks], [None, None, "stop"])
+        self.assertEqual(len({chunk["id"] for chunk in chunks}), 1)
+
+    async def test_an_error_keeps_its_status(self):
+        with self.assertRaises(HTTPException) as caught:
+            await worker.chat_completions(request(stream=True, model="apple-vision", task="kv"))
+        self.assertEqual(caught.exception.status_code, 400)
+
+
+class SchemaOutput(unittest.IsolatedAsyncioTestCase):
+    """`response_format` of type json_schema: the fields that were read, as one object."""
+
+    WANTED = {"type": "json_schema", "json_schema": {"name": "form", "schema": {
+        "type": "object", "properties": {"姓名": {"type": "string"}, "車號": {"type": "string"}}}}}
+
+    async def ask(self, **fields):
+        seen = []
+
+        async def run_fast(function, payload, request):
+            seen.append(function)
+            return (10, 10), {"text": "姓名 王小明", "lines": [], "fields": [
+                {"key": "姓名", "value": "王小明", "confidence": 0.9, "bbox": [0, 0, 5, 5], "review": False}]}
+
+        with mock.patch.object(worker, "run_fast", run_fast), mock.patch.object(worker, "require"):
+            reply = await worker.chat_completions(request(response_format=self.WANTED, **fields))
+        assert isinstance(reply, dict)
+        return reply, seen
+
+    async def test_the_content_is_the_object_and_the_warnings_are_listed(self):
+        reply, seen = await self.ask()
+        self.assertEqual(seen, [jobs.pp_ocr_described])  # no task given: the layout models find the fields
+        self.assertEqual(json.loads(reply["choices"][0]["message"]["content"]), {"姓名": "王小明", "車號": None})
+        self.assertEqual(reply["warnings"], [{"page": 1, "code": "annotation_missing", "field": "車號"}])
+
+    async def test_what_cannot_find_fields_says_so(self):
+        for fields in ({"model": "apple-vision"}, {"model": "auto-ocr"}, {"task": "text"}):
+            with self.subTest(fields), self.assertRaises(HTTPException) as caught:
+                await self.ask(**fields)
+            self.assertEqual(caught.exception.status_code, 400)
+
+    async def test_a_schema_that_cannot_be_filled_is_refused(self):
+        with self.assertRaises(HTTPException) as caught:
+            await worker.chat_completions(request(response_format={"type": "json_schema"}))
+        self.assertIn("response_format", caught.exception.detail)
 
 
 class ThirdReading(unittest.TestCase):

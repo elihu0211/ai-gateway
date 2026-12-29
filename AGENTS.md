@@ -1,61 +1,54 @@
 # AGENTS.md
 
-在 Apple Silicon Mac 上自架的 AI 閘道：LiteLLM 提供 OpenAI 相容端點與金鑰，後面接只聽本機的 OCR、MLX OCR 與去識別化服務。用 Homebrew、launchd、Keychain，不用容器。
-
-文件索引是 [`README.md`](README.md) 與 [`README.zh-TW.md`](README.zh-TW.md)。元件與程式檔的對應見[架構](docs/zh-TW/architecture.md#元件)；模型怎麼選見 [OCR 模型怎麼選](docs/zh-TW/ocr-models.md)。
-
-## 目錄
-
-| 路徑 | 內容 |
-| :--- | :--- |
-| `gateway/` | LiteLLM 的設定與啟動腳本 |
-| `services/ocr/` | OCR 服務（`:8001`）：`apple-vision`、`pp-ocr`、`hybrid-ocr`、`sikadeer-ocr`、`auto-ocr` |
-| `services/mlx-ocr/` | MLX OCR 服務（`:8004`）：`paddleocr-vl`、`uzhi-ocr` |
-| `services/redact/` | 去識別化服務（`:8002`）：`redact` |
-| `lib/aigw/` | 服務共用的排隊、程序池與設定 |
-| `clients/python/` | Python 客戶端 |
-| `config/defaults.env` | 所有設定的名稱與預設值 |
-| `scripts/` | 安裝、服務管理、更新、備份、測試 |
-| `deploy/` | 對外入口的設定範本（Cloudflare Tunnel、WireGuard） |
-| `docs/en/`、`docs/zh-TW/` | 文件；兩份一起改 |
+Apple Silicon Mac 上自架的 AI 閘道：LiteLLM（`:4000`）提供 OpenAI 相容端點與金鑰，後面是 OCR（`:8001`）、去識別化（`:8002`）與 MLX OCR（`:8004`）服務。macOS 原生：Homebrew、launchd、Keychain、uv，不用容器。
 
 ## 指令
 
-建環境照[快速上手](docs/zh-TW/getting-started.md)。前景執行時每支各開一個終端機：
-
 ```bash
-services/ocr/run.sh
-services/redact/run.sh
-services/mlx-ocr/run.sh
-gateway/run.sh
+scripts/test.sh                      # 四組單元測試與型別檢查，推送前跑
+scripts/test.sh --live               # 服務已啟動時，另跑冒煙測試
+gh workflow run ci.yml --ref <分支>  # 完整 CI（test、install）
 ```
 
-推送前跑測試與型別檢查：
+- PR 上的 `ci` 只跑 `lint`，綠燈不代表測試過了。改到安裝腳本、launchd 或 `gateway/config.yaml`，合併前手動觸發完整 CI。
+- 各 `run.sh` 不吃參數，`--help` 也會啟動真的服務：要知道行為就讀檔。
+- 伺服器更新時，是舊版 `scripts/update.sh` 執行新腳本，CI 兩邊都是新版：改 `update.sh`、`setup.sh`、`service.sh` 或 `healthcheck.sh`，合併前拿改動前的 `update.sh` 跑新腳本。
+- 各改動範圍要手動驗什麼：[改完要驗什麼](docs/zh-TW/development.md#改完要驗什麼)。
 
-```bash
-scripts/test.sh
-```
+## 一起改
 
-它跑四組 `unittest`（`tests/`、`services/ocr/tests`、`services/redact/tests`、`services/mlx-ocr/tests`）再跑 `scripts/typecheck.sh`。服務已啟動時，`scripts/test.sh --live` 另外跑每個服務的冒煙測試。各改動範圍還要手動驗什麼，見[改完要驗什麼](docs/zh-TW/development.md#改完要驗什麼)。
+| 改了什麼 | 同一個提交也改 |
+| :--- | :--- |
+| 行為或操作步驟 | `docs/en/` 與 `docs/zh-TW/`；步驟只寫在本 repo |
+| 對外 API 的欄位或路徑 | 重產 OpenAPI（`uv run --project services/ocr python services/ocr/export_openapi.py`；閘道與 MLX OCR 的部分手寫在 `services/ocr/openapi_gateway.py`）、`docs/postman/`、`docs/*/integration-spec.md` |
+| 路由、行程或模組 | 每一份架構圖：`docs/assets/*.yml`（重畫 PNG，指令在檔頭）、`docs/` 裡的 Mermaid、`services/ocr/docs/ARCHITECTURE.md` |
 
-## 改動時要守的事
+## 設計原則
 
-- **PR 的 CI 只跑 `lint`**。綠燈不代表測試過了，推送前在本機跑 `scripts/test.sh`。改到安裝腳本、launchd 或 `gateway/config.yaml` 時，合併前另外執行 `gh workflow run ci.yml --ref <分支>`。
-- **文件與程式同一個提交**，`docs/en/` 與 `docs/zh-TW/` 一起改；索引是兩份 README。操作步驟只寫在本 repo 的文件。
-- **改了 `/v1/documents` 或 OCR 服務 `/v1/ocr` 的欄位或路徑**，重產 OpenAPI（`uv run --project services/ocr python services/ocr/export_openapi.py`），並更新 `docs/postman/` 的集合。MLX OCR 的端點不在這份匯出裡。
-- **服務只聽 `127.0.0.1`**，本身沒有完整的認證；對外一律經閘道，入口是 Cloudflare Tunnel 或 WireGuard。
-- **不把密鑰放進 repo 或 CI**。密鑰在 Keychain。
-- **範例與測試只用虛構資料**。輸入與辨識結果不寫進日誌。`testset/` 不進版控，只讀。
-- **架構圖改 `docs/assets/` 的 `.yml` 再重畫**，不直接改 PNG。
-- **升級 LiteLLM 前先看[升級說明](docs/zh-TW/development.md#升級-litellm)**，有已知的惡意版本與漏洞版本。
-- **新增服務或 OCR 引擎**照[開發](docs/zh-TW/development.md#新增服務)的步驟。`paddleocr-vl` 與 `uzhi-ocr` 在 `services/mlx-ocr/`，不是 `services/ocr/worker.py` 的 `MODELS`。
-- **`auto-ocr` 會呼叫 `:8004` 的 `paddleocr-vl`**；該服務沒起來時退回 `pp-ocr`。升級後整頁文字由 VLM 改寫。
-- **HEIC**：OCR 服務的 Chat Completions 與單張影像的 `/v1/ocr` 用 macOS ImageIO 解碼。文件 API、去識別化與 MLX OCR 用 Pillow 白名單，不解 HEIC。
-- **`services/ocr/fetch.sh` 與 `services/mlx-ocr/fetch.sh` 皆固定 revision 並核對雜湊**。
-- **shellcheck 涵蓋** `scripts/*.sh`、`services/ocr/*.sh`、`services/ocr/examples/*.sh`、`services/redact/*.sh`、`services/mlx-ocr/*.sh`、`gateway/run.sh`。
+- 量測有效的改進直接啟用，用判斷條件把關，不做成選項。
+- 收緊限制只針對一般金鑰與第三方，主金鑰、Admin UI 與本機開發照常；能遮掉欄位就不擋整條路徑。
+
+## 界線
+
+- 服務只聽 `127.0.0.1`，本身沒有完整的認證；對外一律經閘道，入口是 Cloudflare Tunnel 或 WireGuard。
+- 密鑰放 Keychain，不進 repo 或 CI。
+- 範例與測試用虛構資料；輸入與辨識結果不寫進日誌；`testset/` 只讀。
+- 下載模型固定 revision 並核對雜湊，照現有的 `fetch.sh`。
+
+## 先讀再動
+
+| 要做什麼 | 先讀 |
+| :--- | :--- |
+| 建環境、前景執行 | [快速上手](docs/zh-TW/getting-started.md)、[前景執行](docs/zh-TW/development.md#前景執行) |
+| 找元件對應的程式 | [架構](docs/zh-TW/architecture.md#元件) |
+| 動金鑰、對外入口、接受的格式與上限 | [安全](docs/zh-TW/security.md) |
+| 選模型，或改 `auto-ocr` 何時交給 VLM | [OCR 模型怎麼選](docs/zh-TW/ocr-models.md) |
+| 升級 LiteLLM（有惡意版本與漏洞版本） | [升級 LiteLLM](docs/zh-TW/development.md#升級-litellm) |
+| 升級 OCR 模型 | [升級 OCR 模型](docs/zh-TW/development.md#升級-ocr-模型) |
+| 新增引擎或服務（`paddleocr-vl`、`uzhi-ocr` 在 `services/mlx-ocr/`，不在 OCR 服務的 `MODELS`） | [加一個 OCR 引擎](docs/zh-TW/development.md#加一個-ocr-引擎)、[新增服務](docs/zh-TW/development.md#新增服務) |
 
 ## 提交與發布
 
-- `main` 不能直接推送：開分支與 PR，`ci` 通過後合併。
+- `main` 不能直接推送：開分支與 PR，`ci` 通過、且 CodeQL 沒有錯誤與高風險以上的安全警告後合併。
 - 伺服器自己拉取部署，只執行 `scripts/update.sh`；不裝 self-hosted runner。
 - `v*` 標籤推上去後不能改也不能刪，見[發布版本](docs/zh-TW/operations.md#發布版本)。

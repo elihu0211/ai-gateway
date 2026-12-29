@@ -134,6 +134,9 @@ LiteLLM 有兩個環境變數會讓內容開始被記錄，所以 `settings.env`
 - **對外入口沒有限流。** Cloudflare Free 只有[一條速率限制規則，而且只能依 IP 計數](https://developers.cloudflare.com/waf/rate-limiting-rules/)，部署步驟沒有設定它。改由 LiteLLM 限制每把金鑰：新金鑰預設同時 16 件、每分鐘 600 件，可以[另外指定](deploy-server.md#8-發金鑰)。在這個預設之前建的金鑰沒有上限，要自己補設。文件上傳不受閘道的速率限制，只有件數上限。
 - **WireGuard 的對端連得到管理介面與管理 API。** 它不像 Cloudflare Tunnel 能只放行呼叫路徑，只剩登入與金鑰擋著。在對端用防火牆或網路政策限制誰能連，並且不要把主金鑰交給對端。
 - **綁 `127.0.0.1` 不分帳號。** 同一台 Mac 上的任何程式都能不帶金鑰使用推論服務，但看不到別人的文件工作。
+- **服務主動連出去的只有 [webhook](documents-api.md#webhook)。** 只送到管理員用 `scripts/webhook.sh` 登記的 `https://` 網址，請求裡指定不了；不跟轉址、不走系統 proxy。內容是工作編號、狀態、頁數與呼叫端自己給的 `metadata`，沒有檔名與辨識文字。簽章密鑰在文件資料夾的 `webhooks.json`，只有服務帳號讀得到，不進 Time Machine。
+- **閘道不向一般呼叫端透露內部位址與版本。** LiteLLM 會在回應標頭附 `x-litellm-model-api-base`（服務的本機位址與埠）與 `x-litellm-version`；有些錯誤訊息，以及模型清單（`/model/info`）、健康檢查（`/health`）、用量紀錄（`/spend/logs`）也寫出服務或資料庫的位址，後三者一般金鑰就能讀。`gateway/hide_internals.py` 在閘道裡處理非管理者收到的回應：拿掉這兩個標頭；這三種清單裡的本機位址改成 `hidden`，其他欄位照舊；其他路徑的 5xx 內文提到本機位址時，整段換成固定訊息，原文仍在閘道日誌。所以經 Cloudflare Tunnel、WireGuard 或在本機呼叫都一樣，狀態碼、`x-litellm-call-id` 與速率限制標頭照舊。其他成功的回應不動，因為呼叫端自己的內容可能本來就寫了這類位址。**管理者不受影響：** 主金鑰與管理介面看到原樣，方便維運與除錯；唯一例外是上傳的 `POST /v1/documents`，LiteLLM 在這裡不驗金鑰（`auth: false`），認不出管理者。LiteLLM 內建的 `include_litellm_headers: false` 會把 `x-litellm-*` 整批拿掉，也不管內文，所以不用它。
+- **只有管理者能跑閘道的 `/health`。** 它向每個模型送真實請求，金鑰的速率限制管不到，而 LiteLLM 原本讓任何金鑰呼叫。`gateway/hide_internals.py` 讓一般金鑰在送出任何請求前就得到 `403`；主金鑰、管理者與唯讀管理者照常使用。要知道閘道活著用 `/health/liveliness`，要看資料庫狀態用 `/health/readiness`，兩者都不呼叫模型。LiteLLM 限制路徑的設定 `admin_only_routes` 是企業版功能，`background_health_checks` 則會讓閘道定時自己呼叫每個模型，所以兩者都不用。
 
 ## 記憶體、引擎與惡意檔案
 
@@ -149,7 +152,7 @@ LiteLLM 有兩個環境變數會讓內容開始被記錄，所以 `settings.env`
 | 影像 | 5,000 萬像素 | `OCR_MAX_MEGAPIXELS`、`REDACT_MAX_MEGAPIXELS` |
 | PDF 頁數 | OCR 200 頁、去識別化 20 頁 | `DOCUMENTS_MAX_PAGES`、`REDACT_MAX_PAGES` |
 | 等待的工作 | fast 64、dual 32、full 16 | `OCR_QUEUE_FAST` 等 |
-| 未完成的文件 | 每人 10 件、全部 100 件 | `DOCUMENTS_MAX_ACTIVE_JOBS`、`DOCUMENTS_MAX_QUEUED_JOBS` |
+| 未完成的文件 | 每人 20 件、全部 100 件 | `DOCUMENTS_MAX_ACTIVE_JOBS`、`DOCUMENTS_MAX_QUEUED_JOBS` |
 | 單件工作的時間 | OCR 300 秒、去識別化 900 秒 | `OCR_JOB_TIMEOUT`、`REDACT_JOB_TIMEOUT` |
 | 單一工作行程的記憶體 | fast 與去識別化 4 GB、dual 5 GB、完整版模型 14 GB | `OCR_FAST_MAX_MEMORY_MB` 等 |
 | PDF 解析行程的記憶體 | 1.5 GB，另計於工作行程之外；正在處理 PDF 的每個工作行程各一個 | `PDF_MAX_MEMORY_MB` |

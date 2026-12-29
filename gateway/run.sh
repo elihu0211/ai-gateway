@@ -39,6 +39,12 @@ export LITELLM_LOCAL_POLICY_TEMPLATES=true
 export LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS=True
 export LITELLM_LOCAL_AUTOROUTER_PRESETS=True
 export LITELLM_TELEMETRY_DISABLED=true
+# No caller learns where the services and the database listen, or the version of LiteLLM: see gateway/hide_internals.py.
+# A LiteLLM that ran no startup hooks would leave the variable unread and tell, so it is not started at all.
+grep -qs LITELLM_WORKER_STARTUP_HOOKS gateway/.venv/lib/python*/site-packages/litellm/proxy/proxy_server.py ||
+  die "this LiteLLM version runs no startup hooks, which gateway/hide_internals.py needs"
+export PYTHONPATH="$ROOT/gateway"
+export LITELLM_WORKER_STARTUP_HOOKS=hide_internals:install
 # the API reference and OpenAPI schema need no login, so they stay off unless asked for
 [ "${API_DOCS:-}" = true ] || export NO_DOCS=True NO_OPENAPI=True
 

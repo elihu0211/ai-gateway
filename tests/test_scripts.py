@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 STORED = ("documents.db", "documents.db-wal", "documents.db-shm", "files/doc_1/source", "incoming/half",
-          "record-key", "record-key.pub")
+          "record-key", "record-key.pub", "webhooks.json")
 
 
 class Scripts(unittest.TestCase):
@@ -45,7 +45,7 @@ class Uninstall(Scripts):
 
     def test_says_that_documents_stay_and_how_to_delete_them(self):
         code, output = self.uninstall()
-        self.assertEqual((code, len(self.left())), (0, 8), output)
+        self.assertEqual((code, len(self.left())), (0, 9), output)
         self.assertIn(str(self.documents), output)
         self.assertIn("uninstall --documents", output)
 
@@ -63,7 +63,7 @@ class Uninstall(Scripts):
 
     def test_a_mistyped_option_deletes_nothing(self):
         code, _ = self.uninstall("--document")
-        self.assertEqual((code, len(self.left())), (1, 8))
+        self.assertEqual((code, len(self.left())), (1, 9))
 
 
 class Advice(Scripts):

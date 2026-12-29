@@ -78,15 +78,17 @@ flowchart TB
     R2["De-identification :8002<br/>rules, OpenCV, Apple Vision"] -->|"asks for a reading"| W["OCR :8001<br/>HTTP, queues, OCR engines"] -->|"auto-ocr, hard pages"| MX["MLX OCR :8004<br/>paddleocr-vl, uzhi-ocr"]
   end
   D[("PostgreSQL<br/>keys, models, usage")]
+  H["Caller's receiver<br/>optional"]
   C --> E --> gw
   A --> gw
   gw --> sv
   gw --> D
+  sv -.->|"webhook when a document is done"| H
   style gw fill:transparent,stroke:#3b82f6,stroke-width:1.5px
   style sv fill:transparent,stroke:#10b981,stroke-width:1.5px
 ```
 
-Only the gateway faces callers. Services are protected by listening on loopback; only the [Documents API](documents-api.md) also confirms keys with the gateway itself.
+Only the gateway faces callers. Services are protected by listening on loopback; only the [Documents API](documents-api.md) also confirms keys with the gateway itself. The one thing the services send out on their own is the [webhook](documents-api.md#webhooks): only to an address the administrator registered, and without any recognised text.
 
 Inside the OCR service are three process pools:
 
@@ -111,7 +113,7 @@ flowchart LR
 | `full` process | Third reading of disputed lines, `kv` and `sikadeer-ocr` | HTTP | `services/ocr/src/recognizers/sikadeer_full_reader.py`, `barbet_speed.py` |
 | Redact service | Finds personal data in a reading and paints it out; finds faces and barcodes with Apple Vision | Reading pages: it asks the OCR service on loopback | `services/redact/` |
 | MLX OCR service | `paddleocr-vl` and `uzhi-ocr` generate the page text; `auto-ocr` calls `paddleocr-vl` when it escalates | Line boxes, dual read, Documents API | `services/mlx-ocr/` |
-| Document jobs | Splitting whole PDFs, scheduling, retries, resuming and expiry; state in the service's own SQLite | Writing content to the gateway database | `services/ocr/documents/` |
+| Document jobs | Splitting whole PDFs, scheduling, retries, resuming, expiry, and the webhook when one is done; state in the service's own SQLite | Writing content to the gateway database | `services/ocr/documents/` |
 | PostgreSQL | Gateway state | Inputs and results (never stored) | `scripts/setup.sh`, `scripts/backup.sh` |
 
 ```text

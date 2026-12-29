@@ -298,7 +298,7 @@ reply = client.chat.completions.create(
 | `text`、`engine`、`width`、`height`、`seconds` | 全文、引擎、影像尺寸、耗時 | 全部 |
 | `model_versions` | 讀這一頁的模型與版本，見[模型版本](#模型版本) | 全部 |
 | `lines[].text`、`confidence`、`bbox` | 單行文字、信心值、像素框 `[x0, y0, x1, y1]`（左上原點） | `apple-vision`、`pp-ocr`、`hybrid-ocr` |
-| `lines[].polygon`、`vertical` | 四點多邊形、是否直書 | `pp-ocr`、`hybrid-ocr` |
+| `lines[].polygon`、`vertical` | 四點多邊形、是否直書。[攤平過的頁面](ocr-models.md#翻拍的頁面)上行在原圖是彎的：`polygon` 是它的四個角，`bbox` 包住整條 | `pp-ocr`、`hybrid-ocr` |
 | `lines[].chars` | 有 `char_boxes` 時：該行每個字一筆 `{text, confidence, polygon}`，依閱讀順序，座標是原圖的。`chars` 與該行最終的 `text` 逐字對應，不論文字來自哪個讀取器。位置由 PP-OCRv6 讀法中各字的位置沿行的多邊形切出：仲裁換掉的字取被換掉那個字的位置，PP-OCRv6 漏掉的字與相鄰的字平分那一段（其 `confidence` 是該行的） | `pp-ocr`、`hybrid-ocr` |
 | `lines[].marked`、`status`、`agreement` | 覆核標記、`agreed`／`resolved`／`review`、兩讀一致度 | `hybrid-ocr`；`pp-ocr` 只有被印章壓到、或被另一張紙蓋住的行有 `marked` 與 `status: review` |
 | `lines[].stamp` | `over`：[印章壓在這行上](ocr-models.md#印章壓到的字)，`status` 一律是 `review`；`text`：這行是那個章自己的字。其他行沒有這個欄位 | `pp-ocr`、`hybrid-ocr` |
@@ -375,6 +375,7 @@ uv run --project services/ocr --group client python services/ocr/client.py hybri
 | `sikadeer_flash` | SikaDeer-Flash-OCR | `hybrid-ocr` |
 | `sikadeer_full` | 完整版 SikaDeer-OCR | 整頁由完整版讀的請求，以及 `decoder` 為 `used` 的 `hybrid-ocr` |
 | `orientation` | 頁面方向 | `apple-vision` 以外，方向模型有裝且啟用時 |
+| `dewarp` | UVDoc，[翻拍頁面攤平](ocr-models.md#翻拍的頁面) | `pp-ocr`、`hybrid-ocr`、`auto-ocr` 把這一頁攤平時 |
 | `layout`、`table` | 版面、表格 | `pp-ocr`、`hybrid-ocr` 的 `markdown`、`json` |
 | `apple_vision` | Apple Vision | `apple-vision` |
 | `paddleocr_vl` | PaddleOCR-VL；值是 `null`，它的服務不回報權重 | `auto-ocr` 由它寫出的頁 |

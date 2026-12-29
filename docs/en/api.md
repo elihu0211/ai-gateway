@@ -298,7 +298,7 @@ reply = client.chat.completions.create(
 | `text`, `engine`, `width`, `height`, `seconds` | Full text, engine, image size, time taken | All |
 | `model_versions` | The models that read this page and their versions, see [Model versions](#model-versions) | All |
 | `lines[].text`, `confidence`, `bbox` | Line text, confidence, pixel box `[x0, y0, x1, y1]` from the top left | `apple-vision`, `pp-ocr`, `hybrid-ocr` |
-| `lines[].polygon`, `vertical` | Four-point polygon; whether the line is a column | `pp-ocr`, `hybrid-ocr` |
+| `lines[].polygon`, `vertical` | Four-point polygon; whether the line is a column. On a [flattened page](ocr-models.md#photographed-pages) a line is bent on the original image: `polygon` holds its four corners and `bbox` the whole of it | `pp-ocr`, `hybrid-ocr` |
 | `lines[].chars` | With `char_boxes`: one `{text, confidence, polygon}` per character of the line, in reading order, in the coordinates of the original image. `chars` joins to the line's final `text`, one entry per character, whichever reader the text came from. The places come from PP-OCRv6's reading, cut across the line's polygon: a character another reader put in place of one of PP-OCRv6's takes its place, and a character PP-OCRv6 missed shares the stretch of its neighbours (its `confidence` is the line's) | `pp-ocr`, `hybrid-ocr` |
 | `lines[].marked`, `status`, `agreement` | Review marks, `agreed` / `resolved` / `review`, agreement of the two readers | `hybrid-ocr`; in `pp-ocr` only a line under a stamp or another sheet has `marked` and `status: review` |
 | `lines[].stamp` | `over`: [a stamp lies over this line](ocr-models.md#writing-under-a-stamp), and its `status` is always `review`; `text`: the line is that stamp's own text. Other lines do not have it | `pp-ocr`, `hybrid-ocr` |
@@ -375,6 +375,7 @@ The same for both endpoints.
 | `sikadeer_flash` | SikaDeer-Flash-OCR | `hybrid-ocr` |
 | `sikadeer_full` | The full SikaDeer-OCR | Requests whose whole page it reads, and `hybrid-ocr` with `decoder` `used` |
 | `orientation` | Page direction | All but `apple-vision`, when the model is installed and enabled |
+| `dewarp` | UVDoc, [flattening photographed pages](ocr-models.md#photographed-pages) | `pp-ocr`, `hybrid-ocr` and `auto-ocr`, when this page was flattened |
 | `layout`, `table` | Layout and tables | `markdown` and `json` of `pp-ocr`, `hybrid-ocr` |
 | `apple_vision` | Apple Vision | `apple-vision` |
 | `paddleocr_vl` | PaddleOCR-VL; `null`, as its service does not report the weights | Pages of `auto-ocr` that it wrote |

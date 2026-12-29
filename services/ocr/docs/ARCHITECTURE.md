@@ -64,7 +64,7 @@ flowchart TB
   IMG["影像"]
   subgraph prep["前處理：整理頁面"]
     direction LR
-    X["pixels.py<br/>任何影像 → RGB 8 位元"] --> O["orientation.py<br/>整頁轉正"] --> P["pipeline/preprocess/<br/>可插拔前處理管線：色階、解析度、傾斜校正<br/>字太小就看近或放大<br/>斜放的頁面依行轉正"] --> G["regions.py<br/>分開單據與便利貼"]
+    X["pixels.py<br/>任何影像 → RGB 8 位元"] --> O["orientation.py<br/>整頁轉正"] --> U["dewarp.py<br/>翻拍的文件頁面攤平"] --> P["pipeline/preprocess/<br/>可插拔前處理管線：色階、解析度、傾斜校正<br/>字太小就看近或放大<br/>斜放的頁面依行轉正"] --> G["regions.py<br/>分開單據與便利貼"]
   end
   subgraph find["前處理：找行"]
     direction LR
@@ -152,10 +152,11 @@ Flash 的權重就是完整版的 `encoder.*` 與 `ctc.*`，沒有投影層與 B
 | SikaDeer-Flash-OCR | Reader B | 9,500 萬 | int8 ONNX 130 MB（或 safetensors / FP32 380 MB） | ONNX Runtime CPU（`OCR_COREML=true` 可走單一推論行程的 PyTorch MPS BF16） |
 | SikaDeer-OCR | 第三讀、欄位抽取 | 12.2 億 | 2.3 GB | PyTorch GPU（`mps`），沒有時用 CPU |
 | PP-LCNet_x1_0_doc_ori | 整頁方向 | — | ONNX 7 MB | ONNX Runtime CPU |
+| UVDoc | 翻拍的文件頁面攤平 | — | ONNX 32 MB | ONNX Runtime CPU |
 | PP-DocLayoutV3 | 版面區塊 | — | ONNX 128 MB | ONNX Runtime CPU |
 | SLANet_plus | 無框線表格的格子 | — | ONNX 8 MB | ONNX Runtime CPU |
 
-授權：PP-OCRv6 與兩個 SikaDeer 模型都是 Apache 2.0；SikaDeer 兩個模型在 Hugging Face 要先填表同意可接受使用政策。
+授權：PP-OCRv6、UVDoc（PaddlePaddle 匯出的 ONNX）與兩個 SikaDeer 模型都是 Apache 2.0；SikaDeer 兩個模型在 Hugging Face 要先填表同意可接受使用政策。
 
 ### 3.2 張量維度
 
@@ -253,6 +254,7 @@ services/ocr/
 │   ├── pipeline/
 │   │   ├── pixels.py            任何影像模式 → 直立、RGB、8 位元、鋪在紙上的頁面
 │   │   ├── orientation.py       整頁方向
+│   │   ├── dewarp.py            翻拍的文件頁面攤平：Apple Vision 判斷、UVDoc 重映射、座標換回原圖
 │   │   ├── preprocess/          可插拔前處理管線（色階、轉正、解析度、小字看近或放大、依行轉正、去噪、二值化、品質閘門；座標可換回原圖）
 │   │   ├── quality.py           影像品質：字太小、模糊、太淡、太暗、雜訊、字被切掉
 │   │   ├── regions.py           把頁面分成單據與便利貼，各區分開偵測

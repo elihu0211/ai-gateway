@@ -2,6 +2,7 @@
 # Model files this service needs, pinned to a revision and checked by hash.
 #   PP-OCRv6 medium             public, Apache 2.0, about 140 MB
 #   orientation, layout, table  public, Apache 2.0, about 145 MB
+#   UVDoc (dewarping)           public, Apache 2.0, about 32 MB
 #   SikaDeer-Flash-OCR (int8)   gated, Apache 2.0, about 130 MB: needs a Hugging Face token with access
 #   SikaDeer-OCR (full)         gated, Apache 2.0, about 2.3 GB: the same token, with access to this model too
 # Every one of them is part of the service: without one of them this script, and with it setup.sh, fails.
@@ -37,6 +38,7 @@ get "$rec" "$rec_rev" inference.yml 991b700facf5b50a7de193468207d5f4255b538dde0d
 
 orientation="$(folder_of orientation)"
 structure="$(folder_of structure)"
+dewarp="$(folder_of dewarp)"
 doc=PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx
 doc_rev=7330ab7039123e46af2dc03154b9969aa412c61d
 get "$doc" "$doc_rev" inference.onnx af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92 "$orientation/inference.onnx"
@@ -48,6 +50,9 @@ table=PaddlePaddle/SLANet_plus_onnx
 table_rev=7dbe640e127602bf506815e822c09758de73c482
 get "$table" "$table_rev" inference.onnx 7790c0c13ce064782c9d22ebeb16b4da8216f83d3ba576da962c106ef58386da "$structure/table/inference.onnx"
 get "$table" "$table_rev" inference.yml 8a6372d3269a6f112fe13a2da7952a84da6e112c10a3146cbb43de5bd01d19fa "$structure/table/inference.yml"
+uvdoc=PaddlePaddle/UVDoc_onnx
+uvdoc_rev=3bcf535371727d11e783101f79a504c68848aae3
+get "$uvdoc" "$uvdoc_rev" inference.onnx 54cab30dc2cf347b4f3d6971c833b1c3d84f5ef17280f1f6d15796bff20e63d6 "$dewarp/inference.onnx"
 
 [ "${SKIP_GATED_MODELS:-0}" != 1 ] || { echo "SKIP_GATED_MODELS: without the SikaDeer models, for CI only"; exit 0; }
 

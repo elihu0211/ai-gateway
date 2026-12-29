@@ -29,6 +29,7 @@ class Models:
     common_chars: Path
     orientation: Path  # without it pages are read as they are
     structure: Path  # layout/ and table/
+    dewarp: Path  # without it photographed pages are read as they are
 
 
 @dataclass(frozen=True)
@@ -176,7 +177,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
             data[name] = {**data[name], **values}
     folders = {"ppocr": machine.ppocr_model_dir, "sikadeer": machine.sikadeer_model_dir,
                "sikadeer_full": machine.sikadeer_full_model_dir, "orientation": machine.orientation_model_dir,
-               "structure": machine.structure_model_dir}
+               "structure": machine.structure_model_dir, "dewarp": machine.dewarp_model_dir}
     data["models"].update({key: folder for key, folder in folders.items() if folder})
     workers = {"fast_workers": machine.ocr_fast_workers, "dual_workers": machine.ocr_dual_workers,
                "full_workers": machine.ocr_full_workers}

@@ -21,6 +21,7 @@ from PIL import Image, UnidentifiedImageError
 from aigw.images import FORMATS, NAMES, media_type
 from aigw.queueing import Rejected
 from aigw.settings import Ocr, load
+from pipeline.apple import bind_to_cpu
 from pipeline.layout import reading_order
 from pipeline.pixels import to_rgb
 
@@ -93,18 +94,6 @@ def open_image(source: str | bytes):
 def decode_image(source: str | bytes) -> Image.Image:
     with open_image(source) as image:
         return to_rgb(image)
-
-
-def bind_to_cpu(request):
-    """Run recognition on the CPU instead of letting Vision pick the Neural Engine or the GPU."""
-    devices, error = request.supportedComputeStageDevicesAndReturnError_(None)
-    if error:
-        raise RuntimeError(f"Apple Vision has no compute device list: {error}")
-    for stage, available in devices.items():
-        cpu = next((d for d in available if type(d).__name__ == "MLCPUComputeDevice"), None)
-        if cpu is None:
-            raise RuntimeError(f"Apple Vision cannot run stage {stage} on the CPU")
-        request.setComputeDevice_forComputeStage_(cpu, stage)
 
 
 def version() -> str | None:

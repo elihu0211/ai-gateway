@@ -49,7 +49,7 @@ class Patch:
     tangled: bool  # rows and columns grown together, not a line
 
 
-def cpu_session(model: Path, threads: int) -> onnxruntime.InferenceSession:
+def cpu_session(model: Path | bytes, threads: int) -> onnxruntime.InferenceSession:
     """An ONNX Runtime session bound to the CPU, tuned for several processes side by side."""
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = threads
@@ -58,7 +58,8 @@ def cpu_session(model: Path, threads: int) -> onnxruntime.InferenceSession:
     options.graph_optimization_level = onnxruntime.GraphOptimizationLevel.ORT_ENABLE_ALL
     options.enable_cpu_mem_arena = False  # otherwise one large page keeps its memory until restart
     options.add_session_config_entry("session.intra_op.allow_spinning", "0")  # idle threads must not burn cores
-    return onnxruntime.InferenceSession(str(model), options, providers=["CPUExecutionProvider"])
+    source = model if isinstance(model, bytes) else str(model)
+    return onnxruntime.InferenceSession(source, options, providers=["CPUExecutionProvider"])
 
 
 def read_yaml(path: Path) -> dict[str, Any]:

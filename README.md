@@ -137,6 +137,6 @@ Then sign in at <http://127.0.0.1:4000/ui>. [Getting started](docs/en/getting-st
 
 ## 📄 License
 
-The code is released under the [MIT License](LICENSE). Models keep their own terms: PP-OCRv6, SikaDeer-OCR, SikaDeer-Flash-OCR, PaddleOCR-VL and Uzhi-OCR are Apache 2.0, and using the SikaDeer weights is also subject to the [OpenFormosa acceptable use policy](https://openformosa.com/acceptable-use/).
+The code is released under the [MIT License](LICENSE). Models keep their own terms: PP-OCRv6, SikaDeer-OCR, SikaDeer-Flash-OCR, PaddleOCR-VL, UVDoc and Uzhi-OCR are Apache 2.0, and using the SikaDeer weights is also subject to the [OpenFormosa acceptable use policy](https://openformosa.com/acceptable-use/).
 
 Built on [LiteLLM](https://github.com/BerriAI/litellm), [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR), [SikaDeer-OCR](https://github.com/OpenFormosa/sikadeer-ocr), [PaddleOCR-VL](https://huggingface.co/mlx-community/PaddleOCR-VL-1.8-bf16), [Uzhi-OCR](https://huggingface.co/Uzhi-AI/Uzhi-OCR-Luma-3.1) and Apple's Vision framework.

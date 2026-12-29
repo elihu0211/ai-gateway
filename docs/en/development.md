@@ -142,7 +142,7 @@ The automated tests cover queueing, arbitration, the Documents API, de-identific
 | Changed | Check |
 | :--- | :--- |
 | Anything | `scripts/test.sh`, and with the services up `scripts/test.sh --live` |
-| `lib/aigw/`, `pipeline/arbiter.py` | `python3 -m unittest discover -s tests` |
+| `lib/aigw/`, `pipeline/arbiter.py` | `uv run --project services/ocr python -m unittest discover -s tests` |
 | `services/redact/` | `uv run --project services/redact python -m unittest discover -s services/redact/tests`, then `services/redact/smoke.py 8002` Changes to finding names: also `services/redact/evaluate_names.py` with the OCR service running |
 | `services/mlx-ocr/` | `uv run --project services/mlx-ocr python -m unittest discover -s services/mlx-ocr/tests`, then `services/mlx-ocr/smoke.py 8004` with the service up |
 | `documents/` | Both `unittest` sets above, then `services/ocr/examples/documents.py` through the gateway |
@@ -176,7 +176,7 @@ The gateway uses a startup hook of LiteLLM to keep internal addresses and the ve
 
 ## Upgrade the OCR models
 
-The library versions are the two `rev` values in `services/ocr/pyproject.toml`; the revisions and hashes of the OCR service models are in `services/ocr/fetch.sh` (for the full model `full_rev` and the hash of its `SHA256SUMS`). `services/mlx-ocr/fetch.sh` downloads PaddleOCR-VL and Uzhi-OCR with no pinned revision and no hash check. `barbet/` in the full weights repository contains code that runs on load, so read the diff before changing it. Then relock:
+The library versions are the two `rev` values in `services/ocr/pyproject.toml`; the revisions and hashes of the OCR service models are in `services/ocr/fetch.sh` (for the full model `full_rev` and the hash of its `SHA256SUMS`). `services/mlx-ocr/fetch.sh` downloads PaddleOCR-VL and Uzhi-OCR pinned to a revision and checked by hash. `barbet/` in the full weights repository contains code that runs on load, so read the diff before changing it. Then relock:
 
 ```bash
 uv lock --project services/ocr

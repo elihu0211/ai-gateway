@@ -142,7 +142,7 @@ CI 不放任何密鑰，因此用 `SKIP_GATED_MODELS=1` 略過需要授權下載
 | 改了什麼 | 驗什麼 |
 | :--- | :--- |
 | 任何改動 | `scripts/test.sh`，服務已啟動時再跑 `scripts/test.sh --live` |
-| `lib/aigw/`、`pipeline/arbiter.py` | `python3 -m unittest discover -s tests` |
+| `lib/aigw/`、`pipeline/arbiter.py` | `uv run --project services/ocr python -m unittest discover -s tests` |
 | `services/redact/` | `uv run --project services/redact python -m unittest discover -s services/redact/tests`，再在 OCR 服務執行中跑 `services/redact/smoke.py 8002`。改到姓名偵測另跑 `services/redact/evaluate_names.py` |
 | `services/mlx-ocr/` | `uv run --project services/mlx-ocr python -m unittest discover -s services/mlx-ocr/tests`，服務已啟動時再跑 `services/mlx-ocr/smoke.py 8004` |
 | `documents/` | 上面兩組 `unittest`，再經閘道跑一次 `services/ocr/examples/documents.py` |
@@ -176,7 +176,7 @@ scripts/backup.sh && scripts/setup.sh
 
 ## 升級 OCR 模型
 
-函式庫版本是 `services/ocr/pyproject.toml` 裡兩個 `rev`；OCR 服務模型的權重版本和雜湊在 `services/ocr/fetch.sh`（完整版的 `full_rev` 與它的 `SHA256SUMS` 的雜湊）。`services/mlx-ocr/fetch.sh` 下載 PaddleOCR-VL 與 Uzhi-OCR，沒有固定 revision，也不核對雜湊。完整版權重 repo 的 `barbet/` 含載入時會執行的程式，換版前先看差異。改完重產鎖檔：
+函式庫版本是 `services/ocr/pyproject.toml` 裡兩個 `rev`；OCR 服務模型的權重版本和雜湊在 `services/ocr/fetch.sh`（完整版的 `full_rev` 與它的 `SHA256SUMS` 的雜湊）。`services/mlx-ocr/fetch.sh` 下載 PaddleOCR-VL 與 Uzhi-OCR，固定 revision 並核對雜湊。完整版權重 repo 的 `barbet/` 含載入時會執行的程式，換版前先看差異。改完重產鎖檔：
 
 ```bash
 uv lock --project services/ocr

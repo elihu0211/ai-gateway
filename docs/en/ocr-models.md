@@ -30,6 +30,25 @@ For `sikadeer-ocr` follow its [publisher's tutorial](https://github.com/OpenForm
 
 PP-DocLayoutV3 finds titles, paragraphs, tables and seals; a table with ruling lines is cut along them, one without goes to SLANet_plus, and every character in a cell comes from a recognised line. A page turned by 90, 180 or 270 degrees is turned upright first (every model except `apple-vision`); an image with only one or two lines is left as it is. A block of text that covers less than a quarter of the page, such as a slip or a card on a large sheet, is judged by itself rather than by the whole page.
 
+## Photographed pages
+
+Before `pp-ocr` and `hybrid-ocr` read a page, a document photographed bent or at an angle is made flat. It is on unless a request says `dewarp: false`, and happens only when all six of these hold.
+
+- Apple Vision finds a document, with a confidence of 0.9 or more;
+- its four corners are inside the picture, at least 1 % from its edges;
+- it covers less than 80 % of the picture;
+- it looks photographed: one of its corners is 1.5 degrees or more off a right angle, or two sides across from each other differ by 3 % or more;
+- no [separate slips or sticky notes](#receipts-and-notes-that-overlap) lie on the page;
+- what UVDoc would flatten is at most twice the area of the document Vision found. Round a photograph inside a screenshot it takes in far more.
+
+The conditions are there to leave scans, screenshots, pages pasted on a background and pages that reach the edges of the picture as they are. Apple Vision's corners can be a few pixels off, so a flat sheet on a dark or grey surround is now and then taken for a photograph. A page that meets them is turned upright, UVDoc gives the grid that flattens it, the page is resampled by that grid, its direction is judged once more, and it is read as usual, except that slips and notes, looked for before the flattening, are not looked for again.
+
+A line is read from the flat page only where it lies both on the document and on what UVDoc takes in. Everything else (the name and time a camera app prints on a photo, writing on the desk) is read from the picture as it was sent, as without this step, and listed before or after the document's lines. Coordinates of lines, characters and slips are given on the original image: a line that is bent there has its four corners in `polygon` and all of itself in `bbox`. A flattened page has `dewarp` in `model_versions`; `skew_degrees` is what was turned after it was flat.
+
+The flat page reads most photographs better, but it can lose or cut short a line the picture has in full, small print above all. [De-identification](redact-api.md#how-it-works) therefore reads a flattened page a second time with `dewarp: false` and paints what either reading finds.
+
+`services/ocr/fetch.sh` downloads the model to `models/dewarp/`; without the file pages are read as they are, and so is a page Apple Vision or the model fails on (the log says so). The same holds for the `pp-ocr` reading of `auto-ocr`; the image it sends to the vision-language model is turned upright, not flattened. Measurements: [Image quality](ocr-evaluation.md#image-quality).
+
 ## Writing under a stamp
 
 `pp-ocr` and `hybrid-ocr` first take a red stamp off the dark writing it lies over, then look for the lines under it again: dark ink stays dark in the red channel under red. A blue stamp is left on the page: a scan blends it into the writing, the writing takes the stamp's colour, and taking the blue off takes the writing with it. A line under a blue stamp is still for a person to check. Finding one looks for ink that is dark in every channel and is not the stamp's own colour. This goes by colour and shape, with no model; blue also needs a closed outline and blue characters inside it, so that blue pen and a blue ring around black text are not taken for a stamp, and a filled block of blue print is not a stamp either. In [our measurements](ocr-evaluation.md#writing-under-a-red-stamp) of red stamps the fields read correctly went from 3% to 95%; blue stamps have not been measured on that scale.

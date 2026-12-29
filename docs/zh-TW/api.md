@@ -59,7 +59,7 @@ curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F 
 | :--- | :--- | :--- |
 | `task` | `markdown`、`text`、`json`、`kv` | 不給是 `markdown`，`apple-vision` 與 `auto-ocr` 是 `text`。`apple-vision` 在 macOS 26+ 且已編譯 `vision-docs-native` 時可做 `markdown` 與 `json`，否則只有 `text`。`auto-ocr` 只有 `text`。各引擎支援哪些見[下面](#請求) |
 | `dpi` | 72 到 300，預設 200 | PDF 渲染成影像的解析度 |
-| `banned_chars`、`char_boxes` | | 和 [Chat Completions](#請求) 相同 |
+| `banned_chars`、`char_boxes`、`dewarp` | | 和 [Chat Completions](#請求) 相同 |
 | `stamp_fields` | 1 至 50 個標籤的陣列 | 檢查這些欄位有沒有蓋紅章或藍章，見[檢查漏蓋章](#檢查漏蓋章) |
 
 > [!IMPORTANT]
@@ -241,6 +241,7 @@ for page in reply.pages:
 | `task`（OpenAI SDK 放 `extra_body`） | `text`（預設）、`markdown`、`json`、`kv` | `markdown`、`json`：`pp-ocr` 與 `hybrid-ocr` 用版面與表格模型組合辨識出的行，不經語言模型；`sikadeer-ocr` 由完整版整頁處理；`apple-vision` 在 macOS 26+ 且已編譯 `vision-docs-native` 時走原生文件辨識。`kv` 只限 `hybrid-ocr` 與 `sikadeer-ocr`。`auto-ocr` 只有 `text` |
 | `banned_chars`（放 `extra_body`） | 字串，最長 20,000 字 | `pp-ocr`、`hybrid-ocr`（`text`、`markdown`、`json`）：所有讀取器都不寫這些字，疊加在 `OCR_LANGUAGES` 已排除的簡體字之上。用於模型會混淆的地區用字，例如臺灣的「凈」。字表由呼叫端持有，閘道不內建任何地區字表。給爭議行第三讀的解碼器是逐字生成，無法限定字表：讀法含禁字時視同沒有讀到，該行維持標記 |
 | `char_boxes`（放 `extra_body`） | `true` 或 `false`（預設） | `pp-ocr`、`hybrid-ocr`（`text`、`markdown`、`json`）：加上 `lines[].chars`，見下 |
+| `dewarp`（放 `extra_body`） | `true`（預設）或 `false` | `pp-ocr`、`hybrid-ocr`（`text`、`markdown`、`json`）：翻拍的頁面先[攤平](ocr-models.md#翻拍的頁面)再讀；`false` 照原樣讀 |
 | `response_format` | `{"type": "json_object"}` 或 `{"type": "json_schema", "json_schema": {…}}` | `content` 改為 JSON 字串：整份辨識結果，或照你的 Schema 填好的欄位，見下 |
 | `stream` | `true` 或 `false`（預設） | 以 SSE 回應，見下 |
 | `stream_options` | `{"include_usage": true}` | 串流最後多一個帶 `usage` 的區塊 |
@@ -298,7 +299,7 @@ reply = client.chat.completions.create(
 | `text`、`engine`、`width`、`height`、`seconds` | 全文、引擎、影像尺寸、耗時 | 全部 |
 | `model_versions` | 讀這一頁的模型與版本，見[模型版本](#模型版本) | 全部 |
 | `lines[].text`、`confidence`、`bbox` | 單行文字、信心值、像素框 `[x0, y0, x1, y1]`（左上原點） | `apple-vision`、`pp-ocr`、`hybrid-ocr` |
-| `lines[].polygon`、`vertical` | 四點多邊形、是否直書 | `pp-ocr`、`hybrid-ocr` |
+| `lines[].polygon`、`vertical` | 四點多邊形、是否直書。[攤平過的頁面](ocr-models.md#翻拍的頁面)上行在原圖是彎的：`polygon` 是它的四個角，`bbox` 包住整條 | `pp-ocr`、`hybrid-ocr` |
 | `lines[].chars` | 有 `char_boxes` 時：該行每個字一筆 `{text, confidence, polygon}`，依閱讀順序，座標是原圖的。`chars` 與該行最終的 `text` 逐字對應，不論文字來自哪個讀取器。位置由 PP-OCRv6 讀法中各字的位置沿行的多邊形切出：仲裁換掉的字取被換掉那個字的位置，PP-OCRv6 漏掉的字與相鄰的字平分那一段（其 `confidence` 是該行的） | `pp-ocr`、`hybrid-ocr` |
 | `lines[].marked`、`status`、`agreement` | 覆核標記、`agreed`／`resolved`／`review`、兩讀一致度 | `hybrid-ocr`；`pp-ocr` 只有被印章壓到、或被另一張紙蓋住的行有 `marked` 與 `status: review` |
 | `lines[].stamp` | `over`：[印章壓在這行上](ocr-models.md#印章壓到的字)，`status` 一律是 `review`；`text`：這行是那個章自己的字。其他行沒有這個欄位 | `pp-ocr`、`hybrid-ocr` |
@@ -375,6 +376,7 @@ uv run --project services/ocr --group client python services/ocr/client.py hybri
 | `sikadeer_flash` | SikaDeer-Flash-OCR | `hybrid-ocr` |
 | `sikadeer_full` | 完整版 SikaDeer-OCR | 整頁由完整版讀的請求，以及 `decoder` 為 `used` 的 `hybrid-ocr` |
 | `orientation` | 頁面方向 | `apple-vision` 以外，方向模型有裝且啟用時 |
+| `dewarp` | UVDoc，[翻拍頁面攤平](ocr-models.md#翻拍的頁面) | `pp-ocr`、`hybrid-ocr`、`auto-ocr` 把這一頁攤平時 |
 | `layout`、`table` | 版面、表格 | `pp-ocr`、`hybrid-ocr` 的 `markdown`、`json` |
 | `apple_vision` | Apple Vision | `apple-vision` |
 | `paddleocr_vl` | PaddleOCR-VL；值是 `null`，它的服務不回報權重 | `auto-ocr` 由它寫出的頁 |

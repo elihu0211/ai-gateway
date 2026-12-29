@@ -8,7 +8,7 @@ It is a set of detectors, not a guarantee. It can miss what has no label or form
 
 ## How it works
 
-1. **Read.** The OCR service reads the page with character boxes (`pp-ocr` by default), and with the layout model when seals or pictures are asked for. A PDF is first rendered to one picture per page.
+1. **Read.** The OCR service reads the page with character boxes (`pp-ocr` by default), and with the layout model when seals or pictures are asked for. A PDF is first rendered to one picture per page. A photographed page that the OCR service [made flat](ocr-models.md#photographed-pages) is read a second time as it is, and what either reading finds is painted: that page takes about twice as long to read.
 2. **Find.** Rules and checksums find personal data in the text. The layout model and Apple Vision find what is not text.
 3. **Erase.** Each box becomes solid black, or, with `fill: "background"`, is made to look like the blank paper around it. Either way it is a new image built from pixels alone: no EXIF, no PNG text chunks, no alpha channel. Nothing of the original page travels with it. A PDF is rebuilt from the painted pictures, so its text layer, form fields, annotations and document information are not in the result: text hidden under a box would otherwise still be there.
 
@@ -118,7 +118,7 @@ A standard `chat.completion`. `choices[0].message.content` is a JSON string:
 | `pages` | PDF only, otherwise `null`: for each page its `page` number, `width` and `height` in pixels at `dpi`, `review` and `truncated` |
 | `dpi` | PDF only: the resolution the pages were rendered at |
 | `fill` | The fill that was used: `black`, `#RRGGBB` or `background` |
-| `review` | Lines `hybrid-ocr` left marked for review and, with either engine, lines [under a stamp](ocr-models.md#writing-under-a-stamp): they may be misread exactly where the data is. For a PDF, the total |
+| `review` | Lines `hybrid-ocr` left marked for review and, with either engine, lines [under a stamp](ocr-models.md#writing-under-a-stamp): they may be misread exactly where the data is. A page [read twice](#how-it-works) counts the reading with more. For a PDF, the total |
 | `truncated` | The reading ran too long, so lines may be missing. For a PDF, true when any page did |
 | `name_model` | `true`: the model looked for names in all of the text. `false`: it did not, so only labelled names were found. `null`: names were not asked for. For a PDF, `false` when any page was not looked at, and each of `pages` has its own. `/v1/redact` reports it as the warning `names_unchecked` |
 

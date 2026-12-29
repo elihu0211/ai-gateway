@@ -1,6 +1,7 @@
 # Source: services/, gateway/config.yaml, lib/aigw/queueing.py, scripts/ (checked 2026-12-26)
 # The auto-ocr edge was checked 2026-12-29 against services/ocr/worker.py, the webhook edge against
 # services/ocr/documents/webhooks.py
+# The preparation band was checked 2026-12-29 against services/ocr/src/pipeline/dewarp.py
 # Redraw: uv run <draw-layered-diagrams>/scripts/draw.py docs/assets
 title: 一個請求怎麼走
 subtitle: （全部原生跑在一台 Mac Studio M5 Max 48 GB）
@@ -34,7 +35,7 @@ bands:
     name: 前處理
     note: OpenCV
     rows:
-      - - {id: turn, at: [11, 11], text: [整頁轉正, PP-LCNet・傾斜校正]}
+      - - {id: turn, at: [11, 11], text: [轉正與攤平, PP-LCNet・UVDoc・傾斜校正]}
         - {id: split, at: [24, 12], text: [分開疊放的單據, 重疊單據・便利貼]}
         - {id: ink, at: [38, 11], text: [紅章與側躺行, 藍章只標出]}
   - color: green

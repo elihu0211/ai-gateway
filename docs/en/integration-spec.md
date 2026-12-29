@@ -111,7 +111,7 @@ curl -s https://ai.example.com/v1/ocr -H "Authorization: Bearer $API_KEY" -F mod
 | `document` | For JSON: `{"type": "document_url", "document_url": "data:application/pdf;base64,…"}`; `image_url` for an image |
 | `pages` | Pages to read, **counted from 0**: `[0, 1]` or `"0-2,4"` |
 | `document_annotation_format` | Form fields wanted (JSON Schema); the answer is in `document_annotation`, a JSON string |
-| `extra_body` | `task` (`markdown`, `text`, `json`, `kv`), `dpi` (72 to 300), `banned_chars`, `char_boxes`, `stamp_fields` |
+| `extra_body` | `task` (`markdown`, `text`, `json`, `kv`), `dpi` (72 to 300), `banned_chars`, `char_boxes`, `dewarp`, `stamp_fields` |
 
 > [!IMPORTANT]
 > `task`, `dpi` and the other options go inside `extra_body`. At the top level they are dropped without an error.
@@ -144,7 +144,7 @@ result = json.loads(reply.choices[0].message.content)
 | `response_format` | OCR models: `text` (default), `json_object` (`content` is the whole reading as a JSON string), `json_schema` (`content` is the object of fields asked for; a field not found is `null`) |
 | `stream`, `stream_options` | Server-Sent Events. The page is read first and the text arrives in one chunk, so it is not faster; an error still has its HTTP status |
 | `task` | `text` (default), `markdown`, `json`, `kv` (`paddleocr-vl` also `table`) |
-| `banned_chars`, `char_boxes` | `pp-ocr`, `hybrid-ocr` |
+| `banned_chars`, `char_boxes`, `dewarp` | `pp-ocr`, `hybrid-ocr` |
 
 With the OpenAI SDK, send what is not an OpenAI field in `extra_body`. `finish_reason` `length` means the output may be cut off: check the page. `usage` is always 0 tokens.
 

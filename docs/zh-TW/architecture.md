@@ -18,7 +18,7 @@ flowchart TB
   end
   subgraph prep["前處理：pp-ocr、hybrid-ocr、auto-ocr"]
     direction LR
-    O["整頁轉正<br/>PP-LCNet"] --> P["色階、解析度、傾斜<br/>字太小就看近或放大<br/>斜放的頁面依行轉正"] --> Q["分開疊放的<br/>單據與便利貼"] --> D["各區找行框<br/>PP-OCRv6 det"] --> K["去紅章、標出藍章<br/>側躺行轉正"]
+    O["整頁轉正：PP-LCNet<br/>翻拍的頁面攤平：UVDoc"] --> P["色階、解析度、傾斜<br/>字太小就看近或放大<br/>斜放的頁面依行轉正"] --> Q["分開疊放的<br/>單據與便利貼"] --> D["各區找行框<br/>PP-OCRv6 det"] --> K["去紅章、標出藍章<br/>側躺行轉正"]
   end
   subgraph read["每一行"]
     direction LR

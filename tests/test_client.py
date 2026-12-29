@@ -144,6 +144,15 @@ class Client(unittest.TestCase):
         self.assertEqual("".join(c.text for c in second.chars), "230")
         self.assertIsNone(second.status)
 
+    def test_a_flattened_page_says_so_and_can_be_asked_for_as_sent(self):
+        flattened = {**RESULT, "model_versions": {"dewarp": "sha256:made-up"}}
+        Gateway.script = [(200, completion(flattened), {}), (200, completion(), {})]
+        self.assertTrue(self.client.read(b"png").dewarped)
+        self.assertFalse(self.client.read(b"png", dewarp=False).dewarped)
+        first, second = (body for _, _, body in Gateway.seen)
+        self.assertNotIn("dewarp", first)  # a gateway from before the field takes the request
+        self.assertIs(second["dewarp"], False)
+
     def test_boxes_that_do_not_match_the_text_are_a_broken_answer(self):
         broken = json.loads(json.dumps(RESULT))
         del broken["lines"][1]["chars"]

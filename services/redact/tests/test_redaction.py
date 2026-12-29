@@ -21,7 +21,7 @@ from aigw_client import Line  # noqa: E402
 from aigw_client.ocr import parse  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 from redaction import Options, SizeMismatch, detect  # noqa: E402
-from redaction.plan import regions_of, runs_up_or_down, text_findings  # noqa: E402
+from redaction.plan import Finding, regions_of, runs_up_or_down, text_findings, together  # noqa: E402
 
 
 def spans(text, entities=redaction.ENTITIES):
@@ -67,6 +67,61 @@ def boxes(findings):
 
 def counts(findings):
     return dict(Counter(f.kind for f in findings))
+
+
+class TwoReadings(unittest.TestCase):
+    def test_boxes_that_mostly_cover_each_other_become_one_and_nothing_is_lost(self):
+        first = [Finding("phone", (10, 10, 110, 30), "text"), Finding("card", (10, 50, 90, 70), "text")]
+        second = [Finding("phone", (14, 12, 120, 32), "text"), Finding("phone", (10, 80, 110, 100), "text"),
+                  Finding("tw_id", (10, 50, 90, 70), "text")]
+        both = together(first, second)
+        self.assertEqual([(f.kind, f.box) for f in both], [
+            ("phone", (10, 10, 120, 32)), ("card", (10, 50, 90, 70)), ("phone", (10, 80, 110, 100)),
+            ("tw_id", (10, 50, 90, 70))])
+        for x0, y0, x1, y1 in (f.box for f in first + second):
+            self.assertTrue(any(a <= x0 and b <= y0 and c >= x1 and d >= y1 for a, b, c, d in (f.box for f in both)))
+
+    def test_a_column_read_twice_stays_a_column(self):
+        # rows of a tilted page: each box lies over much of the next, as the box around a slanted line does
+        column = [Finding("phone", (10 + 4 * row, 10 + 8 * row, 310 + 4 * row, 70 + 8 * row), "text")
+                  for row in range(6)]
+        self.assertEqual(together(column, column), column)
+        shifted = [Finding("phone", (x0 + 2, y0 + 2, x1 + 2, y1 + 2), "text") for x0, y0, x1, y1 in
+                   (f.box for f in column)]
+        self.assertEqual([f.box for f in together(column, shifted)],
+                         [(x0, y0, x1 + 2, y1 + 2) for x0, y0, x1, y1 in (f.box for f in column)])
+
+    def test_what_only_another_reading_holds_is_painted(self):
+        image = Image.new("RGB", (400, 100), "white")
+        read, other = reading(line("ok")), reading(line("ok"), line("A123456789", y0=60))
+        painted, findings = redaction.redact(image, read, also=[(other, ())])
+        self.assertEqual((counts(findings), painted.getpixel((50, 65))), ({"tw_id": 1}, (0, 0, 0)))
+        self.assertEqual(redaction.analyze(image, read, also=[(other, ())]), findings)
+
+    def test_a_name_read_wrong_in_one_reading_does_not_hide_the_one_read_right(self):
+        image = Image.new("RGB", (400, 100), "white")
+        options = Options(entities=("name",))
+        right, wrong = reading(line("王小明先生")), reading(line("玉小明先生"))
+        alone = redaction.redact(image, right, options, names=("王小明",))[0]
+        both = redaction.redact(image, wrong, options, names=("小明先生",), also=[(right, ("王小明",))])[0]
+        self.assertFalse(np.any((np.asarray(alone) == 0) & (np.asarray(both) != 0)))
+
+    def test_a_line_kept_by_a_box_of_one_reading_is_still_painted_where_another_painted_it(self):
+        image = Image.new("RGB", (400, 100), "white")
+        ImageDraw.Draw(image).line((0, 20, 399, 20), fill="black", width=2)  # a table line, across the whole page
+        ImageDraw.Draw(image).line((30, 70, 165, 70), fill="black", width=2)  # begins and ends inside the first box
+        inside = reading(line("4111111111111111", y0=60))
+        crossed = reading(line("0912345678", x0=60, y0=60))  # a smaller box, which the stroke runs out of
+        options = Options(entities=("card", "phone"), pad=0)
+        alone = redaction.redact(image, inside, options)[0]
+        both = redaction.redact(image, crossed, options, also=[(inside, ())])[0]
+        painted = lambda picture: np.asarray(picture.convert("L")) == 0
+        self.assertFalse(np.any(painted(alone) & ~painted(both)))
+
+    def test_another_reading_of_another_picture_is_refused(self):
+        with self.assertRaises(redaction.SizeMismatch):
+            redaction.redact(Image.new("RGB", (400, 100)), reading(line("ok")),
+                             also=[(reading(line("ok"), width=399), ())])
 
 
 class Detect(unittest.TestCase):

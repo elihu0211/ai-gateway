@@ -18,7 +18,7 @@ flowchart TB
   end
   subgraph prep["Preparation: pp-ocr, hybrid-ocr, auto-ocr"]
     direction LR
-    O["Turn page upright<br/>PP-LCNet"] --> P["Levels, scale, deskew<br/>small writing looked at closer or enlarged<br/>a page aslant turned by its lines"] --> Q["Separate sheets<br/>and sticky notes"] --> D["Find lines in each<br/>PP-OCRv6 det"] --> K["Red stamps off, blue marked<br/>turn sideways lines"]
+    O["Turn page upright: PP-LCNet<br/>flatten a photographed<br/>page: UVDoc"] --> P["Levels, scale, deskew<br/>small writing looked at closer or enlarged<br/>a page aslant turned by its lines"] --> Q["Separate sheets<br/>and sticky notes"] --> D["Find lines in each<br/>PP-OCRv6 det"] --> K["Red stamps off, blue marked<br/>turn sideways lines"]
   end
   subgraph read["Each line"]
     direction LR

@@ -84,9 +84,9 @@ def attach(result: dict) -> dict:
         place = line.pop("_place", None)
         if place is None or not line["text"]:
             continue
-        reading, confidences, spans, frame, vertical, size = place
+        reading, confidences, spans, frame, vertical, size, *back = place  # back: where frame is not the image's
         fitted = fit_spans(line["text"], reading, spans)
         quads = char_quads(frame, vertical, [span for span, _ in fitted])
         scores = [confidences[j] if j is not None else line["confidence"] for _, j in fitted]
-        line["chars"] = characters(line["text"], scores, quads, lambda points: points, size)
+        line["chars"] = characters(line["text"], scores, quads, back[0] if back else (lambda points: points), size)
     return result

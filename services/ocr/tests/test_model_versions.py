@@ -85,7 +85,8 @@ class Models(unittest.IsolatedAsyncioTestCase):
         for name, text in SETTINGS.items():
             self.write(name, text.encode())
         models = dataclasses.replace(jobs.config.models, ppocr=self.folder / "ppocr", sikadeer=self.folder / "flash",
-                                     orientation=self.folder / "orientation", structure=self.folder / "structure")
+                                     orientation=self.folder / "orientation", structure=self.folder / "structure",
+                                     dewarp=self.folder / "dewarp")
         config = dataclasses.replace(
             jobs.config, models=models, coreml=dataclasses.replace(jobs.config.coreml, enabled=False),
             preprocess=dataclasses.replace(jobs.config.preprocess, orientation=True),

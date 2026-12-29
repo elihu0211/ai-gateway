@@ -104,6 +104,7 @@ class Reading:
     decoder: str | None  # what happened to the disputed lines (hybrid-ocr)
     truncated: bool  # the model's output ran too long: review the page
     regions: tuple[Region, ...] = ()  # layout regions in reading order: the markdown and json tasks, else empty
+    dewarped: bool = False  # the page was taken for a photograph and made flat before it was read
 
 
 @dataclass(frozen=True)
@@ -177,7 +178,8 @@ def parse(body: Mapping[str, Any], char_boxes: bool = False) -> Reading:
             height=int(result["height"]), engine=result["engine"], seconds=float(result["seconds"]),
             review=int(result.get("review", 0)), decoder=result.get("decoder"),
             truncated=choice.get("finish_reason") == "length",
-            regions=tuple(_region(raw) for raw in result.get("regions", ())))
+            regions=tuple(_region(raw) for raw in result.get("regions", ())),
+            dewarped="dewarp" in result.get("model_versions", {}))
     except (KeyError, IndexError, TypeError, ValueError) as error:
         raise InvalidResponse(f"not the documented result: {error!r}") from error
 
@@ -343,7 +345,8 @@ class OcrClient:
         self.listener = urllib.request.build_opener(_Listen(self.context))
         self.sleep, self.jitter = sleep, jitter
 
-    def request(self, image: bytes, media_type: str, banned_chars: str, char_boxes: bool, task: str) -> bytes:
+    def request(self, image: bytes, media_type: str, banned_chars: str, char_boxes: bool, task: str,
+                dewarp: bool = True) -> bytes:
         body: dict[str, Any] = {
             "model": self.model, "temperature": 0, "response_format": {"type": "json_object"}, "task": task,
             "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {
@@ -353,6 +356,8 @@ class OcrClient:
             body["banned_chars"] = banned_chars
         if char_boxes:
             body["char_boxes"] = True
+        if not dewarp:  # left out otherwise, so that a gateway from before the field takes the request
+            body["dewarp"] = False
         return json.dumps(body).encode("utf-8")
 
     def _once(self, url: str, payload: bytes) -> Mapping[str, Any]:
@@ -426,9 +431,13 @@ class OcrClient:
         raise AssertionError("unreachable")  # pragma: no cover
 
     def read(self, image: bytes, media_type: str = "image/png", *, banned_chars: str = "",
-             char_boxes: bool = False, task: str = "text") -> Reading:
-        """One image -> its reading. Retries on RETRY_STATUS and a missing answer, with back-off."""
-        return parse(self._send(self.url, self.request(image, media_type, banned_chars, char_boxes, task)), char_boxes)
+             char_boxes: bool = False, task: str = "text", dewarp: bool = True) -> Reading:
+        """One image -> its reading. Retries on RETRY_STATUS and a missing answer, with back-off.
+
+        dewarp: a photographed page is made flat before it is read, and `dewarped` of the reading says so. False
+        reads it as it was sent."""
+        payload = self.request(image, media_type, banned_chars, char_boxes, task, dewarp)
+        return parse(self._send(self.url, payload), char_boxes)
 
     def read_file(self, file: bytes, media_type: str = "application/pdf", *, task: str = "text",
                   dpi: int = 200) -> Document:

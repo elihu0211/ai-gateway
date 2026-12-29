@@ -117,6 +117,7 @@ class Ocr:
     sikadeer_full_model_dir: Path | None
     orientation_model_dir: Path | None
     structure_model_dir: Path | None
+    dewarp_model_dir: Path | None
     documents_dir: Path
     documents_max_mb: Positive
     documents_max_pages: Positive

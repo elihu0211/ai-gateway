@@ -30,6 +30,7 @@ class ReadOptions:
 
     banned: str = ""  # characters no reader may write; the caller owns the list (the gateway has no locale tables)
     char_boxes: bool = False  # also report a box for every character of the lines that PP-OCRv6 read
+    dewarp: bool = True  # make a photographed page flat before it is read; False reads it as it was sent
 
 
 def simplified_indices(table: list[str]) -> list[int]:

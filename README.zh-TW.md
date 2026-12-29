@@ -137,6 +137,6 @@ cd ~/macos-ai-gateway && scripts/service.sh install
 
 ## 📄 授權
 
-程式以 [MIT License](LICENSE) 釋出。模型各自沿用原授權：PP-OCRv6、SikaDeer-OCR、SikaDeer-Flash-OCR、PaddleOCR-VL 與 Uzhi-OCR 為 Apache 2.0；使用 SikaDeer 權重另須遵守 [OpenFormosa 使用規範](https://openformosa.com/acceptable-use/)。
+程式以 [MIT License](LICENSE) 釋出。模型各自沿用原授權：PP-OCRv6、SikaDeer-OCR、SikaDeer-Flash-OCR、PaddleOCR-VL、UVDoc 與 Uzhi-OCR 為 Apache 2.0；使用 SikaDeer 權重另須遵守 [OpenFormosa 使用規範](https://openformosa.com/acceptable-use/)。
 
 建立在 [LiteLLM](https://github.com/BerriAI/litellm)、[PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)、[SikaDeer-OCR](https://github.com/OpenFormosa/sikadeer-ocr)、[PaddleOCR-VL](https://huggingface.co/mlx-community/PaddleOCR-VL-1.8-bf16)、[Uzhi-OCR](https://huggingface.co/Uzhi-AI/Uzhi-OCR-Luma-3.1) 與 Apple 的 Vision framework 之上。

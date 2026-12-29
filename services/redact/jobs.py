@@ -156,30 +156,40 @@ def run(job: Job) -> Answer:
                   seconds=round(time.perf_counter() - started, 3))
 
 
-def read(client: aigw_client.OcrClient, job: Job, raw: bytes, media_type: str) -> aigw_client.Reading:
+def readings(client: aigw_client.OcrClient, job: Job, raw: bytes, media_type: str) -> list[aigw_client.Reading]:
+    """What the page is painted from. A photographed page is made flat before it is read, which reads more of most
+    pages and less of some, so it is also read as it was sent: what either reading holds is painted."""
     layout = any(kind in redaction.REGION_KINDS for kind in job.options.visual)
-    return client.read(raw, media_type, char_boxes=job.ocr_model != "apple-vision", task="json" if layout else "text")
+
+    def read(dewarp: bool) -> aigw_client.Reading:
+        return client.read(raw, media_type, char_boxes=job.ocr_model != "apple-vision",
+                           task="json" if layout else "text", dewarp=dewarp)
+
+    first = read(True)
+    return [first, read(False)] if first.dewarped else [first]
 
 
-def names_on(job: Job, reading: aigw_client.Reading) -> tuple[tuple[str, ...], bool | None]:
-    """(the names the model finds in the text of the reading, whether it looked at all of it)"""
+def names_on(job: Job, read: list[aigw_client.Reading]) -> tuple[list[tuple[str, ...]], bool | None]:
+    """(the names the model finds in the text of each reading, whether it looked at all of them)"""
     if "name" not in job.options.entities:
-        return (), None
+        return [() for _ in read], None
     if not NAME_MODEL:
-        return (), False
-    names = redaction.find_names("\n".join(line.text for line in reading.lines))
-    return names.found, names.complete
+        return [() for _ in read], False
+    # each reading keeps its own: a name misread in one must not take the place of the one read right in the other
+    looked = [redaction.find_names("\n".join(line.text for line in reading.lines)) for reading in read]
+    return [names.found for names in looked], all(names.complete for names in looked)
 
 
 def run_image(job: Job, raw: bytes, media_type: str, client: aigw_client.OcrClient) -> Result:
     image = decode(raw)
-    reading = read(client, job, raw, media_type)
-    names, name_model = names_on(job, reading)
+    read = readings(client, job, raw, media_type)
+    names, name_model = names_on(job, read)
+    (reading, own), *also = zip(read, names)
     painted: Image.Image | None
     if job.dry_run:
-        painted, findings = None, redaction.analyze(image, reading, job.options, names=names)
+        painted, findings = None, redaction.analyze(image, reading, job.options, names=own, also=also)
     else:
-        painted, findings = redaction.redact(image, reading, job.options, names=names)
+        painted, findings = redaction.redact(image, reading, job.options, names=own, also=also)
     return Result(
         image=data_uri("image/png", png(painted)) if painted is not None else None,
         pdf=None,
@@ -188,8 +198,8 @@ def run_image(job: Job, raw: bytes, media_type: str, client: aigw_client.OcrClie
         width=reading.width, height=reading.height,
         pages=None, dpi=None,
         ocr_model=reading.engine,
-        review=reading.review,
-        truncated=reading.truncated,  # the reading ran too long, so lines may be missing
+        review=max(r.review for r in read),
+        truncated=any(r.truncated for r in read),  # a reading ran too long, so lines may be missing
         name_model=name_model,
     )
 
@@ -203,17 +213,18 @@ def run_pdf(job: Job, raw: bytes, client: aigw_client.OcrClient) -> Result:
     engine = job.ocr_model
     with redaction.open_pages(raw, dpi, MAX_PAGES, MAX_PIXELS) as (_, rendered):
         for number, image in enumerate(rendered, start=1):
-            reading = read(client, job, png(image), "image/png")
-            names, name_model = names_on(job, reading)
+            read = readings(client, job, png(image), "image/png")
+            names, name_model = names_on(job, read)
+            (reading, own), *also = zip(read, names)
             if job.dry_run:
-                found = redaction.analyze(image, reading, job.options, names=names)
+                found = redaction.analyze(image, reading, job.options, names=own, also=also)
             else:
-                painted, found = redaction.redact(image, reading, job.options, names=names)
+                painted, found = redaction.redact(image, reading, job.options, names=own, also=also)
                 painted_pages.append(redaction.page_pdf(painted, dpi))
             engine = reading.engine
             findings += [report(f, number) for f in found]
             pages.append(PageReport(page=number, width=reading.width, height=reading.height,
-                                    review=reading.review, truncated=reading.truncated,
+                                    review=max(r.review for r in read), truncated=any(r.truncated for r in read),
                                     name_model=name_model))
     return Result(
         image=None,

@@ -6,6 +6,7 @@ detection, reader A and reader B (MPS BF16) run on the GPU for its shapes, in th
 """
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +21,7 @@ from pipeline.arbiter import (REVIEW, Arbitrator, apply_third_readings, covered,
                               load_common_characters)
 from pipeline.chars import attach
 from pipeline.detector import FAINT, TextDetector, crop_line, is_blank, is_vertical, reduction
+from pipeline.dewarp import LONGEST, Dewarp, Warp, document_quad, holds, looks_photographed, runs_within, spreads
 from pipeline.direction import set_right
 from pipeline.layout import page_order
 from pipeline.orientation import Orientation
@@ -30,6 +32,8 @@ from pipeline.reread import reread
 from pipeline.structure import ruled_tables
 from recognizers.base import LineRead, ReadOptions
 from recognizers.ppocr_v6_reader import PPOCRv6Reader
+
+log = logging.getLogger("uvicorn.error")
 
 # A tall line is read as a column, from the top down, unless PP-OCRv6 is this sure of it as a line that runs up the page
 # and surer by this much than of the column. A piece this many times as long as it is wide is enough to tell
@@ -43,6 +47,8 @@ Detect = Callable[[np.ndarray], list[np.ndarray]]
 # how sure of a faint line reader A has to be, on the average of its characters: measured on synthetic pages, faded
 # print reads at 0.99 and more, and half of what shows through from the back under 0.63
 FAINT_SURE = 0.9
+# points along each side of a line's polygon that give its bbox on a page that was made flat: the line is bent there
+SIDE_POINTS = 32
 
 
 @dataclass
@@ -57,6 +63,13 @@ class Segmented:
     vertical: list[bool] = field(default_factory=list)
     stamped: list[stamps.Part | None] = field(default_factory=list)  # what a stamp is to each line
     upward: list[bool] = field(default_factory=list)  # lies on its side, runs up; the polygon starts at the first character
+    # what a page that was made flat does not hold, read from the picture as it was sent: above and below it
+    before: Segmented | None = None
+    after: Segmented | None = None
+
+    def in_order(self) -> list[Segmented]:
+        """Everything that is read for this page, each with coordinates of its own, in reading order."""
+        return [part for part in (self.before, self, self.after) if part is not None]
 
     def add(self, polygon: np.ndarray, part: stamps.Part | None) -> None:
         """A line, unless nothing is written in it. Under a stamp it is cut from the page without the red ink."""
@@ -83,6 +96,8 @@ LINES = ("polygons", "crops", "vertical", "stamped", "upward")
 
 
 class DualReadEngine:
+    dewarp: Dewarp | None = None  # without its model photographed pages are read as they are
+
     def __init__(self, config: Config, third_reader: ThirdReader | None = None):
         self.third_reader = third_reader
         self.config = config
@@ -94,6 +109,8 @@ class DualReadEngine:
         folder = config.models.orientation
         wanted = config.preprocess.orientation and (folder / "inference.onnx").is_file()
         self.orientation = Orientation(folder, config.cpu.det_threads, self.detector) if wanted else None
+        weights = config.models.dewarp / "inference.onnx"
+        self.dewarp = Dewarp(weights, config.cpu.det_threads) if weights.is_file() else None
         self.arbitrate = Arbitrator(config.arbiter, load_common_characters(config.models.common_chars))
         self.parallel = ThreadPoolExecutor(1, thread_name_prefix="reader-a")
         self._reader_b = None
@@ -117,6 +134,10 @@ class DualReadEngine:
         if self.orientation:
             found["orientation"] = self.orientation.version
         return found
+
+    def _also_read_with(self, page: PreparedPage) -> dict[str, str | None]:
+        """The weights this page went through beyond those."""
+        return {"dewarp": self.dewarp.version} if self.dewarp and page.warp is not None else {}
 
     @staticmethod
     def _rotate_prepared(page: PreparedPage, turn: int) -> PreparedPage:
@@ -155,16 +176,18 @@ class DualReadEngine:
         turn: int,
         *,
         _page: PreparedPage | None = None,
+        lone: bool = False,
     ) -> tuple[PreparedPage, Regions, Detect, list[np.ndarray]]:
         """The page as it is read, the sheets and notes that lie on it, how lines are looked for on it, and the lines
-        that were found.
+        that were found. A `lone` page is known to have nothing lying on it, and none is looked for.
 
         The lines tell what the page still lacks: where they run aslant, it is prepared again turned by that; where
         the detector saw them too small to be read well, it is to look closer, and a page it already saw in full is
         enlarged. Only such a page is looked at a second time."""
         options = self.config.preprocess
         page = _page if _page is not None else prepare(image, options, turn)
-        regions, detector = Regions.of(page.image), self.detector
+        find = (lambda _: Regions()) if lone else Regions.of
+        regions, detector = find(page.image), self.detector
         lines = regions.detect(page.image, detector)
         if options.enlarge_below or options.deskew:
             seen = reduction(page.image.shape, self.config.detector.max_side)
@@ -172,24 +195,76 @@ class DualReadEngine:
             angle = straighter(lines, page.angle, options)
             if larger > 1 or angle is not None:
                 page = prepare(image, options, turn, larger, angle, _base=page.base)
-                regions = Regions.of(page.image)
+                regions = find(page.image)
             if look is not None:
                 detector = partial(self.detector, look=look)
             if larger > 1 or angle is not None or look is not None:
                 lines = regions.detect(page.image, detector)
         return page, regions, partial(regions.detect, detector=detector), lines
 
-    def segment(self, image: np.ndarray) -> Segmented:
+    def _upright(self, image: np.ndarray) -> tuple[PreparedPage | None, int]:
+        """The page prepared and turned the way up it should be -> (page, degrees turned counterclockwise); no page
+        where nothing judges the direction."""
+        if not self.orientation:
+            return None, 0
+        page = prepare(image, self.config.preprocess, 0)
+        turn = self.orientation.page_turn(page.image)
+        return self._rotate_prepared(page, turn), turn
+
+    def _warp(self, image: np.ndarray, page: PreparedPage | None, turn: int) -> tuple[Warp, np.ndarray] | None:
+        """How the photographed document in a picture is made flat, and the corners of the document; None for every page
+        that is read as it is."""
+        height, width = image.shape[:2]
+        if not self.dewarp or not 1 < min(width, height) <= max(width, height) <= LONGEST:
+            return None
+        try:
+            found = document_quad(image)
+            if not found or not looks_photographed(*found, width, height):
+                return None
+            # what lies on a page is flat on a page of its own, and the model knows of one
+            if Regions.of((page or prepare(image, self.config.preprocess, turn)).image):
+                return None
+            upright = np.ascontiguousarray(np.rot90(image, turn // 90))
+            warp = self.dewarp.warp(upright, np.linalg.inv(quarter_turn(turn, width, height)))
+            return None if spreads(warp.outline(), found[1]) else (warp, found[1])
+        except Exception as error:  # the page can still be read as it is; nothing of it goes into the log
+            log.warning("a page is read without flattening it: %s", type(error).__name__)
+            return None
+
+    def segment(self, image: np.ndarray, dewarp: bool = True) -> Segmented:
         """RGB page -> straightened line crops; boxes with nothing written in them are dropped. The lines under a
-        stamp are cut from the page without its ink, and a line that lies on its side is turned upright here."""
-        if self.orientation:
-            base_page = prepare(image, self.config.preprocess, 0)
-            turn = self.orientation.page_turn(base_page.image)
-            oriented_page = self._rotate_prepared(base_page, turn)
-            page, regions, detect, lines = self.prepared(image, turn, _page=oriented_page)
-        else:
-            turn = 0
-            page, regions, detect, lines = self.prepared(image, 0)
+        stamp are cut from the page without its ink, and a line that lies on its side is turned upright here.
+        A photographed page is made flat first, unless `dewarp` says to read it as it is."""
+        upright, turn = self._upright(image)
+        found = self._warp(image, upright, turn) if dewarp else None
+        if found is None:
+            return self._segment(image, turn, upright)
+        warp, document = found
+        # what is written around the document is read from the picture as it was sent: a line is the flat page's only
+        # where both see it, on the document and on what the grid takes in. The picture was searched for sheets and notes
+        # already, the longest step of a first look
+        sent = self._segment(image, turn, upright, lone=True)
+        outline = warp.outline()
+        quads = [sent.page.original_points(polygon) for polygon in sent.polygons]
+        beyond = [at for at, quad in enumerate(quads) if not (holds(outline, quad) and holds(document, quad))]
+        middle = (warp.grid[1].mean() + 1) / 2 * sent.page.image.shape[0]
+        above = [at for at in beyond if sent.polygons[at][:, 1].mean() < middle]
+        before, after = (sent.only(places) if places else None
+                         for places in (above, [at for at in beyond if at not in above]))
+        del sent  # its pictures are held on to only where something of them is still to be read
+        flat = warp.flatten(np.ascontiguousarray(np.rot90(image, turn // 90)))
+        upright, again = self._upright(flat)  # judged again on the flat page, where the lines run straight
+        segmented = self._segment(flat, again, upright, lone=True)
+        segmented = replace(segmented, page=replace(segmented.page, warp=warp), turn=(turn + again) % 360,
+                            before=before, after=after)
+        # a line that reaches off the flat page is on it in part: it is read once, whole, from the picture
+        whole = [quads[at] for at in beyond]
+        return segmented.only([at for at, polygon in enumerate(segmented.polygons)
+                               if not runs_within(segmented.page.original_points(polygon), whole)])
+
+    def _segment(self, image: np.ndarray, turn: int, upright: PreparedPage | None, lone: bool = False) -> Segmented:
+        """segment() of one picture as it is, `turn` degrees from upright."""
+        page, regions, detect, lines = self.prepared(image, turn, _page=upright, lone=lone)
         lifted, *found = stamps.separate(page.image, lines, detect, roi=not regions)
         segmented = Segmented(page, turn, regions, (page.image, regions.lowest(page.image)), (lifted, regions.lowest(lifted)))
         for polygon, part in zip(*found):
@@ -305,19 +380,35 @@ class DualReadEngine:
             tables = ruled_tables(segmented.page.image, heights[len(heights) // 2])
         lines = page_order(lines, tables)
         limit = np.array([shape[1], shape[0]])
+        flattened = segmented.page.warp is not None
         for line in lines:
+            polygon = line.pop("polygon")
             if "_chars" in line:  # the line's own polygon is cut in the original coordinates when the text is final
                 reading, confidences, spans = line.pop("_chars")
-                frame = segmented.page.original_points(line["polygon"])
-                line["_place"] = (reading, confidences, spans, frame, line["vertical"], (shape[1], shape[0]))
-            points = np.clip(segmented.page.original_points(line.pop("polygon")), 0, limit)
+                # on a flattened page the flat line is cut, and every quad is led back on its own, along the bend
+                frame, *back = ((polygon, segmented.page.to_page) if flattened
+                                else (segmented.page.original_points(polygon),))
+                line["_place"] = (reading, confidences, spans, frame, line["vertical"], (shape[1], shape[0]), *back)
+            points = np.clip(segmented.page.original_points(polygon), 0, limit)
             line["polygon"] = [[round(float(x)), round(float(y))] for x, y in points]
+            if flattened:  # the sides are curves on the original image, and the box holds all of them
+                sides = np.linspace(0, 1, SIDE_POINTS, endpoint=False)[:, None]
+                around = np.concatenate([a + sides * (b - a) for a, b in zip(polygon, np.roll(polygon, -1, axis=0))])
+                points = np.clip(segmented.page.original_points(around), 0, limit)
             line["bbox"] = [*(int(v) for v in points.min(0)), *(int(round(v)) for v in points.max(0))]
         return lines
 
     def read_single(self, image: np.ndarray, options: ReadOptions = ReadOptions()) -> dict:
         """PP-OCRv6 alone: fast, no second opinion. Only a line that something covers is marked for a person."""
-        segmented = self.segment(image)
+        segmented = self.segment(image, options.dewarp)
+        lines = [line for part in segmented.in_order() for line in self._lines_of_one(part, options, image.shape)]
+        return attach({"text": "\n".join(line["text"] for line in lines), "lines": lines,
+                       "review": sum(line.get("status") == REVIEW for line in lines),
+                       "skew_degrees": round(segmented.page.angle, 1), "rotation": segmented.turn,
+                       "model_versions": {**self.versions(), **self._also_read_with(segmented.page)},
+                       **self._parts(segmented, image.shape)})
+
+    def _lines_of_one(self, segmented: Segmented, options: ReadOptions, shape: tuple[int, ...]) -> list[dict]:
         segmented, reads, _ = self._set_right(segmented, self._read_a(segmented, options.banned), options.banned)
         lines = []
         for i, read in enumerate(reads):
@@ -328,11 +419,7 @@ class DualReadEngine:
                 if covered(line):
                     line.update(status=REVIEW, marked=read.text)
                 lines.append(line)
-        lines = self._finish(segmented, lines, image.shape)
-        return attach({"text": "\n".join(line["text"] for line in lines), "lines": lines,
-                       "review": sum(line.get("status") == REVIEW for line in lines),
-                       "skew_degrees": round(segmented.page.angle, 1), "rotation": segmented.turn,
-                       "model_versions": self.versions(), **self._parts(segmented, image.shape)})
+        return self._finish(segmented, lines, shape)
 
     def first_pass(self, image: np.ndarray, options: ReadOptions = ReadOptions()) -> tuple[dict, list[np.ndarray]]:
         """Both CTC readers and arbitration. Also returns the crops of the lines that are still disputed;
@@ -340,8 +427,23 @@ class DualReadEngine:
         then chars.attach() gives the lines their character boxes."""
         reader_b = self.reader_b
         clock = [time.perf_counter()]
-        segmented = self.segment(image)
+        segmented = self.segment(image, options.dewarp)
         clock.append(time.perf_counter())
+        lines = [line for part in segmented.in_order() for line in self._lines_of_two(part, options, image.shape)]
+        clock.append(time.perf_counter())
+        crops = [line["crop"] for line in lines if for_decoder(line)]
+        for line in lines:
+            del line["crop"]
+        result = {"lines": lines, "skew_degrees": round(segmented.page.angle, 1), "rotation": segmented.turn,
+                  "model_versions": {**self.versions(), **self._also_read_with(segmented.page),
+                                     "sikadeer_flash": reader_b.version},
+                  "timings": {"segment": round(clock[1] - clock[0], 3), "read": round(clock[2] - clock[1], 3)},
+                  **self._parts(segmented, image.shape)}
+        return result, crops
+
+    def _lines_of_two(self, segmented: Segmented, options: ReadOptions, shape: tuple[int, ...]) -> list[dict]:
+        """Both CTC readers and arbitration; the lines still hold their crops."""
+        reader_b = self.reader_b
         future = self.parallel.submit(self._read_a, segmented, options.banned)
         second = reader_b.read(segmented.crops, segmented.vertical, options.banned)
         segmented, first, kept = self._set_right(segmented, future.result(), options.banned)
@@ -350,7 +452,6 @@ class DualReadEngine:
             second = [second[at] for at in kept] + reader_b.read(segmented.crops[new], segmented.vertical[new], options.banned)
         else:
             second = [second[at] for at in kept]
-        clock.append(time.perf_counter())
 
         lines = []
         for i, (a, b) in enumerate(zip(first, second)):
@@ -368,15 +469,7 @@ class DualReadEngine:
             if options.char_boxes:
                 self._boxes(line, a)
             lines.append(line)
-        lines = self._finish(segmented, lines, image.shape)
-        crops = [line["crop"] for line in lines if for_decoder(line)]
-        for line in lines:
-            del line["crop"]
-        result = {"lines": lines, "skew_degrees": round(segmented.page.angle, 1), "rotation": segmented.turn,
-                  "model_versions": {**self.versions(), "sikadeer_flash": reader_b.version},
-                  "timings": {"segment": round(clock[1] - clock[0], 3), "read": round(clock[2] - clock[1], 3)},
-                  **self._parts(segmented, image.shape)}
-        return result, crops
+        return self._finish(segmented, lines, shape)
 
     def read(self, image: np.ndarray, options: ReadOptions = ReadOptions()) -> dict:
         """The whole cascade in one process."""

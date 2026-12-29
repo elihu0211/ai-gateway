@@ -209,16 +209,18 @@ def read_disputed(crops):
 
 
 def orientation():
-    """The page direction model for the full pool, or None when it or the text detector is missing."""
+    """The page direction model for the full pool, or None when it or a text model is missing."""
     if "orientation" not in loaded:
         from pipeline.detector import TextDetector
         from pipeline.orientation import Orientation
+        from recognizers import ppocr_v6_reader
 
         folder, detector = config.models.orientation, config.models.ppocr / "det"
         wanted = config.preprocess.orientation and all(
-            (part / "inference.onnx").is_file() for part in (folder, detector))
+            (part / "inference.onnx").is_file() for part in (folder, detector, config.models.ppocr / "rec"))
         loaded["orientation"] = Orientation(folder, config.cpu.det_threads, TextDetector(
-            detector, config.detector, config.cpu.det_threads, config.coreml)) if wanted else None
+            detector, config.detector, config.cpu.det_threads, config.coreml),
+            ppocr_v6_reader.from_config(config).read) if wanted else None
     return loaded["orientation"]
 
 

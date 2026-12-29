@@ -114,6 +114,58 @@ class Direction(unittest.TestCase):
         card = [(x, 60, x + 16, 250) for x in (60, 90, 120, 150, 180)]
         self.assertEqual(self.turn_of(card + [(960, 480, 975, 540)]), 180)
 
+    @staticmethod
+    def aslant(tilt, quarters=0):
+        """A photographed page of print that lies `tilt` degrees aslant, turned `quarters` times counterclockwise, and
+        its text boxes. A square above the first line marks where the reading starts."""
+        boxes = [(200, 190, 230, 220)] + [(200, y, 600, y + 20) for y in (250, 300, 350, 400, 450)]
+        image = np.full((800, 800, 3), 255, np.uint8)
+        for x0, y0, x1, y1 in boxes:
+            image[y0:y1, x0:x1] = 0
+        matrix = cv2.getRotationMatrix2D((400, 400), -tilt, 1.0)
+        image = cv2.warpAffine(image, matrix, (800, 800), flags=cv2.INTER_NEAREST, borderValue=(255, 255, 255))
+        lines = [np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) @ matrix[:, :2].T + matrix[:, 2]
+                 for x0, y0, x1, y1 in boxes]
+        for _ in range(quarters):
+            lines = [np.stack([line[:, 1], 799 - line[:, 0]], axis=1) for line in lines]
+        return np.ascontiguousarray(np.rot90(image, quarters)), [line.astype(np.float32) for line in lines]
+
+    def turn_of_a_tilted_page(self, tilt, quarters):
+        """By a classifier that does what the real one did: it knows only lines that run along the sides of what it is
+        given, and is sure that anything tilted stands on its head."""
+        def classifier(image):
+            ink = (image[:, :, 0] < 128).astype(np.uint8)
+            parts = cv2.connectedComponentsWithStats(ink)[2][1:]
+            if any(area < 0.8 * width * height for _, _, width, height, area in parts):
+                return np.array([0.1, 0.0, 0.9, 0.0])
+            square = min(parts, key=lambda part: part[4])
+            rows = [part for part in parts if part[4] > square[4]]
+            lying = all(part[2] > part[3] for part in rows)
+            side = 1 if lying else 0  # the square stands before the first line: above it, or left of it when sideways
+            before = square[side] < np.mean([part[side] for part in rows])
+            return np.eye(4)[(0 if before else 2) if lying else (3 if before else 1)]
+
+        image, lines = self.aslant(tilt, quarters)
+        with mock.patch.object(orientation, "cpu_session"):
+            model = orientation.Orientation(pathlib.Path("."), 1, lambda image: lines)
+        setattr(model, "scores", classifier)
+        return model.page_turn(image)
+
+    def test_a_tilted_page_is_judged_set_level_and_turned_as_it_lies(self):
+        for tilt in (20, -20):
+            for quarters, turn in ((0, 0), (1, 270), (2, 180), (3, 90)):
+                with self.subTest(tilt=tilt, quarters=quarters):
+                    self.assertEqual(self.turn_of_a_tilted_page(tilt, quarters), turn)
+
+    def test_the_boxes_of_a_tilted_page_are_set_level_with_it(self):
+        image, lines = self.aslant(20)
+        page, moved = orientation.level(image, lines)
+        for box in moved:
+            (x0, y0), (x1, y1) = box.min(0).astype(int) + 3, box.max(0).astype(int) - 3
+            self.assertLess(page[y0:y1, x0:x1].mean(), 10)
+        image, lines = self.aslant(2)
+        self.assertIs(orientation.level(image, lines)[0], image)
+
     def judged(self, boxes, whole, of_text):
         """A large page on which the classifier says `whole` about all of it and `of_text` about a part."""
         lines = [np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], np.float32) for x0, y0, x1, y1 in boxes]

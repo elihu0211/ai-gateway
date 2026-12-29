@@ -2,6 +2,9 @@
 
 Without this a page scanned sideways or upside down reads as noise, for the line readers and for the full
 model alike.
+
+The classifier knows pages whose lines run along their sides. Of one that lies aslant, as in a photograph, it is
+often unsure, and sometimes sure that an upright page stands on its head, so such a page is set level for it first.
 """
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ import cv2
 import numpy as np
 
 from pipeline.detector import MEAN, STD, cpu_session, infer
+from pipeline.preprocess.stages.geometry import SLANTED, rotated, slant
 from pipeline.versions import version_of
 
 PAGE_ANGLES = (0, 90, 180, 270)  # counterclockwise turns that bring the page upright
@@ -21,6 +25,9 @@ PAGE_LINES = 3
 BLOCK_GAP = 3.0
 # a block of text that covers less of the page than this is a slip on a sheet, not a page of print
 SLIP_SHARE = 0.25
+# a tilted page is reduced to this many pixels a side before it is set level: the canvas that holds it is up to twice
+# as large as the page, and the classifier reads 224 pixels a side of it
+LEVELLED_SIDE = 2048
 
 
 def largest_block(lines: list[np.ndarray]) -> list[np.ndarray]:
@@ -39,6 +46,20 @@ def largest_block(lines: list[np.ndarray]) -> list[np.ndarray]:
             block.extend(found)
         blocks.append(sorted(block))
     return [lines[index] for index in max(blocks, key=len)]
+
+
+def level(image: np.ndarray, lines: list[np.ndarray]) -> tuple[np.ndarray, list[np.ndarray]]:
+    """The page with its lines along its sides, and those lines on it; both as they are where they run so already.
+    Only the tilt is taken out: which of the four ways up the page stands is still open. A page that is turned for this
+    may come back smaller, to be judged and not to be read."""
+    angle = slant(lines)
+    if len(lines) < PAGE_LINES or abs(angle) < SLANTED:
+        return image, lines
+    scale = min(1.0, LEVELLED_SIDE / max(image.shape[:2]))
+    if scale < 1:
+        image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    turned, matrix = rotated(image, angle)
+    return turned, [(line * scale @ matrix[:2, :2].T + matrix[:2, 2]).astype(np.float32) for line in lines]
 
 
 class Orientation:
@@ -79,18 +100,20 @@ class Orientation:
     def page_turn(self, image: np.ndarray) -> int:
         """Degrees to turn an RGB page counterclockwise so that it stands upright; 0 when unsure.
 
+        A tilted page is judged as it looks set level (`level`); the turn is for the page as given.
+
         The classifier sees the middle of what it is given. On a large sheet with a small slip on it that is mostly
         empty paper, and it can be unsure or, worse, sure and wrong: what it says about the slip itself counts first.
         Otherwise it is asked about the whole page, and when it cannot tell, about the part of the page that has
         text."""
-        lines = self.detector(image)
-        scores = self.scores_of_slip(image, lines)
+        page, lines = level(image, self.detector(image))
+        scores = self.scores_of_slip(page, lines)
         if scores is None:
-            scores = self.scores(image)
+            scores = self.scores(page)
             if scores.max() < self.confidence:
                 if len(lines) < PAGE_LINES:
                     return 0
-                scores = self.scores_of(image, lines)
+                scores = self.scores_of(page, lines)
         best = int(scores.argmax())
         turn = PAGE_ANGLES[best] if scores[best] >= self.confidence else 0
         if turn and len(self.detector(np.ascontiguousarray(np.rot90(image, turn // 90)))) < PAGE_LINES:

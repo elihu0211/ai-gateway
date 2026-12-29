@@ -102,6 +102,19 @@ def quarter_turn(turn: int, width: int, height: int) -> np.ndarray:
     )
 
 
+def rotated(image: np.ndarray, angle: float) -> tuple[np.ndarray, np.ndarray]:
+    """The page turned `angle` degrees counterclockwise, on a canvas that holds all of it -> (page, the 3x3 matrix
+    taking a point of the page to it)."""
+    height, width = image.shape[:2]
+    rotation = cv2.getRotationMatrix2D((width / 2, height / 2), angle, 1.0)
+    cos, sin = abs(rotation[0, 0]), abs(rotation[0, 1])
+    size = (int(height * sin + width * cos), int(height * cos + width * sin))
+    rotation[0, 2] += (size[0] - width) / 2
+    rotation[1, 2] += (size[1] - height) / 2
+    turned = cv2.warpAffine(image, rotation, size, flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    return turned, np.vstack([rotation, [0, 0, 1]])
+
+
 class DeskewStage:
     name = "deskew"
 
@@ -111,14 +124,7 @@ class DeskewStage:
             angle = estimate_skew(ctx.image, options.deskew_max_angle) if options.deskew else 0.0
         if abs(angle) < 0.7:
             return ctx
-        height, width = ctx.image.shape[:2]
-        rotation = cv2.getRotationMatrix2D((width / 2, height / 2), angle, 1.0)
-        cos, sin = abs(rotation[0, 0]), abs(rotation[0, 1])
-        size = (int(height * sin + width * cos), int(height * cos + width * sin))
-        rotation[0, 2] += (size[0] - width) / 2
-        rotation[1, 2] += (size[1] - height) / 2
-        turned = cv2.warpAffine(ctx.image, rotation, size, flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
-        homography = np.vstack([rotation, [0, 0, 1]])
+        turned, homography = rotated(ctx.image, angle)
         return ctx.updated(turned, stage=self.name, homography=homography, angle=angle)
 
 

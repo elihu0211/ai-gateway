@@ -42,6 +42,11 @@ MODEL_DIRS: dict[str, Path] = {
     "uzhi-ocr": settings.mlx_ocr_uzhi_model_dir or (ROOT / "models" / "uzhi-ocr-luma-3.1"),
 }
 MAX_PIXELS = settings.mlx_ocr_max_megapixels * 1_000_000
+# What paddleocr-vl scales a larger page down to. Its checkpoint says 1,003,520, which loses writing on a photographed
+# page; this is the default of the processor itself. On 55 MDPBench pages of level, vertical and hand writing the
+# character error rate went from 17.8 to 12.4 %. A page takes 2.3 times as long, peak GPU memory is 0.1 GB more
+# (M4 Pro), and more answers run into MLX_OCR_MAX_TOKENS repeating themselves (18 of 105 pages, from 10).
+PADDLE_MAX_PIXELS = 2_822_400
 MAX_BODY = settings.mlx_ocr_max_body_mb * MB
 MAX_TOKENS = settings.mlx_ocr_max_tokens
 
@@ -131,6 +136,8 @@ def _ensure_loaded(model_name: str) -> tuple[Any, Any, Any]:
         from mlx_vlm.utils import load_config
 
         model, processor = mlx_load(str(folder))
+        if model_name == "paddleocr-vl":
+            processor.image_processor.max_pixels = PADDLE_MAX_PIXELS  # not in the folder: fetch.sh checks its hashes
         config = load_config(str(folder))
         _loaded_state[model_name] = (model, processor, config)
     return _loaded_state[model_name]

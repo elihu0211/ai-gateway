@@ -509,6 +509,12 @@ class Formats(unittest.TestCase):
         self.assertIn("本頁有 1 處待覆核", out)
         self.assertIn("本頁未完成：cannot render page 2", out)
 
+    def test_markdown_says_when_the_vision_model_wrote_a_page(self):
+        pages = [{"number": 1, "status": "completed", "review": 0, "error": None,
+                  "result": json.dumps({"text": "好", "lines": [], "routed_to": "paddleocr-vl"})}]
+        self.assertIn("本頁文字由 paddleocr-vl 寫出", as_markdown({**self.JOB, "model": "auto-ocr"}, pages))
+        self.assertNotIn("paddleocr-vl", as_markdown(self.JOB, self.PAGES))
+
     def test_marks_of_the_full_model_need_a_person(self):
         result = {"text": "# 王小⟦姐|明⟧\n好\n金額⟦30|?⟧元與⟦1|7⟧", "stop": "eos"}
         self.assertEqual([(p["line"], p["bbox"]) for p in to_check(result)], [(1, None), (3, None), (3, None)])

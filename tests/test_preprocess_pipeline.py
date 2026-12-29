@@ -241,11 +241,11 @@ class PluggablePipelineTests(unittest.TestCase):
         esc, reason = should_escalate_to_vlm(clean, lines=[{"bbox": [40, 40, 360, 60], "confidence": 0.96}])
         self.assertEqual((esc, reason), (False, "fast_ok"))
 
-        # Watermarked page -> watermark
-        wm = clean.copy()
-        wm[140:210, 60:340] = 190
-        esc_wm, reason_wm = should_escalate_to_vlm(wm)
-        self.assertEqual((esc_wm, reason_wm), (True, "watermark"))
+        # Grey paper and a shadow across the page are no watermark
+        grey = np.minimum(clean, 200).astype(np.uint8)
+        shade = np.linspace(1.0, 0.6, clean.shape[1])[None, :, None]
+        for page in (grey, (clean * shade).astype(np.uint8)):
+            self.assertEqual(should_escalate_to_vlm(page), (False, "fast_ok"))
 
         # Blurry fax -> blurry_fax
         blur = cv2.GaussianBlur(clean, (11, 11), 3.5)
@@ -253,27 +253,23 @@ class PluggablePipelineTests(unittest.TestCase):
         self.assertEqual((esc_bl, reason_bl), (True, "blurry_fax"))
 
         # Majority vertical boxes -> vertical_layout
-        vert_lines = [{"bbox": [100, 20, 120, 200], "confidence": 0.95}, {"bbox": [150, 20, 170, 200], "confidence": 0.95}]
+        vert_lines = [{"vertical": True, "confidence": 0.95}, {"vertical": True, "confidence": 0.95}]
         esc_v, reason_v = should_escalate_to_vlm(clean, lines=vert_lines)
         self.assertEqual((esc_v, reason_v), (True, "vertical_layout"))
 
-        # High median but one very weak line (< 0.50) -> low_line_confidence
-        weak_line = [
-            {"bbox": [40, 40, 360, 60], "confidence": 0.367},
-            {"bbox": [40, 90, 360, 110], "confidence": 0.976},
-            {"bbox": [40, 140, 360, 160], "confidence": 0.999},
-        ]
-        esc_wl, reason_wl = should_escalate_to_vlm(clean, lines=weak_line)
-        self.assertEqual((esc_wl, reason_wl), (True, "low_line_confidence"))
+        # High median, but the weak lines (< 0.50) hold a tenth of the text or more -> low_line_confidence
+        def read(*lines: tuple[float, int]) -> list[dict]:
+            return [{"bbox": [40, 40 + 50 * at, 360, 60 + 50 * at], "confidence": confidence, "text": "字" * length}
+                    for at, (confidence, length) in enumerate(lines)]
 
-        # Clean accounting table with min line 0.542 >= 0.50 stays on fast_ok
-        table_lines = [
-            {"bbox": [40, 40, 360, 60], "confidence": 0.542},
-            {"bbox": [40, 90, 360, 110], "confidence": 0.996},
-            {"bbox": [40, 140, 360, 160], "confidence": 0.999},
-        ]
-        esc_tbl, reason_tbl = should_escalate_to_vlm(clean, lines=table_lines)
-        self.assertEqual((esc_tbl, reason_tbl), (False, "fast_ok"))
+        self.assertEqual(should_escalate_to_vlm(clean, lines=read((0.367, 3), (0.976, 14), (0.999, 13))),
+                         (True, "low_line_confidence"))
+        # A page number or a logo read badly on a page of text stays on the fast path
+        self.assertEqual(should_escalate_to_vlm(clean, lines=read((0.049, 2), (0.976, 14), (0.999, 14))),
+                         (False, "fast_ok"))
+        # A line at 0.50 or above is not weak, however much of the page it holds
+        self.assertEqual(should_escalate_to_vlm(clean, lines=read((0.542, 20), (0.996, 20), (0.999, 20))),
+                         (False, "fast_ok"))
 
     def test_prepare_with_base_skips_non_deskew_stages(self) -> None:
         page = np.full((300, 400, 3), 248, dtype=np.uint8)

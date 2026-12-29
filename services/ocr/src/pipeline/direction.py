@@ -240,6 +240,8 @@ def _set_right(lines: list[Line]) -> Turned | None:
         way.words[way.owners == at].sum(), LABEL * sum(map(is_word_character, lines[at].text)))}
     if labels:
         lines = [line for at, line in enumerate(lines) if at not in labels]
+        if not any(line.text for line in lines):
+            return None  # every line reads as words by itself, as those of a watermark lying aslant do
         way = _Way(lines, way.vertical)
     own = np.concatenate([in_words(line.text) for line in lines])
     wrong = across()

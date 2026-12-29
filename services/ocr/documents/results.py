@@ -72,6 +72,8 @@ def as_markdown(job: dict, pages: list[dict]) -> str:
         elif page.get("text"):
             # two trailing spaces keep one recognised line per rendered line
             body.append("  \n".join(_MARKDOWN.sub(_escape, line) for line in page["text"].split("\n")))
+        if page.get("routed_to") == "paddleocr-vl":
+            body.append("> 本頁文字由 paddleocr-vl 寫出，不是逐行辨識的結果。")
         if page.get("review"):
             body.append(f"> 本頁有 {page['review']} 處待覆核（不確定的字以 `⟦甲|乙⟧` 標記；被印章、紙張蓋到或金額日期對不上的行不一定有標記）。")
         sections.append("\n\n".join(body))

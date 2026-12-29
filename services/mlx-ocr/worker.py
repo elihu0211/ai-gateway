@@ -136,7 +136,8 @@ def _ensure_loaded(model_name: str) -> tuple[Any, Any, Any]:
     return _loaded_state[model_name]
 
 
-def _run_mlx(image: Image.Image, model_name: str, prompt_text: str, max_tokens: int) -> str:
+def _run_mlx(image: Image.Image, model_name: str, prompt_text: str, max_tokens: int) -> tuple[str, bool]:
+    """(the text, whether it stopped at max_tokens and may be cut off)"""
     from mlx_vlm import generate
     from mlx_vlm.prompt_utils import apply_chat_template
 
@@ -147,7 +148,8 @@ def _run_mlx(image: Image.Image, model_name: str, prompt_text: str, max_tokens: 
     try:
         image.save(tmp_path, format="PNG")
         out = generate(model, processor, prompt, [tmp_path], max_tokens=max_tokens, temperature=0.0, verbose=False)
-        return out.text if hasattr(out, "text") else str(out)
+        text = out.text if hasattr(out, "text") else str(out)
+        return text, getattr(out, "finish_reason", None) == "length"
     finally:
         try:
             os.unlink(tmp_path)
@@ -180,19 +182,19 @@ async def _infer(
     *,
     tenant: str = "default",
     priority: int = PRIORITY_NORMAL,
-) -> tuple[str, float]:
+) -> tuple[str, bool, float]:
     limit = min(max_tokens or MAX_TOKENS, MAX_TOKENS)
     prompt_text = _prompt_for_task(model_name, task)
     try:
         with lane.admit():
             started = time.perf_counter()
             async with _gpu_lock.hold(tenant=tenant, priority=priority, max_wait=settings.mlx_ocr_queue_max_wait):
-                text = await asyncio.to_thread(_run_mlx, image, model_name, prompt_text, limit)
+                text, cut = await asyncio.to_thread(_run_mlx, image, model_name, prompt_text, limit)
             elapsed = time.perf_counter() - started
             lane.record(elapsed)
     except Overloaded as error:
         raise HTTPException(429, str(error)) from error
-    return text, round(elapsed, 3)
+    return text, cut, round(elapsed, 3)
 
 
 @app.post("/v1/chat/completions")
@@ -212,7 +214,7 @@ async def chat_completions(request: Request) -> JSONResponse:
         image = _decode_data_uri(_extract_image_url(body))
     except Rejected as error:
         raise HTTPException(error.status, error.message) from error
-    text, seconds = await _infer(
+    text, cut, seconds = await _infer(
         image,
         name,
         body.task,
@@ -230,7 +232,7 @@ async def chat_completions(request: Request) -> JSONResponse:
                 {
                     "index": 0,
                     "message": {"role": "assistant", "content": text},
-                    "finish_reason": "stop",
+                    "finish_reason": "length" if cut else "stop",
                 }
             ],
             "engine": name,
@@ -258,7 +260,7 @@ async def ocr_endpoint(request: Request) -> JSONResponse:
         image = _decode_data_uri(source)
     except Rejected as error:
         raise HTTPException(error.status, error.message) from error
-    text, seconds = await _infer(
+    text, _, seconds = await _infer(
         image,
         name,
         body.task,

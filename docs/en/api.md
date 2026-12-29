@@ -57,7 +57,7 @@ Options inside `extra_body`:
 
 | Option | Values | Effect |
 | :--- | :--- | :--- |
-| `task` | `markdown`, `text`, `json`, `kv` | `markdown` if omitted. `apple-vision` can do `markdown` and `json` on macOS 26+ with `vision-docs-native` compiled, otherwise only `text`. `auto-ocr` has only `text`. Which engine supports what: [below](#request) |
+| `task` | `markdown`, `text`, `json`, `kv` | If omitted, `markdown`, and `text` for `apple-vision` and `auto-ocr`. `apple-vision` can do `markdown` and `json` on macOS 26+ with `vision-docs-native` compiled, otherwise only `text`. `auto-ocr` has only `text`. Which engine supports what: [below](#request) |
 | `dpi` | 72 to 300, default 200 | Resolution PDF pages are rendered at |
 | `banned_chars`, `char_boxes` | | As in [Chat Completions](#request) |
 | `stamp_fields` | A list of 1 to 50 labels | Checks whether these places carry a red or blue stamp, see [Missing stamps](#missing-stamps) |
@@ -357,6 +357,7 @@ The same for both endpoints.
 | `orientation` | Page direction | All but `apple-vision`, when the model is installed and enabled |
 | `layout`, `table` | Layout and tables | `markdown` and `json` of `pp-ocr`, `hybrid-ocr` |
 | `apple_vision` | Apple Vision | `apple-vision` |
+| `paddleocr_vl` | PaddleOCR-VL; `null`, as its service does not report the weights | Pages of `auto-ocr` that it wrote |
 
 A request whose whole page the full model reads (`sikadeer-ocr`, `kv` and so on) has only `sikadeer_full` and `orientation`.
 

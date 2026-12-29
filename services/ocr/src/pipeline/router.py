@@ -7,29 +7,9 @@ from typing import Any
 import cv2
 import numpy as np
 
-from pipeline.preprocess.stages.enhance import (
-    BLUR_LAP_THRESHOLD,
-    BLUR_MIN_SPREAD,
-    DARK_INK_GRAY,
-    DARK_INK_MIN_RATIO,
-    WATERMARK_HIGH_GRAY,
-    WATERMARK_LOW_GRAY,
-    WATERMARK_MAX_SAT,
-    WATERMARK_MIN_RATIO,
-)
+from pipeline.preprocess.stages.enhance import BLUR_LAP_THRESHOLD, BLUR_MIN_SPREAD
 
 _LOW_QUALITY_DEFECTS = frozenset({"blurry", "faint", "noisy"})
-
-
-def watermark_ratio(image: np.ndarray) -> float:
-    """Estimate fraction of pixels belonging to a light-gray low-saturation watermark."""
-    if min(image.shape[:2]) < 64:
-        return 0.0
-    sample = image[::2, ::2]
-    gray = cv2.cvtColor(sample, cv2.COLOR_RGB2GRAY)
-    sat = cv2.cvtColor(sample, cv2.COLOR_RGB2HSV)[:, :, 1]
-    mask = (gray >= WATERMARK_LOW_GRAY) & (gray <= WATERMARK_HIGH_GRAY) & (sat < WATERMARK_MAX_SAT)
-    return float(mask.mean())
 
 
 def is_blurry_fax(image: np.ndarray) -> bool:
@@ -49,8 +29,18 @@ def should_escalate_to_vlm(
     lines: list[dict[str, Any]] | None = None,
     min_confidence: float = 0.88,
     min_line_confidence: float = 0.50,
+    weak_share: float = 0.10,
 ) -> tuple[bool, str]:
-    """Decide whether a page should escalate from fast PP-OCR to MLX PaddleOCR-VL."""
+    """Decide whether a page should escalate from fast PP-OCR to MLX PaddleOCR-VL.
+
+    A watermark is not looked for: its grey levels are also those of grey paper, of shadows and of creases, so a page
+    with one is escalated like any other, by what its quality and its reading say.
+
+    Vertical writing is what the reader judged on the page stood upright: on a page that came on its side, the boxes of
+    level writing stand tall on the page as it came.
+
+    A page of many lines nearly always has one the reader is unsure of, a logo or a page number, so what counts is
+    how much of the text is on such lines: `weak_share` of its characters or more."""
     if quality_report is not None:
         defects = set(quality_report.get("defects", ()))
         score = float(quality_report.get("score", 1.0))
@@ -58,27 +48,21 @@ def should_escalate_to_vlm(
             return True, "low_quality"
     if is_blurry_fax(image):
         return True, "blurry_fax"
-    if min(image.shape[:2]) >= 64:
-        gray = cv2.cvtColor(image[::2, ::2], cv2.COLOR_RGB2GRAY)
-        ink_ratio = float((gray < DARK_INK_GRAY).mean())
-        if ink_ratio >= DARK_INK_MIN_RATIO and watermark_ratio(image) >= WATERMARK_MIN_RATIO:
-            return True, "watermark"
     if lines:
         vertical = 0
         confidences: list[float] = []
+        written = weak = 0  # characters on the page, and on its lines below min_line_confidence
         for line in lines:
-            bbox = line.get("bbox")
-            if isinstance(bbox, (list, tuple)) and len(bbox) == 4:
-                w = max(0.0, float(bbox[2]) - float(bbox[0]))
-                h = max(0.0, float(bbox[3]) - float(bbox[1]))
-                if w > 0.0 and h > 1.5 * w:
-                    vertical += 1
+            vertical += bool(line.get("vertical"))
             conf = line.get("confidence")
             if isinstance(conf, (int, float)):
                 confidences.append(float(conf))
+                length = len("".join(str(line.get("text", "")).split()))
+                written += length
+                weak += length if conf < min_line_confidence else 0
         if vertical > len(lines) / 2:
             return True, "vertical_layout"
-        if confidences and min(confidences) < min_line_confidence:
+        if written and weak / written >= weak_share:
             return True, "low_line_confidence"
         if confidences and statistics.median(confidences) < min_confidence:
             return True, "low_confidence"

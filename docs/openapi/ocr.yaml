@@ -147,8 +147,7 @@ components:
             type: string
           - type: 'null'
           default: null
-          description: 'Omitted: markdown, and text for apple-vision, which has no other. kv needs hybrid-ocr or
-            sikadeer-ocr'
+          description: 'Omitted: markdown, and text for apple-vision and auto-ocr. kv needs hybrid-ocr or sikadeer-ocr'
           title: Task
         dpi:
           default: 200

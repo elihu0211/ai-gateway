@@ -146,7 +146,7 @@ curl -s "http://127.0.0.1:4000/v1/documents/$ID/result?format=markdown" -H "Auth
 | :--- | :--- |
 | `json`（預設） | `status`、`error`、逐頁結果 `pages[]`、待覆核清單 `review[]` |
 | `text` | 純文字，頁與頁之間是換頁字元 `\f`；失敗的頁留空 |
-| `markdown` | 每頁一節，附待覆核與失敗註記 |
+| `markdown` | 每頁一節，附待覆核與失敗註記；`auto-ocr` 由模型寫出的頁另註明 |
 | `document.v1` | [通用文件格式](document-format.md)，和 `/v1/ocr` 同一結構 |
 
 工作還沒結束回 `409`；整份讀不了（檔案損壞、超過頁數）也回 `409` 並附原因。
@@ -163,7 +163,7 @@ curl -s "http://127.0.0.1:4000/v1/documents/$ID/result?format=markdown" -H "Auth
 
 ### 待覆核
 
-`review[]` 列出每一處要人看的地方，不確定的字寫成 `⟦甲|乙⟧`；[被印章壓到](ocr-models.md#印章壓到的字)、被另一張紙蓋住或[金額日期對不上](document-format.md#核對的警告)的行整行列入，不一定有標記：
+`review[]` 列出爭議與被蓋住的地方，信心值低的行不在其中（`review_lines` 也不算），要看 [`format=document.v1` 的 `review`](document-format.md#爭議與覆核)。不確定的字寫成 `⟦甲|乙⟧`；[被印章壓到](ocr-models.md#印章壓到的字)、被另一張紙蓋住或[金額日期對不上](document-format.md#核對的警告)的行整行列入，不一定有標記：
 
 ```json
 {"page": 2, "line": 7, "text": "無機⟦懂泥|護藻⟧", "bbox": [458, 414, 790, 504]}

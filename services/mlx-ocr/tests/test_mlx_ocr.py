@@ -3,6 +3,7 @@ import base64
 import io
 import pathlib
 import sys
+import types
 import unittest
 from unittest import mock
 
@@ -39,7 +40,7 @@ class MlxOcrServiceTests(unittest.TestCase):
 
     def test_uzhi_ocr_mocked(self) -> None:
         with mock.patch.object(worker, "weights_present", return_value=True), mock.patch.object(
-            worker, "_run_mlx", return_value="統一編號：12345678"
+            worker, "_run_mlx", return_value=("統一編號：12345678", False)
         ):
             resp = self.client.post(
                 "/v1/chat/completions",
@@ -54,7 +55,7 @@ class MlxOcrServiceTests(unittest.TestCase):
 
     def test_chat_completions_mocked(self) -> None:
         with mock.patch.object(worker, "weights_present", return_value=True), mock.patch.object(
-            worker, "_run_mlx", return_value="臺北市政府"
+            worker, "_run_mlx", return_value=("臺北市政府", False)
         ):
             resp = self.client.post(
                 "/v1/chat/completions",
@@ -68,7 +69,7 @@ class MlxOcrServiceTests(unittest.TestCase):
 
     def test_ocr_endpoint_mocked(self) -> None:
         with mock.patch.object(worker, "weights_present", return_value=True), mock.patch.object(
-            worker, "_run_mlx", return_value="| 品項 | 金額 |"
+            worker, "_run_mlx", return_value=("| 品項 | 金額 |", False)
         ):
             resp = self.client.post(
                 "/v1/ocr",
@@ -76,6 +77,19 @@ class MlxOcrServiceTests(unittest.TestCase):
             )
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["pages"][0]["markdown"], "| 品項 | 金額 |")
+
+    def test_a_reading_cut_off_at_the_token_limit_says_so(self) -> None:
+        asked = {"model": "paddleocr-vl",
+                 "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": _png_data_uri()}}]}]}
+        for reason, said in (("length", "length"), ("stop", "stop"), (None, "stop")):
+            generated = types.SimpleNamespace(text="第一行", finish_reason=reason)
+            library = {"mlx_vlm": types.SimpleNamespace(generate=lambda *args, **more: generated),
+                       "mlx_vlm.prompt_utils": types.SimpleNamespace(apply_chat_template=lambda *args, **more: "prompt")}
+            with self.subTest(reason=reason), mock.patch.dict(sys.modules, library), mock.patch.object(
+                worker, "weights_present", return_value=True
+            ), mock.patch.object(worker, "_ensure_loaded", return_value=(None, None, None)):
+                resp = self.client.post("/v1/chat/completions", json=asked)
+                self.assertEqual(resp.json()["choices"][0]["finish_reason"], said)
 
     def test_heic_is_refused_without_naming_heic(self) -> None:
         raw = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00" + b"\x00" * 32

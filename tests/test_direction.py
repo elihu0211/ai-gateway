@@ -142,6 +142,19 @@ class Direction(unittest.TestCase):
             direction.set_right(*lines(TEXT, False, step=(22, 50)))
         words.assert_not_called()
 
+    def test_lines_that_all_read_as_words_by_themselves_stay(self):
+        # The two lines of a watermark lying aslant make a word or two down the page by chance, and more along each
+        # line. The line of print under them is what has the first of them looked at.
+        polygons = [np.array(corners, np.float32) for corners in (
+            [[833, 2971], [2454, 1959], [2592, 2177], [971, 3190]],
+            [[357, 2170], [1012, 1777], [1132, 1975], [477, 2368]],
+            [[900, 2300], [2500, 2300], [2500, 2360], [900, 2360]])]
+        texts = ("機密文件僅供內部審校", "機密文件", TEXT[0])
+        places = ([0.033, 0.122, 0.222, 0.322, 0.422, 0.522, 0.611, 0.711, 0.811, 0.911, 1.0],
+                  [0.05, 0.3, 0.525, 0.775, 1.0], np.linspace(0, 1, len(TEXT[0]) + 1).tolist())
+        reads = [LineRead(text, (0.9,) * len(text), tuple(zip(at, at[1:]))) for text, at in zip(texts, places)]
+        self.assertEqual(direction.set_right(polygons, [False] * 3, reads), direction.Turned([], []))
+
     def test_without_words_the_detector_is_believed(self):
         for text in (["甲乙丙丁戊", "己庚辛壬癸"], ["12345678", "87654321", "11223344"]):
             self.assertEqual(direction.set_right(*lines(text, True)), direction.Turned([], []))

@@ -146,7 +146,7 @@ curl -s "http://127.0.0.1:4000/v1/documents/$ID/result?format=markdown" -H "Auth
 | :--- | :--- |
 | `json` (default) | `status`, `error`, `pages[]` and the list of places to check, `review[]` |
 | `text` | Plain text, pages separated by a form feed `\f`; a failed page is empty |
-| `markdown` | A section per page, with notes on review and failures |
+| `markdown` | A section per page, with notes on review and failures, and on a page the model of `auto-ocr` wrote |
 | `document.v1` | The [common document format](document-format.md), the structure `/v1/ocr` answers with |
 
 `409` means the job is not finished, or nothing could be read at all (damaged file, too many pages); the message says which.
@@ -163,7 +163,7 @@ Each item of `pages[]` has `page`, `status`, `error`, `text`, `width`, `height`,
 
 ### Places to check
 
-`review[]` lists every place a person should look at; uncertain characters are written `⟦a|b⟧`; a line [under a stamp](ocr-models.md#writing-under-a-stamp) or another sheet, or with [an amount or date that does not agree](document-format.md#warnings-of-the-checks), is listed as a whole, with or without marks:
+`review[]` lists what is in dispute or covered. Lines read with low confidence are not in it, nor counted by `review_lines`: see [`review` of `format=document.v1`](document-format.md#disputes-and-review). Uncertain characters are written `⟦a|b⟧`; a line [under a stamp](ocr-models.md#writing-under-a-stamp) or another sheet, or with [an amount or date that does not agree](document-format.md#warnings-of-the-checks), is listed as a whole, with or without marks:
 
 ```json
 {"page": 2, "line": 7, "text": "無機⟦懂泥|護藻⟧", "bbox": [458, 414, 790, 504]}

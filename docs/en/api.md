@@ -57,7 +57,7 @@ Options inside `extra_body`:
 
 | Option | Values | Effect |
 | :--- | :--- | :--- |
-| `task` | `markdown`, `text`, `json`, `kv` | `markdown` if omitted. `apple-vision` can do `markdown` and `json` on macOS 26+ with `vision-docs-native` compiled, otherwise only `text`. `auto-ocr` has only `text`. Which engine supports what: [below](#request) |
+| `task` | `markdown`, `text`, `json`, `kv` | If omitted, `markdown`, and `text` for `apple-vision` and `auto-ocr`. `apple-vision` can do `markdown` and `json` on macOS 26+ with `vision-docs-native` compiled, otherwise only `text`. `auto-ocr` has only `text`. Which engine supports what: [below](#request) |
 | `dpi` | 72 to 300, default 200 | Resolution PDF pages are rendered at |
 | `banned_chars`, `char_boxes` | | As in [Chat Completions](#request) |
 | `stamp_fields` | A list of 1 to 50 labels | Checks whether these places carry a red or blue stamp, see [Missing stamps](#missing-stamps) |

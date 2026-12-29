@@ -534,7 +534,8 @@ class OcrRequest(BaseModel):
     model: str = "pp-ocr"
     # omitted: text, and with `document` the Markdown its callers expect, from the models that write it
     task: Literal["text", "markdown", "json", "kv"] | None = Field(default=None, description=(
-        "Omitted: markdown, and text for apple-vision, which has no other. kv needs hybrid-ocr or sikadeer-ocr"))
+        "Omitted: markdown, and text for apple-vision and auto-ocr. "
+        "kv needs hybrid-ocr or sikadeer-ocr"))
     banned_chars: str = Field(default="", max_length=MAX_BANNED,
                               description="Characters no reader may write; pp-ocr and hybrid-ocr only")
     char_boxes: bool = Field(default=False, description=(
@@ -569,7 +570,9 @@ class OcrRequest(BaseModel):
 
     def chat(self) -> ChatRequest:
         model = self.model.removeprefix("openai/")
-        usual = "markdown" if (self.document or self.stamp_fields) and model != "apple-vision" else "text"
+        # text unless asked for otherwise: auto-ocr reads nothing else, and apple-vision not without its native helper
+        plain = model in ("apple-vision", "auto-ocr")
+        usual = "markdown" if (self.document or self.stamp_fields) and not plain else "text"
         if usual == "markdown" and self.document_annotation_format and not structured(model, usual):
             usual = "kv"  # the only task of the full model that finds fields
         return ChatRequest(model=self.model, task=self.task or usual, banned_chars=self.banned_chars,

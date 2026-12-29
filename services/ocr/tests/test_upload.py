@@ -274,7 +274,8 @@ class MistralFormat(Served):
 
     async def test_markdown_unless_another_task_or_an_engine_without_it_is_asked_for(self):
         cases: list[tuple[str, Any, str]] = [("pp-ocr", None, "markdown"), ("hybrid-ocr", None, "markdown"),
-                                             ("apple-vision", None, "text"), ("pp-ocr", "json", "json")]
+                                             ("apple-vision", None, "text"), ("pp-ocr", "json", "json"),
+                                             ("auto-ocr", None, "text")]
         for model, task, expected in cases:
             source = mistral.Source(type="image_url", image_url="data:,")
             self.assertEqual(worker.OcrRequest(model=model, task=task, document=source).chat().task, expected)
@@ -310,7 +311,7 @@ class MistralFormat(Served):
             body = worker.OcrRequest(model=model, document=source, document_annotation_format=asked)
             self.assertEqual(body.chat().task, task)
         with mock.patch.object(worker, "read_one") as reading:
-            for model, task in (("apple-vision", None), ("pp-ocr", "text"), ("sikadeer-ocr", "markdown")):
+            for model, task in (("apple-vision", None), ("auto-ocr", None), ("pp-ocr", "text"), ("sikadeer-ocr", "markdown")):
                 with self.assertRaises(HTTPException) as raised:
                     await self.ask(file_of("PNG"), "image/png", model=model, task=task, document_annotation_format=asked)
                 self.assertEqual(raised.exception.status_code, 400)

@@ -57,7 +57,7 @@ curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F 
 
 | 選項 | 值 | 作用 |
 | :--- | :--- | :--- |
-| `task` | `markdown`、`text`、`json`、`kv` | 不給是 `markdown`。`apple-vision` 在 macOS 26+ 且已編譯 `vision-docs-native` 時可做 `markdown` 與 `json`，否則只有 `text`。`auto-ocr` 只有 `text`。各引擎支援哪些見[下面](#請求) |
+| `task` | `markdown`、`text`、`json`、`kv` | 不給是 `markdown`，`apple-vision` 與 `auto-ocr` 是 `text`。`apple-vision` 在 macOS 26+ 且已編譯 `vision-docs-native` 時可做 `markdown` 與 `json`，否則只有 `text`。`auto-ocr` 只有 `text`。各引擎支援哪些見[下面](#請求) |
 | `dpi` | 72 到 300，預設 200 | PDF 渲染成影像的解析度 |
 | `banned_chars`、`char_boxes` | | 和 [Chat Completions](#請求) 相同 |
 | `stamp_fields` | 1 至 50 個標籤的陣列 | 檢查這些欄位有沒有蓋紅章或藍章，見[檢查漏蓋章](#檢查漏蓋章) |

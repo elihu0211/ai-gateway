@@ -91,6 +91,27 @@ class MlxOcrServiceTests(unittest.TestCase):
                 resp = self.client.post("/v1/chat/completions", json=asked)
                 self.assertEqual(resp.json()["choices"][0]["finish_reason"], said)
 
+    def test_paddleocr_vl_is_given_a_larger_page_than_its_checkpoint_asks(self) -> None:
+        # the image processor of the library, with the limit the checkpoint sets: only the weights are stood in
+        from mlx_vlm.models.paddleocr_vl.processing_paddleocr_vl import ImageProcessor
+
+        def load(folder: str) -> tuple[None, types.SimpleNamespace]:
+            return None, types.SimpleNamespace(image_processor=ImageProcessor(min_pixels=112896, max_pixels=1003520))
+
+        def pixels(processor: types.SimpleNamespace) -> int:
+            grid = processor.image_processor.preprocess(images=[Image.new("RGB", (3000, 4000))])["image_grid_thw"]
+            return int(grid[0][1]) * int(grid[0][2]) * 14 * 14
+
+        library = {"mlx_vlm": types.SimpleNamespace(load=load),
+                   "mlx_vlm.utils": types.SimpleNamespace(load_config=lambda folder: None)}
+        for name, limit in (("paddleocr-vl", worker.PADDLE_MAX_PIXELS), ("uzhi-ocr", 1003520)):
+            with self.subTest(model=name), mock.patch.dict(sys.modules, library), mock.patch.dict(
+                worker._loaded_state, clear=True
+            ), mock.patch.object(worker, "weights_present", return_value=True):
+                seen = pixels(worker._ensure_loaded(name)[1])
+                self.assertLessEqual(seen, limit)
+                self.assertGreater(seen, limit * 0.95)
+
     def test_heic_is_refused_without_naming_heic(self) -> None:
         raw = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00" + b"\x00" * 32
         uri = "data:image/heic;base64," + base64.b64encode(raw).decode("ascii")

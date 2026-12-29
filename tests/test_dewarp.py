@@ -20,7 +20,7 @@ sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "services" / "ocr" / "src")]
 from config import load_config  # noqa: E402
 from pipeline.arbiter import Arbitrator, load_common_characters  # noqa: E402
 from pipeline.chars import attach  # noqa: E402
-from pipeline.dewarp import Dewarp, Warp, between, looks_photographed  # noqa: E402
+from pipeline.dewarp import Dewarp, Warp, between, looks_photographed, runs_within  # noqa: E402
 from pipeline.dual_read_engine import DualReadEngine  # noqa: E402
 from pipeline.preprocess import prepare  # noqa: E402
 from pipeline.preprocess.stages.geometry import quarter_turn  # noqa: E402
@@ -109,6 +109,27 @@ class Grid(unittest.TestCase):
                 np.testing.assert_array_equal(original[v, u], upright[y, x], err_msg=f"turn {turn}")
 
 
+class Elsewhere(unittest.TestCase):
+    """Whether a line of the flat page says nothing that a line read from the picture does not."""
+
+    WHOLE = np.array([[0, 0], [300, 0], [300, 30], [0, 30]], float)
+
+    def box(self, x0, y0, x1, y1):
+        return np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], float)
+
+    def test_a_piece_of_it_even_a_taller_one(self):
+        self.assertTrue(runs_within(self.box(10, -6, 80, 36), [self.WHOLE]))
+
+    def test_one_that_reaches_past_its_end(self):
+        self.assertFalse(runs_within(self.box(100, 0, 340, 30), [self.WHOLE]))
+
+    def test_the_line_below(self):
+        self.assertFalse(runs_within(self.box(10, 34, 80, 64), [self.WHOLE]))
+
+    def test_a_column(self):
+        self.assertFalse(runs_within(self.box(10, 0, 40, 200), [self.WHOLE]))
+
+
 class Composition(unittest.TestCase):
     """A dot on the picture, through everything a page goes through, and back."""
 
@@ -191,6 +212,58 @@ class Engine(unittest.TestCase):
         self.engine.dewarp = None
         self.assertEqual(refused, self.read(char_boxes=True))
         self.assertEqual(refused["model_versions"], {})
+
+    # on the picture: one line above the flat page, one that starts left of it, and LINE, which it holds
+    ABOVE = np.array([[100, 10], [400, 10], [400, 40], [100, 40]], np.float32)
+    ACROSS = np.array([[5, 500], [300, 500], [300, 530], [5, 530]], np.float32)
+    PIECE = np.array([[60, 545], [120, 545], [120, 560], [60, 560]], np.float32)  # of ACROSS, as the flat page has it
+
+    def surrounded(self):
+        """A detector that finds the two other lines on the picture as sent, and on the flat page a piece of one."""
+        setattr(self.engine, "detector", lambda image: ([self.ABOVE.copy(), self.ACROSS.copy(), self.LINE.copy()]
+                                                       if np.array_equal(image, self.page)
+                                                       else [self.LINE.copy(), self.PIECE.copy()]))
+
+    def test_what_is_written_around_the_document_is_still_read(self):
+        self.surrounded()
+        result = self.read(char_boxes=True)
+        above, flat, across = result["lines"]  # in reading order, every line once: not the piece of one
+        np.testing.assert_allclose(above["polygon"], self.ABOVE, atol=1)
+        np.testing.assert_allclose(flat["polygon"], Warp(bent_grid(), 800, 600)(self.LINE), atol=1)
+        np.testing.assert_allclose(across["polygon"], self.ACROSS, atol=1)
+        np.testing.assert_allclose(above["chars"][0]["polygon"], [[100, 10], [175, 10], [175, 40], [100, 40]], atol=1)
+        self.assertEqual(result["text"], "abcd\nabcd\nabcd")
+
+    def test_writing_beside_the_document_is_read_from_the_picture_even_where_the_grid_takes_it_in(self):
+        beside = np.array([[50, 300], [80, 300], [80, 330], [50, 330]], np.float32)
+        setattr(self.engine, "detector", lambda image: [beside.copy(), self.LINE.copy()]
+                if np.array_equal(image, self.page) else [self.LINE.copy()])
+        result = self.read()
+        self.assertIn("dewarp", result["model_versions"])
+        self.assertIn(beside.astype(int).tolist(), [line["polygon"] for line in result["lines"]])
+
+    def test_a_grid_that_takes_in_far_more_than_the_document_is_not_used(self):
+        small = np.array([[300, 200], [500, 200], [520, 400], [280, 400]], float)
+        with mock.patch("pipeline.dual_read_engine.document_quad", lambda image: (0.99, small)):
+            refused = self.read()
+        self.assertEqual(len(self.flat.asked), 1)
+        self.engine.dewarp = None
+        self.assertEqual(refused, self.read())
+
+    def test_the_two_readers_read_around_the_document_too(self):
+        self.surrounded()
+        setattr(self.engine, "_reader_b", SimpleNamespace(name="b", version="b", read=lambda crops, vertical, banned="": [
+            LineRead("abcd", (0.9,) * 4) for _ in crops]))
+        result, _ = self.engine.first_pass(self.page, ReadOptions())
+        self.assertEqual([line["polygon"][0][1] for line in result["lines"]],
+                         [10, int(Warp(bent_grid(), 800, 600)(self.LINE)[0, 1].round()), 500])
+
+    def test_a_page_vision_or_the_model_fails_on_is_read_as_it_is(self):
+        with mock.patch("pipeline.dual_read_engine.document_quad", side_effect=RuntimeError("no")):
+            with self.assertLogs("uvicorn.error", "WARNING"):
+                failed = self.read()
+        self.engine.dewarp = None
+        self.assertEqual(failed, self.read())
 
     def test_without_the_model_vision_is_not_asked(self):
         self.engine.dewarp = None

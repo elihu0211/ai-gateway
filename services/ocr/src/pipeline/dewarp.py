@@ -4,7 +4,9 @@ Apple Vision says where the document in a picture is, and only one that looks ph
 the picture, with a border, and its outline not a rectangle square to the picture. A scan, a screenshot, a page pasted on
 a background or cut off at the edges of the picture is read as it is. UVDoc then says, for a grid of places
 of the flat page, where each lies in the picture. The page is remapped from that grid, and what is read on it is led
-back through the same grid.
+back through the same grid. UVDoc flattens whatever picture it is given, so its grid is used only where it takes in
+about what Vision saw, and what is written around the document is read from the picture as it was sent
+(pipeline/dual_read_engine.py).
 """
 from __future__ import annotations
 
@@ -32,6 +34,12 @@ NET = (488, 712)  # width, height UVDoc works at
 GRID = "p2o.pd_op.add.41.0"  # in the published graph: (1, 2, 45, 31), x and y in -1..1 of the picture
 STRIP = 512  # rows remapped at once, so that the maps of a large page are never all held
 LONGEST = 32766  # cv2.remap counts in 16 bits
+OUTLINE = 64  # points along each side of the flat page that draw where it lies on the picture
+# of its height a line may reach past that and still count as on it: the detector leaves as much around writing
+REACHES = 0.15
+# the flat page may take in at most this many times the document Vision found. On the photographs of MDPBench it takes in
+# 1.7 times at most, round a photograph inside a screenshot 2.7 times and more, where the two do not see the same thing
+SPREADS = 2.0
 
 
 def document_quad(image: np.ndarray) -> tuple[float, np.ndarray] | None:
@@ -123,6 +131,11 @@ class Warp:
         x, y = self.pixels(upper * (1 - down) + lower * down)
         return np.stack([x, y], axis=1) @ self.back[:2, :2].T + self.back[:2, 2]
 
+    def outline(self) -> np.ndarray:
+        """(n, 2) round the part of the picture that the flat page holds."""
+        right, bottom = self.width - 1, self.height - 1
+        return self(along(np.array([[0, 0], [right, 0], [right, bottom], [0, bottom]], np.float64), OUTLINE))
+
     def flatten(self, image: np.ndarray) -> np.ndarray:
         """The flat page: every pixel taken from where the grid says it lies in the upright picture."""
         flat = np.empty_like(image)
@@ -133,6 +146,39 @@ class Warp:
             cv2.remap(image, map_x.astype(np.float32), map_y.astype(np.float32), cv2.INTER_LINEAR,
                       dst=flat[top:top + STRIP], borderMode=cv2.BORDER_REPLICATE)
         return flat
+
+
+def along(corners: np.ndarray, count: int) -> np.ndarray:
+    """`count` points along each side of a polygon, from its corner on."""
+    steps = np.linspace(0, 1, count, endpoint=False)[:, None]
+    return np.concatenate([a + steps * (b - a) for a, b in zip(corners, np.roll(corners, -1, axis=0))])
+
+
+def spreads(outline: np.ndarray, document: np.ndarray) -> bool:
+    """Whether the flat page takes in far more of the picture than the document found on it."""
+    return cv2.contourArea(outline.astype(np.float32)) > SPREADS * cv2.contourArea(document.astype(np.float32))
+
+
+def holds(outline: np.ndarray, quad: np.ndarray) -> bool:
+    """Whether a line, four corners on the picture, lies on the part of it that an outline goes round."""
+    sides = np.linalg.norm(np.roll(quad, -1, axis=0) - quad, axis=1)
+    height = min(sides[0] + sides[2], sides[1] + sides[3]) / 2
+    round_it = outline.astype(np.float32)
+    return all(cv2.pointPolygonTest(round_it, (float(x), float(y)), True) >= -REACHES * height
+               for x, y in along(quad, 8))
+
+
+def runs_within(quad: np.ndarray, others: list[np.ndarray]) -> bool:
+    """Whether one line, four corners, runs all of its length on one of the others, which then has all it says. A line
+    that reaches past them may hold what none of them does, and is better read twice than not at all."""
+    sides = np.linalg.norm(np.roll(quad, -1, axis=0) - quad, axis=1)
+    lengthwise = 0 if sides[0] + sides[2] >= sides[1] + sides[3] else 1
+    a, b, c, d = np.roll(quad, -lengthwise, axis=0)  # a to b and d to c run along the line
+    height = min(sides[0] + sides[2], sides[1] + sides[3]) / 2
+    steps = np.linspace(0, 1, 16)[:, None]
+    middle = (a + d) / 2 + steps * ((b + c) / 2 - (a + d) / 2)
+    return any(all(cv2.pointPolygonTest(other.astype(np.float32), (float(x), float(y)), True) >= -REACHES * height
+                   for x, y in middle) for other in others)
 
 
 def with_grid(model: bytes) -> bytes:
@@ -165,8 +211,7 @@ class Dewarp:
         small = between(image.transpose(2, 0, 1)[::-1], rows, columns)  # the model takes BGR
         return np.asarray(self._session.run([GRID], {"image": (small / 255)[None]})[0][0])
 
-    def flatten(self, image: np.ndarray) -> tuple[np.ndarray, Warp]:
-        """An upright RGB picture -> the flat page, and the way back."""
+    def warp(self, image: np.ndarray, back: np.ndarray) -> Warp:
+        """How an upright RGB picture is made flat, and `back`, the way from it to the picture as it was sent."""
         height, width = image.shape[:2]
-        warp = Warp(self.grid(image), width, height)
-        return warp.flatten(image), warp
+        return Warp(self.grid(image), width, height, back)

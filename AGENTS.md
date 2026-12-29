@@ -56,6 +56,6 @@ scripts/test.sh
 
 ## 提交與發布
 
-- `main` 不能直接推送：開分支與 PR，`ci` 通過後合併。
+- `main` 不能直接推送：開分支與 PR，`ci` 通過、且 CodeQL 沒有錯誤與高風險以上的安全警告後合併。
 - 伺服器自己拉取部署，只執行 `scripts/update.sh`；不裝 self-hosted runner。
 - `v*` 標籤推上去後不能改也不能刪，見[發布版本](docs/zh-TW/operations.md#發布版本)。

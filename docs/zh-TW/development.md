@@ -218,6 +218,6 @@ OCR 服務的引擎：
 
 ## 發佈到伺服器
 
-GitHub 不接受直接推送到 `main`：開 PR，`ci` 通過後合併。等 `main` 上的 `ci` 也通過，再到伺服器執行 `scripts/update.sh`；開了自動更新的伺服器則等你[發布版本](operations.md#發布版本)。`v*` 標籤推上去後不能改也不能刪。文件和它描述的程式在同一個提交裡改。
+GitHub 不接受直接推送到 `main`：開 PR，`ci` 通過、且 CodeQL 沒有找到錯誤與高風險以上的安全警告後合併。等 `main` 上的 `ci` 也通過，再到伺服器執行 `scripts/update.sh`；開了自動更新的伺服器則等你[發布版本](operations.md#發布版本)。`v*` 標籤推上去後不能改也不能刪。文件和它描述的程式在同一個提交裡改。
 
 索引是 `README.md` 與 `README.zh-TW.md`。文件有 `docs/en/`、`docs/zh-TW/` 兩份，一起改。架構圖由 `docs/assets/` 的 `.yml` 畫出，改規格再重畫。

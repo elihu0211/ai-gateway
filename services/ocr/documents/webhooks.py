@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import secrets
+import shlex
 import sys
 import tempfile
 import time
@@ -215,8 +216,10 @@ def main(arguments: Sequence[str]) -> int:
             case ["set", user, url, *more] if more in ([], ["--rotate"]):
                 if user in ("", "default_user_id"):
                     raise ValueError("give the user_id of the caller's keys")
-                secret = endpoints.set(user, url, rotate=bool(more))
-                print(f"registered. Give the receiver this signing secret over a safe channel:\n{secret}")
+                endpoints.set(user, url, rotate=bool(more))
+                # the secret itself is not printed: it would stay in scrollback and in whatever records this output
+                print("registered. Read the signing secret with this and give it to the receiver over a safe channel:\n"
+                      f"jq -r --arg user {shlex.quote(user)} '.[$user].secret' {shlex.quote(str(endpoints.path))}")
             case ["list"]:
                 for user, entry in endpoints._entries().items():
                     print(f"{user}\t{entry['url']}")

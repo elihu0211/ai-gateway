@@ -264,7 +264,7 @@ scripts/webhook.sh set alice https://hooks.example.com/ocr
 scripts/webhook.sh test alice
 ```
 
-`set` prints the signing secret; give it to the receiver over a secure channel. Another `set` changes the address only, `--rotate` replaces the secret. `list` shows them and `remove alice` removes one. No restart is needed; it applies to documents that finish afterwards.
+`set` does not print the signing secret, so that it stays out of scrollback and logs, but the `jq` command that reads it: run that and give the secret to the receiver over a secure channel. Another `set` changes the address only, `--rotate` replaces the secret. `list` shows them and `remove alice` removes one. No restart is needed; it applies to documents that finish afterwards.
 
 - The address is `https://` (`http://127.0.0.1` for a local test only); redirects are not followed and no system proxy is used.
 - Without a `2xx` the event is sent again after 5 s, 30 s, 2 min, 10 min, 1 h and 3 h, then given up with one warning in the log. A restart of the service loses nothing.

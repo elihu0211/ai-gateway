@@ -160,7 +160,7 @@ api /key/generate -d '{"team_id": "貼上TeamID", "key_alias": "initech-document
 scripts/webhook.sh set initech https://hooks.example.com/ocr
 ```
 
-它印出簽章密鑰，和金鑰一樣經安全管道交給租戶。然後送一次測試事件，請對方確認收到且驗章通過：
+它不直接印出簽章密鑰，而是印出一行讀取它的 `jq` 指令；執行後把密鑰和金鑰一樣經安全管道交給租戶。然後送一次測試事件，請對方確認收到且驗章通過：
 
 ```bash
 scripts/webhook.sh test initech

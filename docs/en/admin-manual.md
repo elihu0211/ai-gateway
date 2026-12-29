@@ -160,7 +160,7 @@ The `key` in the reply appears only once. Then register the HTTPS address the te
 scripts/webhook.sh set initech https://hooks.example.com/ocr
 ```
 
-It prints the signing secret; hand it over like a key. Send a test event and ask the tenant to confirm it arrived and verified:
+It does not print the signing secret but the `jq` command that reads it; run that and hand the secret over like a key. Send a test event and ask the tenant to confirm it arrived and verified:
 
 ```bash
 scripts/webhook.sh test initech

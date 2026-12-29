@@ -1,7 +1,7 @@
 #!/bin/bash
 # Register where a caller of the documents API is told that a document has finished (run on the server).
 #
-#   scripts/webhook.sh set USER_ID URL [--rotate]   register or change; prints the signing secret
+#   scripts/webhook.sh set USER_ID URL [--rotate]   register or change; prints how to read the signing secret
 #   scripts/webhook.sh list
 #   scripts/webhook.sh remove USER_ID
 #   scripts/webhook.sh test USER_ID                 send a webhook.test event now

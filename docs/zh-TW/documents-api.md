@@ -264,7 +264,7 @@ scripts/webhook.sh set alice https://hooks.example.com/ocr
 scripts/webhook.sh test alice
 ```
 
-`set` 印出簽章密鑰，經安全管道交給接收端；再 `set` 一次只改網址，加 `--rotate` 換密鑰。`list` 列出、`remove alice` 移除。登記不用重啟服務，只對之後完成的文件生效。
+`set` 不直接印出簽章密鑰（免得留在終端機紀錄與日誌），而是印出一行讀取它的 `jq` 指令；執行後把密鑰經安全管道交給接收端。再 `set` 一次只改網址，加 `--rotate` 換密鑰。`list` 列出、`remove alice` 移除。登記不用重啟服務，只對之後完成的文件生效。
 
 - 網址要 `https://`（只有本機測試可用 `http://127.0.0.1`）；不跟隨轉址，不走系統 proxy。
 - 沒回 `2xx` 時在 5 秒、30 秒、2 分、10 分、1 小時、3 小時後重送，之後放棄並記一行警告。服務重啟不會遺失。

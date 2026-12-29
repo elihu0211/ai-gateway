@@ -9,7 +9,9 @@ import hmac
 import io
 import json
 import pathlib
+import shlex
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -80,8 +82,11 @@ class Registrations(unittest.TestCase):
             found = self.endpoints.of("user:alice")
             assert found is not None
             secret = found["secret"]
-            self.assertIn(secret, out.getvalue())
+            self.assertNotIn(secret, out.getvalue())
+            command = shlex.split(out.getvalue().splitlines()[-1])  # what it says to read the secret with
+            self.assertEqual(subprocess.run(command, capture_output=True, text=True, check=True).stdout.strip(), secret)
             out.truncate(0)
+            out.seek(0)
             self.assertEqual(webhooks.main(["list"]), 0)
             self.assertIn("alice\thttps://a.example.com/in", out.getvalue())
             self.assertNotIn(secret, out.getvalue())

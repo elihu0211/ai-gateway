@@ -62,9 +62,13 @@ config:
 ---
 flowchart TB
   IMG["影像"]
-  subgraph prep["前處理"]
+  subgraph prep["前處理：整理頁面"]
     direction LR
-    X["pixels.py<br/>任何影像 → RGB 8 位元"] --> O["orientation.py<br/>整頁轉正"] --> P["pipeline/preprocess/<br/>可插拔前處理管線：色階、解析度、傾斜校正<br/>字太小就看近或放大<br/>斜放的頁面依行轉正"] --> G["regions.py<br/>分開單據與便利貼"] --> D["detector.py<br/>各區找行框、透視拉正"] --> S["stamps.py<br/>去掉壓在字上的紅章，藍章下的行標出"] --> UP["dual_read_engine.py<br/>側躺行轉正"]
+    X["pixels.py<br/>任何影像 → RGB 8 位元"] --> O["orientation.py<br/>整頁轉正"] --> P["pipeline/preprocess/<br/>可插拔前處理管線：色階、解析度、傾斜校正<br/>字太小就看近或放大<br/>斜放的頁面依行轉正"] --> G["regions.py<br/>分開單據與便利貼"]
+  end
+  subgraph find["前處理：找行"]
+    direction LR
+    D["detector.py<br/>各區找行框、透視拉正"] --> S["stamps.py<br/>去掉壓在字上的紅章，藍章下的行標出"] --> UP["dual_read_engine.py<br/>側躺行轉正"]
   end
   subgraph read["逐行雙讀：CTC、不生成文字"]
     direction LR
@@ -76,19 +80,24 @@ flowchart TB
   ST["structure.py<br/>逐張單據組合版面與表格"]
   CK["checks.py<br/>核對金額與日期"]
   FULL["完整版（GPU）<br/>轉正後讀整頁"]
-  IMG -->|"pp-ocr、hybrid-ocr"| prep
+  VL["paddleocr-vl（:8004）讀轉正後的整頁<br/>沒有完整回答就用 pp-ocr"]
+  IMG -->|"pp-ocr、hybrid-ocr、auto-ocr"| prep
+  prep --> find
   IMG -->|"kv、sikadeer-ocr"| FULL
-  prep --> read
+  find --> read
   read -->|"定案或不送第三讀"| OUT
   read -->|"中文爭議行"| T
   T --> OUT
   OUT -->|"markdown、json"| ST
   ST --> CK
+  IMG -->|"auto-ocr 模糊傳真頁"| VL
+  OUT -->|"auto-ocr 難讀的頁"| VL
   style prep fill:transparent,stroke:#64748b,stroke-width:1.5px
+  style find fill:transparent,stroke:#64748b,stroke-width:1.5px
   style read fill:transparent,stroke:#3b82f6,stroke-width:1.5px
 ```
 
-影像先變成管線讀的頁面（`pixels.py`）：透明的部分鋪上紙色，白字就鋪黑；超過 8 位元的灰階依實際用到的位元數降到 8 位元；EXIF 方向先套用。Pillow 自己的 `convert("RGB")` 會把透明底的黑字變成全黑、把 16 位元的掃描變成全白。只用到 256 階中一小段的頁面（褪色的影本、光線不足的照片）先把色階拉滿（`full_range`，Apple Vision 讀的頁面也是），偵測模型看到的行高中位數低於 12 像素的頁面再偵測一次（`enlarge_below`）：大頁面改照原尺寸分塊看，已經照原尺寸看的頁面放大；偵測到的行還斜 3 度以上的頁面，照行的角度再轉正一次（`deskew`），斜放著拍的紙因此讀得出順序；每頁量出的[影像品質](../../../docs/zh-TW/ocr-evaluation.md#影像品質)放在結果的 `quality`，量的是原圖，門檻依讀這一頁的引擎而定。整頁方向只有 0／90／180／270 四種，偵測到的文字框不足 3 個就不轉；分類模型沒把握時，改看有文字的範圍再問一次。壓在上面的單據與便利貼先分開，各區分開偵測，一行字不會跨過兩張紙。去噪與二值化有實作、預設關閉。有紅章壓在行上時，去掉章後再偵測一次，只換掉被壓到的行；藍章不去掉，章下的行仍標出（[做法與實測](../../../docs/zh-TW/ocr-models.md#印章壓到的字)）。行距窄到框縱橫黏成一片時，把頁面壓窄再偵測一次，只換掉那一片；`direction.py` 再把讀到的字照橫、直各接一次，用 macOS 內建的斷詞看哪個方向成詞，方向錯的行重新裁、重新讀；每張單據與便利貼各自判斷，側躺行不參與（[做法與實測](../../../docs/zh-TW/ocr-evaluation.md#行距很窄的頁面)）。每一行都先由兩個不生成文字的辨識器讀過，語言模型只碰中文爭議行與欄位抽取，Markdown 與 JSON 的每個字都來自辨識出的行。分開單據與便利貼、核對金額與日期都沒有開關，也不用語言模型。
+影像先變成管線讀的頁面（`pixels.py`）：透明的部分鋪上紙色，白字就鋪黑；超過 8 位元的灰階依實際用到的位元數降到 8 位元；EXIF 方向先套用。Pillow 自己的 `convert("RGB")` 會把透明底的黑字變成全黑、把 16 位元的掃描變成全白。只用到 256 階中一小段的頁面（褪色的影本、光線不足的照片）先把色階拉滿（`full_range`，Apple Vision 讀的頁面也是），偵測模型看到的行高中位數低於 12 像素的頁面再偵測一次（`enlarge_below`）：大頁面改照原尺寸分塊看，已經照原尺寸看的頁面放大；偵測到的行還斜 3 度以上的頁面，照行的角度再轉正一次（`deskew`），斜放著拍的紙因此讀得出順序；每頁量出的[影像品質](../../../docs/zh-TW/ocr-evaluation.md#影像品質)放在結果的 `quality`，量的是原圖，門檻依讀這一頁的引擎而定。整頁方向只有 0／90／180／270 四種，偵測到的文字框不足 3 個就不轉；分類模型沒把握時，改看有文字的範圍再問一次。壓在上面的單據與便利貼先分開，各區分開偵測，一行字不會跨過兩張紙。去噪與二值化有實作、預設關閉。有紅章壓在行上時，去掉章後再偵測一次，只換掉被壓到的行；藍章不去掉，章下的行仍標出（[做法與實測](../../../docs/zh-TW/ocr-models.md#印章壓到的字)）。行距窄到框縱橫黏成一片時，把頁面壓窄再偵測一次，只換掉那一片；`direction.py` 再把讀到的字照橫、直各接一次，用 macOS 內建的斷詞看哪個方向成詞，方向錯的行重新裁、重新讀；每張單據與便利貼各自判斷，側躺行不參與（[做法與實測](../../../docs/zh-TW/ocr-evaluation.md#行距很窄的頁面)）。每一行都先由兩個不生成文字的辨識器讀過，語言模型只碰中文爭議行與欄位抽取，Markdown 與 JSON 的每個字都來自辨識出的行。`auto-ocr` 是例外，它只回文字：照 `pp-ocr` 讀，模糊傳真頁與讀不好的頁整頁交給 `:8004` 的 `paddleocr-vl`，那一頁的文字就是模型寫的（[條件與退回方式](../../../docs/zh-TW/architecture.md#可插拔前處理c17-gcd-加速與多租戶公平佇列)）。分開單據與便利貼、核對金額與日期都沒有開關，也不用語言模型。
 
 ### 服務行程
 
@@ -98,12 +107,14 @@ config:
   look: neo
 ---
 flowchart LR
-    gw["LiteLLM<br/>:4000"] --> api["worker.py :8001<br/>HTTP、排隊<br/>仲裁收尾"]
-    subgraph pools["行程池"]
+    gw["LiteLLM<br/>:4000"] --> api["worker.py :8001<br/>HTTP、排隊<br/>仲裁收尾、auto-ocr 分流"]
+    subgraph pools["行程池（M5 Max 48 GB 的預設數量）"]
         direction TB
-        f["fast ×4：CPU<br/>Apple Vision、PP-OCRv6<br/>版面與表格"] ~~~ d["dual ×2：CPU<br/>偵測＋兩個讀取器"] ~~~ u["full ×1：GPU（mps）<br/>SikaDeer-OCR"]
+        f["fast ×8：CPU<br/>Apple Vision、PP-OCRv6<br/>版面與表格"] ~~~ d["dual ×6：CPU<br/>偵測＋兩個讀取器"] ~~~ u["full ×2：GPU（mps）<br/>SikaDeer-OCR"]
     end
     api --> pools
+    pools -->|"fast、dual 的偵測與辨識"| inf["推論行程 ×1：GPU<br/>CoreML、Flash（MPS）"]
+    api -->|"auto-ocr 難頁"| mx["MLX OCR :8004<br/>paddleocr-vl"]
   style pools fill:transparent,stroke:#2a7de1,stroke-width:1.5px
 ```
 
@@ -248,6 +259,8 @@ services/ocr/
 │   │   ├── sheets.py            找出壓在別張上面的單據
 │   │   ├── notes.py             找出便利貼
 │   │   ├── detector.py          偵測（大頁面可分塊看）、透視拉正、空白過濾、超寬切段
+│   │   ├── fixed_shapes.py      固定形狀的 Core ML session（GPU）
+│   │   ├── inference.py         持有 GPU 模型的推論行程
 │   │   ├── stamps.py            找出壓在深色字上的紅章與藍章；紅章去掉墨並換掉被壓到的行，藍章下的行標出。也找出頁面上的每個章
 │   │   ├── reread.py            章下沒把握的行換個寬度再讀，取多數
 │   │   ├── direction.py         行距和字距差不多時，用詞決定橫排或直排
@@ -258,6 +271,11 @@ services/ocr/
 │   │   ├── labels.py            呼叫端給的標籤與頁面上的標籤是不是同一個
 │   │   ├── checks.py            核對金額與日期（只用標準函式庫）
 │   │   ├── arbiter.py           對齊、比分、第三讀（只用標準函式庫）
+│   │   ├── router.py            `auto-ocr` 分流：哪些頁交給 paddleocr-vl
+│   │   ├── chars.py             每個字在頁面上的框
+│   │   ├── checkboxes.py        勾選框偵測（目前只有 regression.py 用）
+│   │   ├── versions.py          用權重檔雜湊標示是哪個模型讀的
+│   │   ├── vision_docs.swift    apple-vision 的 markdown、json（macOS 原生文件結構）
 │   │   └── dual_read_engine.py  主控管線
 │   ├── recognizers/
 │   │   ├── base.py              逐字信心度與 CTC 解碼
@@ -266,12 +284,16 @@ services/ocr/
 │   │   └── sikadeer_full_reader.py   第三讀、欄位抽取與整頁讀取
 │   ├── trainer_ctc.py           CTC 微調
 │   └── evaluate.py              用自己的資料比較架構；`--quality` 對照影像品質與錯誤率
-├── worker.py                    HTTP 介面與行程池
+├── worker.py                    HTTP 介面、行程池、auto-ocr 兩階段路由
+├── documents/                   文件 API：上傳、排程、存放、結果、刪除紀錄
 ├── mistral.py                   /v1/ocr 的請求與回應，格式同 Mistral OCR API
 ├── annotation.py                照呼叫端的 JSON Schema 把欄位填成一個物件
 ├── jobs.py                      各行程池執行的工作
 ├── vision.py                    影像解碼與 Apple Vision（綁 CPU）
 ├── fetch.sh                     下載固定版本的模型並核對雜湊
+├── smoke.py                     對執行中的服務每個模型讀一張
+├── bench.py、regression.py      壓測與發版迴歸量測
+├── client.py、export_openapi.py 範例客戶端、重產 OpenAPI
 └── run.sh
 ```
 

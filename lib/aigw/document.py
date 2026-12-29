@@ -14,7 +14,7 @@ SCHEMA = "document.v1"
 # A line read with less confidence than this is for a person to check. Measured on pp-ocr, see "Low confidence" in
 # docs/en/ocr-evaluation.md. Apple Vision has a scale of its own (0.3, 0.5, 1) and is left out.
 LOW_CONFIDENCE = 0.5
-_WITH_LIMIT = ("pp-ocr", "hybrid-ocr")
+_WITH_LIMIT = ("pp-ocr", "hybrid-ocr", "auto-ocr")  # the lines of auto-ocr are those pp-ocr read
 _MARK = re.compile(r"⟦([^⟦⟧|]*)\|([^⟦⟧]*)⟧")
 
 
@@ -166,7 +166,9 @@ def _read_page(at: int, result: Mapping[str, Any],
         elif doubtful:
             review.append({"page": at, "line_id": f"p{at}-l{number}", "reason": "low_confidence", "alternatives": []})
     content: str = result["text"]
-    if "lines" in result:
+    if result.get("routed_to") == "paddleocr-vl":  # auto-ocr: the vision model's text stands for the page, not the lines
+        text = content
+    elif "lines" in result:
         text = "\n".join(line["text"] for line in lines)
     else:  # the full model: no lines, and its doubts are marks in the text
         text = _MARK.sub(r"\1", content)
@@ -177,6 +179,10 @@ def _read_page(at: int, result: Mapping[str, Any],
     warnings += [{"page": at, **warning} for warning in result.get("warnings", [])]
     if result.get("decoder") in ("busy", "failed", "absent"):
         warnings.append({"page": at, "code": f"decoder_{result['decoder']}"})
+    if result.get("routed_to") == "paddleocr-vl":
+        warnings.append({"page": at, "code": "vision_model_text"})
+    elif str(result.get("route_reason", "")).startswith("fallback:"):  # judged hard, and the vision model did not answer
+        warnings.append({"page": at, "code": "vision_model_failed"})
     # markdown and json bring theirs along; kv has them in its text
     fields = _fields(content, width, height, bool(result.get("rotation"))) if task == "kv" else [
         {**field, "review": field["review"] or _doubtful(result.get("engine"), field)} for field in result.get("fields", [])]
@@ -198,7 +204,9 @@ def of_job(job: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> dict[st
     warnings: list[dict[str, Any]] = []
     for row in rows:
         if row["status"] == "completed" and row["result"]:
-            page, doubts, noted = _read_page(row["number"], json.loads(row["result"]), job["task"])
+            # a stored page does not say which engine read it; the job does
+            read = {"engine": job["model"], **json.loads(row["result"])}
+            page, doubts, noted = _read_page(row["number"], read, job["task"])
             review += doubts
             warnings += noted
         else:

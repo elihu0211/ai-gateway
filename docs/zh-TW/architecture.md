@@ -16,7 +16,7 @@ flowchart TB
     direction LR
     C["呼叫端<br/>影像或 PDF"] --> L["LiteLLM :4000<br/>金鑰、路由"] --> W["OCR 服務 :8001<br/>拆頁、排隊"]
   end
-  subgraph prep["前處理：pp-ocr、hybrid-ocr"]
+  subgraph prep["前處理：pp-ocr、hybrid-ocr、auto-ocr"]
     direction LR
     O["整頁轉正<br/>PP-LCNet"] --> P["色階、解析度、傾斜<br/>字太小就看近或放大<br/>斜放的頁面依行轉正"] --> Q["分開疊放的<br/>單據與便利貼"] --> D["各區找行框<br/>PP-OCRv6 det"] --> K["去紅章、標出藍章<br/>側躺行轉正"]
   end
@@ -32,6 +32,7 @@ flowchart TB
   CH["核對金額與日期<br/>規則，只警告"]
   FULL["整頁轉正後<br/>SikaDeer-OCR<br/>讀整頁"]
   AV["Apple Vision"]
+  VL["paddleocr-vl :8004 讀轉正後的整頁<br/>沒有完整回答就用 pp-ocr"]
   RES["回應"]
   entry --> prep --> read
   read -->|"一致或分得出"| LINES
@@ -47,12 +48,15 @@ flowchart TB
   entry -->|"apple-vision"| AV
   FULL --> RES
   AV --> RES
+  entry -->|"auto-ocr 模糊傳真頁"| VL
+  LINES -->|"auto-ocr 難讀的頁"| VL
+  VL -->|"整頁文字"| RES
   style entry fill:transparent,stroke:#3b82f6,stroke-width:1.5px
   style prep fill:transparent,stroke:#64748b,stroke-width:1.5px
   style read fill:transparent,stroke:#f59e0b,stroke-width:1.5px
 ```
 
-每一行由兩個不生成文字的讀取器各讀一次，語言模型只看中文爭議行與整頁欄位抽取。`pp-ocr` 只有 PP-OCRv6 一讀，不仲裁，只有被印章壓到、被另一張紙蓋住，或數字對不上的行標示覆核。前處理的步驟每次都跑，沒有開關。模組對照與仲裁規則見[雙讀架構](../../services/ocr/docs/ARCHITECTURE.md)。
+每一行由兩個不生成文字的讀取器各讀一次，語言模型只看中文爭議行與整頁欄位抽取。`pp-ocr` 只有 PP-OCRv6 一讀，不仲裁，只有被印章壓到、被另一張紙蓋住，或數字對不上的行標示覆核。前處理的步驟每次都跑，沒有開關。`auto-ocr` 照 `pp-ocr` 讀，模糊傳真頁與讀不好的頁另把整頁交給 `paddleocr-vl`，條件與退回方式見[雙階段路由](#可插拔前處理c17-gcd-加速與多租戶公平佇列)。模組對照與仲裁規則見[雙讀架構](../../services/ocr/docs/ARCHITECTURE.md)。
 
 ## 元件
 
@@ -62,43 +66,41 @@ config:
   look: neo
 ---
 flowchart TB
-  C["呼叫端<br/>OpenAI SDK、上傳程式"]
+  C["應用程式<br/>OpenAI SDK、上傳程式"]
   A["管理者瀏覽器"]
   E["Cloudflare Tunnel 或 WireGuard<br/>選用，加密"]
   subgraph gw["閘道：LiteLLM Proxy，4000 埠"]
     direction LR
     L["驗金鑰與模型權限<br/>記用量"] ~~~ U["管理介面"]
   end
-  subgraph sv["OCR 服務，8001 埠，只聽本機"]
+  subgraph sv["模型服務，只聽本機"]
     direction LR
-    W["HTTP、上限、佇列"]
-    W -->|"apple-vision、pp-ocr"| F["fast × N<br/>Apple Vision、PP-OCRv6<br/>版面、表格、核對"]
-    W -->|"hybrid-ocr"| R["dual × N<br/>前處理、PP-OCRv6＋SikaDeer-Flash"]
-    W -->|"中文爭議行、sikadeer-ocr、kv"| U1["full × N<br/>SikaDeer-OCR<br/>≥48 GB 為 2"]
+    R2["去識別化 :8002<br/>規則、OpenCV、Apple Vision"] -->|"要辨識結果"| W["OCR :8001<br/>HTTP、佇列、OCR 引擎"] -->|"auto-ocr 難頁"| MX["MLX OCR :8004<br/>paddleocr-vl、uzhi-ocr"]
   end
-  sv -->|"auto-ocr 升級"| mx
   D[("PostgreSQL<br/>金鑰、模型、用量")]
-  C --> E
-  E --> gw
+  C --> E --> gw
   A --> gw
-  subgraph rd["去識別化服務，8002 埠，只聽本機"]
-    R2["找出個資並塗掉<br/>規則、OpenCV、Apple Vision"]
-  end
-  subgraph mx["MLX OCR 服務，8004 埠，只聽本機"]
-    MX["paddleocr-vl、uzhi-ocr<br/>MLX 視覺語言模型"]
-  end
   gw --> sv
-  gw --> rd
-  gw --> mx
-  rd -->|"要辨識結果"| sv
   gw --> D
   style gw fill:transparent,stroke:#3b82f6,stroke-width:1.5px
   style sv fill:transparent,stroke:#10b981,stroke-width:1.5px
-  style rd fill:transparent,stroke:#f59e0b,stroke-width:1.5px
-  style mx fill:transparent,stroke:#8b5cf6,stroke-width:1.5px
 ```
 
 只有閘道面向呼叫端。服務靠只聽本機保護；只有[文件 API](documents-api.md)另外自己向閘道確認金鑰。
+
+OCR 服務裡面分三個行程池：
+
+```mermaid
+---
+config:
+  look: neo
+---
+flowchart LR
+  W["HTTP、上限、佇列"]
+  W -->|"apple-vision、pp-ocr、auto-ocr"| F["fast × N<br/>Apple Vision、PP-OCRv6<br/>版面、表格、核對"]
+  W -->|"hybrid-ocr"| R["dual × N<br/>前處理、PP-OCRv6＋SikaDeer-Flash"]
+  W -->|"中文爭議行、sikadeer-ocr、kv"| U1["full × N<br/>SikaDeer-OCR<br/>≥48 GB 為 2"]
+```
 
 | 元件 | 做什麼 | 不做什麼 | 倉庫位置 |
 | :--- | :--- | :--- | :--- |
@@ -442,7 +444,7 @@ launchd 只在程式結束時重啟它，而 wireproxy 在通道斷死時仍在�
 
 面對多專案並行流量，`WorkerPool` 以 Deficit Round Robin（DRR）依 `tenant_from_headers()` 公平輪詢派工（優先序：`X-Project-Id` > `X-Tenant-Id` > `X-LiteLLM-User-Id` > `X-Forwarded-User` > 雜湊 `Authorization` > `"default"`）；非同步 PDF `PoolReader` 則以 `doc:<id>` 分派，讓大份 PDF 逐頁交錯而不餓死單頁請求。`Lane.admit()` 直接透過 `libSystem.sysctlbyname` 讀取 `kern.memorystatus_vm_pressure_level`，在 critical 記憶體壓力時提前以 `Overloaded` 退流，防止統一記憶體跌入 Swap。
 
-針對混合難度文件，`auto-ocr` 提供雙階段路由（`services/ocr/src/pipeline/router.py` 與 `worker.py`）：前檢若為 `blurry_fax` 或 `watermark`，直轉 `:8004` 的 `paddleocr-vl`，此時 `lines` 是空的。其餘頁面先走 `pp-ocr`，再於 `low_quality`、`blurry_fax`、`watermark`、`vertical_layout`、`low_line_confidence`（任一行信心低於 0.50）或 `low_confidence`（中位置信度低於 0.88）時升級。升級成功時整頁 `text` 換成 VLM 輸出；後檢升級仍保留 `pp-ocr` 的行框。`:8004` 不通時退回 `pp-ocr`。
+針對混合難度文件，`auto-ocr` 提供雙階段路由（`services/ocr/src/pipeline/router.py` 與 `worker.py`）：前檢若為 `blurry_fax`，直轉 `:8004` 的 `paddleocr-vl`，此時 `lines` 是空的。其餘頁面先走 `pp-ocr`，再於 `low_quality`、`blurry_fax`、`vertical_layout`、`low_line_confidence`（信心低於 0.50 的行占全頁字數一成以上）或 `low_confidence`（中位置信度低於 0.88）時升級。直書比例看的是整頁轉正後的行，橫躺著拍的橫書頁面不算直書。送給 VLM 的是管線讀的那一頁（轉正、RGB、8 位元、透明底鋪在紙上、淡或暗的色階拉開），不是原始檔。升級成功時整頁 `text` 換成 VLM 輸出；後檢升級仍保留 `pp-ocr` 的行框。`document.v1` 的 `warnings` 會說這一頁是模型寫的（`vision_model_text`），或該送模型但沒拿到回答（`vision_model_failed`）。`:8004` 不通、太忙或超過 120 秒沒回、回答是空的，或寫到 `MLX_OCR_MAX_TOKENS` 被截斷時，退回 `pp-ocr`；文件 API 存下的就是這份結果，不會再送一次。浮水印不另外判斷：它的灰階和灰紙、陰影、摺痕分不開，有浮水印的頁面和其他頁一樣，看品質與辨識結果決定是否升級。
 
 ## 安全邊界
 

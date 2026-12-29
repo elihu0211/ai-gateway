@@ -357,6 +357,7 @@ The same for both endpoints.
 | `orientation` | Page direction | All but `apple-vision`, when the model is installed and enabled |
 | `layout`, `table` | Layout and tables | `markdown` and `json` of `pp-ocr`, `hybrid-ocr` |
 | `apple_vision` | Apple Vision | `apple-vision` |
+| `paddleocr_vl` | PaddleOCR-VL; `null`, as its service does not report the weights | Pages of `auto-ocr` that it wrote |
 
 A request whose whole page the full model reads (`sikadeer-ocr`, `kv` and so on) has only `sikadeer_full` and `orientation`.
 

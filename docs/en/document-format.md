@@ -97,7 +97,7 @@ The response body is the object below; its fields are also given as a [JSON Sche
 | `review` | Places a person should look at |
 | `redactions` | What was painted out, see [de-identification](#de-identification) |
 | `output` | A produced file: `{media_type, data}`, `data` being a data URI; de-identification only |
-| `warnings` | `{page, code}`, for example `truncated` or `decoder_busy`, `ignored_<option>` for an option that had no effect, or one of the [warnings of the checks](#warnings-of-the-checks). `annotation_…` also has `field` and `labels`, see [Fields of a form](api.md#fields-of-a-form); `fields_unreadable` means the output of `task=kv` could not be parsed |
+| `warnings` | `{page, code}`, for example `truncated` or `decoder_busy`, `ignored_<option>` for an option that had no effect, or one of the [warnings of the checks](#warnings-of-the-checks). `annotation_…` also has `field` and `labels`, see [Fields of a form](api.md#fields-of-a-form); `fields_unreadable` means the output of `task=kv` could not be parsed; with `auto-ocr`, `vision_model_text` means that `paddleocr-vl` wrote the `text` of the page and nothing checked it line by line, and `vision_model_failed` that the page was meant for it and got no whole answer, so `text` is still that of `pp-ocr` |
 | `stamps`, `stamp_checks` | Only when `stamp_fields` was asked for: every red or blue stamp found, with its `color`, and for each field whether it has one, see [Missing stamps](api.md#missing-stamps). A check to look at has `review` set there and is not repeated in the top-level `review` |
 
 ### Page
@@ -106,8 +106,8 @@ The response body is the object below; its fields are also given as a [JSON Sche
 | :--- | :--- |
 | `page`, `status`, `error` | Page number from 1, `ok` or `failed`, and the [error object](#errors) of a failed page |
 | `width`, `height`, `rotation` | Size in pixels of the original image; degrees counterclockwise the page was turned upright |
-| `quality` | What the page is like to read from, see [Image quality](#image-quality); `null` for a blank page, a failed page, `sikadeer-ocr`, `kv` and de-identification |
-| `text` | Plain text in [reading order](api.md#reading-order), without `⟦…⟧` marks |
+| `quality` | What the page is like to read from, see [Image quality](#image-quality); `null` for a blank page, a failed page, `sikadeer-ocr`, `kv`, de-identification and a page `auto-ocr` escalated without running `pp-ocr` |
+| `text` | Plain text in [reading order](api.md#reading-order), without `⟦…⟧` marks. For a page `auto-ocr` escalated, it is the output of `paddleocr-vl`; `lines` are those `pp-ocr` read before that and may say otherwise, and a page escalated before it was read has none |
 | `markdown` | Only with `task=markdown`, otherwise `null`; `/v1/ocr` through the gateway always has a value, plain text for the other tasks |
 | `lines` | Per line `id`, `text`, `confidence`, [`status`](#the-status-of-a-line), `review`, `bbox`, `polygon`, `writing`; also `chars` when `char_boxes` is asked for |
 | `blocks` | Layout regions: `id`, `type`, `bbox`, `line_ids`, and `html` for a table. Only with `task` `markdown` or `json` |
@@ -150,7 +150,7 @@ A page on which no line was found is measured as a whole, and `text_height`, `bl
 | `reason` | Meaning |
 | :--- | :--- |
 | `readers_disagree` | The readers differ; `alternatives` has the reading of each |
-| `low_confidence` | `pp-ocr` or `hybrid-ocr` read the line with a `confidence` below 0.5; `alternatives` is empty. [Where the limit comes from](ocr-evaluation.md#low-confidence) |
+| `low_confidence` | `pp-ocr` or `hybrid-ocr` read the line with a `confidence` below 0.5; `alternatives` is empty. The lines of `auto-ocr` are those `pp-ocr` read and are held to the same limit, on an escalated page too. [Where the limit comes from](ocr-evaluation.md#low-confidence) |
 | `under_stamp` | [A stamp lies over the line](ocr-models.md#writing-under-a-stamp), however sure the reader is. With `hybrid-ocr`, `alternatives` has the reading of each reader, which may be the same; with `pp-ocr` it is empty |
 | `cut_off` | [Another sheet covers part of the line](ocr-models.md#receipts-and-notes-that-overlap): what was read is not the whole line |
 | `amounts_…`, `amount_in_words_differs`, `sheet_…` | The number on the line does not agree with another, see [warnings of the checks](#warnings-of-the-checks) |

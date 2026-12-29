@@ -149,6 +149,16 @@ def pp_ocr(job):
     return size, graded(came, engine().read_single(pixels, options))
 
 
+def page_turn(source):
+    """How a page stands, as `rotation` and `model_versions` of a result: auto-ocr asks before it sends a page to the
+    vision model unread."""
+    _, _, pixels = page(source)
+    upright = engine().orientation
+    if not upright:
+        return {"rotation": 0, "model_versions": {}}
+    return {"rotation": upright.page_turn(pixels), "model_versions": {"orientation": upright.version}}
+
+
 def pp_ocr_described(job):
     """Single-pass pp-ocr + layout/tables: decodes and renders the page once instead of twice."""
     source, options, task, stamp_fields = job

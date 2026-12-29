@@ -357,6 +357,7 @@ uv run --project services/ocr --group client python services/ocr/client.py hybri
 | `orientation` | 頁面方向 | `apple-vision` 以外，方向模型有裝且啟用時 |
 | `layout`、`table` | 版面、表格 | `pp-ocr`、`hybrid-ocr` 的 `markdown`、`json` |
 | `apple_vision` | Apple Vision | `apple-vision` |
+| `paddleocr_vl` | PaddleOCR-VL；值是 `null`，它的服務不回報權重 | `auto-ocr` 由它寫出的頁 |
 
 整頁由完整版讀的請求（`sikadeer-ocr`、`kv` 等）只有 `sikadeer_full` 與 `orientation`。
 

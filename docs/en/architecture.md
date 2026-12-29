@@ -16,7 +16,7 @@ flowchart TB
     direction LR
     C["Caller<br/>image or PDF"] --> L["LiteLLM :4000<br/>keys, routing"] --> W["OCR service :8001<br/>split pages, queue"]
   end
-  subgraph prep["Preparation: pp-ocr, hybrid-ocr"]
+  subgraph prep["Preparation: pp-ocr, hybrid-ocr, auto-ocr"]
     direction LR
     O["Turn page upright<br/>PP-LCNet"] --> P["Levels, scale, deskew<br/>small writing looked at closer or enlarged<br/>a page aslant turned by its lines"] --> Q["Separate sheets<br/>and sticky notes"] --> D["Find lines in each<br/>PP-OCRv6 det"] --> K["Red stamps off, blue marked<br/>turn sideways lines"]
   end
@@ -32,6 +32,7 @@ flowchart TB
   CH["Check amounts and dates<br/>rules, warnings only"]
   FULL["Turn upright<br/>SikaDeer-OCR<br/>reads the page"]
   AV["Apple Vision"]
+  VL["paddleocr-vl :8004 reads the upright page<br/>no whole answer: pp-ocr is used"]
   RES["Response"]
   entry --> prep --> read
   read -->|"agree or settled"| LINES
@@ -47,12 +48,15 @@ flowchart TB
   entry -->|"apple-vision"| AV
   FULL --> RES
   AV --> RES
+  entry -->|"auto-ocr, blurred fax"| VL
+  LINES -->|"auto-ocr, hard page"| VL
+  VL -->|"page text"| RES
   style entry fill:transparent,stroke:#3b82f6,stroke-width:1.5px
   style prep fill:transparent,stroke:#64748b,stroke-width:1.5px
   style read fill:transparent,stroke:#f59e0b,stroke-width:1.5px
 ```
 
-Two readers that generate no text read every line; the language model sees only disputed Chinese lines and whole-page field extraction. `pp-ocr` reads once with PP-OCRv6: no arbitration, and only lines under a stamp or another sheet, or with numbers that do not agree, are marked for review. Every step of the preparation always runs; there is no switch. Modules and arbitration rules are in the [dual-read architecture](../../services/ocr/docs/ARCHITECTURE.md) (Chinese).
+Two readers that generate no text read every line; the language model sees only disputed Chinese lines and whole-page field extraction. `pp-ocr` reads once with PP-OCRv6: no arbitration, and only lines under a stamp or another sheet, or with numbers that do not agree, are marked for review. Every step of the preparation always runs; there is no switch. `auto-ocr` reads like `pp-ocr`, and hands a blurred fax page or a badly read page to `paddleocr-vl` as a whole; the conditions and the fallback are under [two-stage routing](#pluggable-preprocessing-c17-gcd-acceleration-and-fair-queueing). Modules and arbitration rules are in the [dual-read architecture](../../services/ocr/docs/ARCHITECTURE.md) (Chinese).
 
 ## Components
 
@@ -62,43 +66,41 @@ config:
   look: neo
 ---
 flowchart TB
-  C["Caller<br/>OpenAI SDK, uploader"]
+  C["Applications<br/>OpenAI SDK, uploader"]
   A["Admin browser"]
   E["Cloudflare Tunnel or WireGuard<br/>optional, encrypted"]
   subgraph gw["Gateway: LiteLLM Proxy, port 4000"]
     direction LR
     L["Check key and model access<br/>record usage"] ~~~ U["Admin UI"]
   end
-  subgraph sv["OCR service, port 8001, loopback only"]
+  subgraph sv["Model services, loopback only"]
     direction LR
-    W["HTTP, limits, queues"]
-    W -->|"apple-vision, pp-ocr"| F["fast × N<br/>Apple Vision, PP-OCRv6<br/>layout, tables, checks"]
-    W -->|"hybrid-ocr"| R["dual × N<br/>preparation, PP-OCRv6 + SikaDeer-Flash"]
-    W -->|"disputed Chinese lines, sikadeer-ocr, kv"| U1["full × N<br/>SikaDeer-OCR<br/>2 on ≥48 GB"]
+    R2["De-identification :8002<br/>rules, OpenCV, Apple Vision"] -->|"asks for a reading"| W["OCR :8001<br/>HTTP, queues, OCR engines"] -->|"auto-ocr, hard pages"| MX["MLX OCR :8004<br/>paddleocr-vl, uzhi-ocr"]
   end
-  sv -->|"auto-ocr escalation"| mx
   D[("PostgreSQL<br/>keys, models, usage")]
-  C --> E
-  E --> gw
+  C --> E --> gw
   A --> gw
-  subgraph rd["De-identification service, port 8002, loopback only"]
-    R2["finds personal data and paints it out<br/>rules, OpenCV, Apple Vision"]
-  end
-  subgraph mx["MLX OCR service, port 8004, loopback only"]
-    MX["paddleocr-vl, uzhi-ocr<br/>MLX vision language models"]
-  end
   gw --> sv
-  gw --> rd
-  gw --> mx
-  rd -->|"asks for a reading"| sv
   gw --> D
   style gw fill:transparent,stroke:#3b82f6,stroke-width:1.5px
   style sv fill:transparent,stroke:#10b981,stroke-width:1.5px
-  style rd fill:transparent,stroke:#f59e0b,stroke-width:1.5px
-  style mx fill:transparent,stroke:#8b5cf6,stroke-width:1.5px
 ```
 
 Only the gateway faces callers. Services are protected by listening on loopback; only the [Documents API](documents-api.md) also confirms keys with the gateway itself.
+
+Inside the OCR service are three process pools:
+
+```mermaid
+---
+config:
+  look: neo
+---
+flowchart LR
+  W["HTTP, limits, queues"]
+  W -->|"apple-vision, pp-ocr, auto-ocr"| F["fast × N<br/>Apple Vision, PP-OCRv6<br/>layout, tables, checks"]
+  W -->|"hybrid-ocr"| R["dual × N<br/>preparation, PP-OCRv6 + SikaDeer-Flash"]
+  W -->|"disputed Chinese lines, sikadeer-ocr, kv"| U1["full × N<br/>SikaDeer-OCR<br/>2 on ≥48 GB"]
+```
 
 | Component | Does | Does not | In the repository |
 | :--- | :--- | :--- | :--- |
@@ -441,7 +443,7 @@ If the native library is absent, every stage falls back cleanly to OpenCV/NumPy.
 
 For concurrent multi-project traffic, `WorkerPool` schedules jobs with per-tenant Deficit Round Robin (DRR) keyed by `tenant_from_headers()` (`X-Project-Id` > `X-Tenant-Id` > `X-LiteLLM-User-Id` > `X-Forwarded-User` > hashed `Authorization` > `"default"`), while async PDF `PoolReader` jobs use `doc:<id>` so large PDFs interleave page by page instead of starving single-page requests. `Lane.admit()` checks `kern.memorystatus_vm_pressure_level` via `libSystem.sysctlbyname` and sheds load with `Overloaded` at critical pressure to protect unified memory from swap thrashing.
 
-For mixed workloads, `auto-ocr` uses a two-stage router (`services/ocr/src/pipeline/router.py` and `worker.py`): a pre-check of `blurry_fax` or `watermark` sends the page straight to `paddleocr-vl` on `:8004`, and `lines` is then empty. Other pages run `pp-ocr` first and escalate on `low_quality`, `blurry_fax`, `watermark`, `vertical_layout`, `low_line_confidence` (any line below 0.50) or `low_confidence` (median below 0.88). A successful escalation replaces the page `text` with the VLM output; a post-pass escalation keeps the `pp-ocr` line boxes. If `:8004` is down, the `pp-ocr` result is returned.
+For mixed workloads, `auto-ocr` uses a two-stage router (`services/ocr/src/pipeline/router.py` and `worker.py`): a pre-check of `blurry_fax` sends the page straight to `paddleocr-vl` on `:8004`, and `lines` is then empty. Other pages run `pp-ocr` first and escalate on `low_quality`, `blurry_fax`, `vertical_layout`, `low_line_confidence` (lines below 0.50 hold a tenth of the page's characters or more) or `low_confidence` (median below 0.88). The share of vertical lines is taken on the page turned upright, so level writing on a page photographed on its side does not count. The VLM is sent the page the pipeline reads (upright, RGB, 8 bits, transparency laid on paper, faint or dark levels spread), not the file that came in. A successful escalation replaces the page `text` with the VLM output; a post-pass escalation keeps the `pp-ocr` line boxes. The `warnings` of `document.v1` say that the model wrote a page (`vision_model_text`), or that a page was meant for the model and got no answer from it (`vision_model_failed`). If `:8004` is down, too busy or too slow (120 seconds), its answer is empty, or it is cut off at `MLX_OCR_MAX_TOKENS`, the `pp-ocr` result is returned; a stored document keeps that reading and does not ask again. A watermark is not looked for: its grey levels cannot be told from grey paper, shadows or creases, so a page with one is escalated like any other, by its quality and its reading.
 
 ## Security boundaries
 

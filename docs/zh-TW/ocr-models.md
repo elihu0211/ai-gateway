@@ -10,7 +10,7 @@
 | `pp-ocr` | 只用 PP-OCRv6 | 大量清晰印刷頁，求快 | 只讀一次，沒有第二個讀法可比對；只有[被印章壓到](#印章壓到的字)或[被另一張紙蓋住](#疊在一起的單據與便利貼)的行，以及 `document.v1` 裡信心值低的行，會標成待覆核 |
 | `sikadeer-ocr` | 整張影像交給完整版 SikaDeer-OCR | 抽欄位、手寫便條 | 慢；純文字模式讀框線表單會漏掉大多數填寫值 |
 | `apple-vision` | Apple Vision（macOS 26+ 另附原生 Swift `RecognizeDocumentsRequest` 輔助程式 `services/ocr/vision-docs-native`，支援結構化段落、清單、表格與條碼） | 印刷頁；執行時不用下載的模型 | 直書與手寫讀得差 |
-| `auto-ocr` | 先看頁面是否模糊傳真或有浮水印；否則先跑 `pp-ocr`，再依品質、直書、單行信心或中位信心決定是否改送 `paddleocr-vl` | 難度不一的頁面，想先走快路徑 | 只做 `text`；升級後整頁文字由 VLM 改寫，前檢升級時 `lines` 是空的；`:8004` 不通時退回 `pp-ocr` |
+| `auto-ocr` | 先看頁面是否模糊傳真；否則先跑 `pp-ocr`，再依品質、直書、低信心行的字數比例或中位信心決定是否改送 `paddleocr-vl` | 難度不一的頁面，想先走快路徑 | 只做 `text`；升級後整頁文字由 VLM 改寫，前檢升級時 `lines` 是空的；`:8004` 不通、太忙、沒回字或回答被截斷時退回 `pp-ocr` |
 | `paddleocr-vl` | `mlx-community/PaddleOCR-VL-1.8-bf16`（Apple Silicon 原生 MLX BF16，獨立服務 `:8004`） | 複雜表格、跨欄排版 | VLM 自回歸較慢，會生成整頁文字；重要數字與 `hybrid-ocr` 交叉覆核。只收單張影像，不拆 PDF |
 | `uzhi-ocr` | `Uzhi-AI/Uzhi-OCR-Luma-3.1`（0.85B `qwen3_5`，Apache 2.0，Apple Silicon MLX `:8004`） | 高密度表格、公式與印章干擾文件 | 會生成整頁文字。預設順序要等台灣繁中 `golden.py` 實測後再定。只收單張影像，不拆 PDF |
 
@@ -73,7 +73,7 @@
 | `sikadeer-ocr`、`kv` | 會 |
 | `paddleocr-vl`、`uzhi-ocr` | 會，整頁由模型生成 |
 | `auto-ocr` 走 `pp-ocr` 的頁 | 不會 |
-| `auto-ocr` 升級到 `paddleocr-vl` 的頁 | 會，整頁由模型生成 |
+| `auto-ocr` 升級到 `paddleocr-vl` 的頁 | 會，整頁由模型生成；`document.v1` 的 `warnings` 有 `vision_model_text` |
 
 完全不准生成時，把 `services/ocr/config/ocr_config.yaml` 的 `full.escalate` 設為 `false`：爭議行保留標記交給人看。這只約束 `hybrid-ocr` 的第三讀；`sikadeer-ocr`、`kv`、`paddleocr-vl`、`uzhi-ocr` 與升級後的 `auto-ocr` 仍會生成。
 

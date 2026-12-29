@@ -97,7 +97,7 @@ curl -s http://127.0.0.1:8002/v1/redact -F file=@scan.png -F entities=tw_id,phon
 | `review` | 要人看的地方 |
 | `redactions` | 塗掉的地方，見[去識別化](#去識別化) |
 | `output` | 產生的檔案：`{media_type, data}`，`data` 是 data URI；只有去識別化有 |
-| `warnings` | `{page, code}`，例如 `truncated`、`decoder_busy`，沒有作用的選項 `ignored_<選項>`，或[核對的警告](#核對的警告)。`annotation_…` 另有 `field` 與 `labels`，見[取回表單欄位](api.md#取回表單欄位)；`fields_unreadable` 表示 `task=kv` 的輸出無法解析 |
+| `warnings` | `{page, code}`，例如 `truncated`、`decoder_busy`，沒有作用的選項 `ignored_<選項>`，或[核對的警告](#核對的警告)。`annotation_…` 另有 `field` 與 `labels`，見[取回表單欄位](api.md#取回表單欄位)；`fields_unreadable` 表示 `task=kv` 的輸出無法解析；`auto-ocr` 的 `vision_model_text` 表示這頁的 `text` 是 `paddleocr-vl` 寫的、沒有逐行核對，`vision_model_failed` 表示這頁該送它但沒拿到完整回答，`text` 仍是 `pp-ocr` 的 |
 | `stamps`、`stamp_checks` | 要求 `stamp_fields` 時才有：找到的每個紅章與藍章（顏色在 `color`），與每個欄位有沒有章，見[檢查漏蓋章](api.md#檢查漏蓋章)。要人看的項目在該筆標 `review`，不會重複列在最上層的 `review` |
 
 ### 頁
@@ -106,8 +106,8 @@ curl -s http://127.0.0.1:8002/v1/redact -F file=@scan.png -F entities=tw_id,phon
 | :--- | :--- |
 | `page`、`status`、`error` | 頁碼（從 1 起算）、`ok` 或 `failed`、失敗時的[錯誤物件](#錯誤) |
 | `width`、`height`、`rotation` | 原圖像素大小；整頁轉正時逆時針轉的度數 |
-| `quality` | 這一頁好不好讀，見[影像品質](#影像品質)；空白頁、失敗的頁、`sikadeer-ocr`、`kv` 與去識別化是 `null` |
-| `text` | 依[閱讀順序](api.md#閱讀順序)的純文字，不含 `⟦…⟧` 標記 |
+| `quality` | 這一頁好不好讀，見[影像品質](#影像品質)；空白頁、失敗的頁、`sikadeer-ocr`、`kv`、去識別化，以及 `auto-ocr` 沒跑 `pp-ocr` 就升級的頁是 `null` |
+| `text` | 依[閱讀順序](api.md#閱讀順序)的純文字，不含 `⟦…⟧` 標記。`auto-ocr` 升級的頁是 `paddleocr-vl` 的輸出；`lines` 是升級前 `pp-ocr` 讀的行，文字可能和 `text` 不同，讀之前就升級的頁沒有行 |
 | `markdown` | `task=markdown` 時才有，否則 `null`；經閘道的 `/v1/ocr` 一定有值，其他 `task` 是純文字 |
 | `lines` | 每行的 `id`、`text`、`confidence`、[`status`](#行的-status)、`review`、`bbox`、`polygon`、`writing`；要求 `char_boxes` 時另有 `chars` |
 | `blocks` | 版面區塊：`id`、`type`、`bbox`、`line_ids`，表格另有 `html`。`task` 是 `markdown` 或 `json` 時才有 |
@@ -150,7 +150,7 @@ curl -s http://127.0.0.1:8002/v1/redact -F file=@scan.png -F entities=tw_id,phon
 | `reason` | 意思 |
 | :--- | :--- |
 | `readers_disagree` | 讀取器的結果不同，`alternatives` 是各自的讀法 |
-| `low_confidence` | `pp-ocr` 或 `hybrid-ocr` 對這行的 `confidence` 低於 0.5，`alternatives` 是空的。[門檻怎麼來的](ocr-evaluation.md#低信心的行) |
+| `low_confidence` | `pp-ocr` 或 `hybrid-ocr` 對這行的 `confidence` 低於 0.5，`alternatives` 是空的。`auto-ocr` 的行是 `pp-ocr` 讀的，同一個門檻，升級的頁也是。[門檻怎麼來的](ocr-evaluation.md#低信心的行) |
 | `under_stamp` | [印章壓在這行上](ocr-models.md#印章壓到的字)，信心值再高也要看。`hybrid-ocr` 的 `alternatives` 是各自的讀法，可能相同；`pp-ocr` 的是空的 |
 | `cut_off` | [另一張紙蓋住這行的一部分](ocr-models.md#疊在一起的單據與便利貼)，讀到的不是整行 |
 | `amounts_…`、`amount_in_words_differs`、`sheet_…` | 這行的數字與別處不一致，見[核對的警告](#核對的警告) |

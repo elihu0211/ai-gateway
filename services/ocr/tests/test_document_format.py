@@ -117,11 +117,32 @@ class Format(unittest.TestCase):
             page = out["pages"][0]
             return page["lines"][0]["review"], page["fields"][0]["review"], [entry["reason"] for entry in out["review"]]
 
-        for engine in ("pp-ocr", "hybrid-ocr"):
+        for engine in ("pp-ocr", "hybrid-ocr", "auto-ocr"):
             self.assertEqual(flags(engine, 0.49), (True, True, ["low_confidence"]))
             self.assertEqual(flags(engine, 0.5), (False, False, []))
         self.assertEqual(flags("apple-vision", 0.3), (False, False, []))  # another scale
         self.assertEqual(flags("pp-ocr", None), (False, False, []))
+
+    def test_a_page_of_a_job_is_held_to_the_same_limit(self):
+        stored = {name: value for name, value in READ.items() if name != "engine"}  # a job does not store it
+        stored["lines"] = [{"text": "甲", "confidence": 0.49, "bbox": [0, 0, 10, 10]}]
+        rows = [{"number": 1, "status": "completed", "error": None, "result": json.dumps(stored)}]
+        for model, reasons in (("pp-ocr", ["low_confidence"]), ("hybrid-ocr", ["low_confidence"]),
+                               ("auto-ocr", ["low_confidence"]), ("apple-vision", [])):
+            with self.subTest(model=model):
+                out = document.of_job({**JOB, "model": model}, rows)
+                check(out, SCHEMA)
+                self.assertEqual([entry["reason"] for entry in out["review"]], reasons)
+
+    def test_a_page_says_when_the_vision_model_wrote_it_or_could_not(self):
+        for route, reason, codes in (("paddleocr-vl", "blurry_fax", ["vision_model_text"]),
+                                     ("pp-ocr", "fallback:low_confidence", ["vision_model_failed"]),
+                                     ("pp-ocr", "fast_ok", [])):
+            with self.subTest(route=route, reason=reason):
+                read = {**READ, "engine": "auto-ocr", "lines": [], "routed_to": route, "route_reason": reason}
+                out = document.ocr([read], "image/png", b"x", "text")
+                check(out, SCHEMA)
+                self.assertEqual(out["warnings"], [{"page": 1, "code": code} for code in codes])
 
     def test_a_disputed_line_is_listed_once(self):
         line = {**READ["lines"][0], "confidence": 0.1}

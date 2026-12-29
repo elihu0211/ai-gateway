@@ -1,4 +1,5 @@
 # Source: services/, gateway/config.yaml, lib/aigw/queueing.py, scripts/ (checked 2026-12-26)
+# The auto-ocr edge was checked 2026-12-29 against services/ocr/worker.py
 # Redraw: uv run <draw-layered-diagrams>/scripts/draw.py docs/assets
 title: 一個請求怎麼走
 subtitle: （全部原生跑在一台 Mac Studio M5 Max 48 GB）
@@ -25,8 +26,8 @@ bands:
     note: 只聽本機
     rows:
       - - {id: redact, at: [1, 14], text: [去識別化 :8002, 找出個資並塗掉]}
-        - {id: ocr, at: [16, 18], strong: true, text: [OCR 服務 :8001, 有界佇列・滿了回 429]}
-        - {id: mlx, at: [35, 13], text: [MLX OCR :8004, "paddleocr-vl・uzhi-ocr"]}
+        - {id: ocr, at: [16, 16], strong: true, text: [OCR 服務 :8001, 有界佇列・滿了回 429]}
+        - {id: mlx, at: [37, 12], text: [MLX OCR :8004, "paddleocr-vl・uzhi-ocr"]}
   - color: yellow
     name: 前處理
     note: OpenCV
@@ -55,7 +56,7 @@ edges:
   - {from: gateway, to: ocr, weight: thick, label: "127.0.0.1:8001"}
   - {from: gateway, to: mlx, label: "127.0.0.1:8004"}
   - {from: redact.right, to: ocr.left, style: dashed}
-  - {from: ocr.right, to: mlx.left, style: dashed}
+  - {from: ocr.right, to: mlx.left, style: dashed, label: auto-ocr}
   - {from: ocr.bottom, to: vision.top}
   - {from: ocr.bottom, to: turn.top}
   - {from: turn.right, to: split.left}

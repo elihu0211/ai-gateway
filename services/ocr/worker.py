@@ -31,6 +31,7 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
+from PIL import Image
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
 from pydantic_core import PydanticCustomError
 
@@ -104,6 +105,11 @@ def cost(pool, workers, cores, coreml=False):
 
 
 MAX_STAMP_FIELDS, MAX_STAMP_LABEL = 50, 100  # each one is compared with every line and cell of a page
+# The most the image of a page may take on its way to the vision model: as base64 it stays under the 32 MB that service
+# takes by default (MLX_OCR_MAX_BODY_MB).
+VLM_MAX_IMAGE = 16 * MB
+# the model is named in model_versions of a page it wrote; its service does not say which weights it loaded
+VLM_VERSION = {"paddleocr_vl": None}
 
 # processes per pool, and jobs that may wait for each
 _FULL_WORKERS = config.cpu.full_workers or full_processes(memory_gb())
@@ -170,24 +176,31 @@ async def run_fast(function, url, request):
         return await submit("fast", function, url, request)
 
 
-def _is_heic_data_uri(source: object) -> bool:
-    if not isinstance(source, str) or not source.startswith("data:"):
-        return False
-    head = source.split(",", 1)[0].lower()
-    return head.startswith("data:image/heic") or head.startswith("data:image/heif")
+def _turned(page: Image.Image, turn: int) -> Image.Image:
+    """The page stood upright: `turn` degrees counterclockwise, as `rotation` of a result says."""
+    return page.rotate(turn, expand=True) if turn else page
 
 
-def _call_mlx_vlm(source, request: Request | None, task: str = "text", *, preloaded_image=None) -> str | None:
-    """Call local MLX PaddleOCR-VL endpoint for escalated pages; return None on failure."""
+def _page_uri(page: Image.Image) -> str:
+    """The page as PNG; a large photo as JPEG, and scaled down where that is still more than VLM_MAX_IMAGE."""
+    buffer, kind = io.BytesIO(), "png"
+    page.save(buffer, format="PNG")
+    while buffer.tell() > VLM_MAX_IMAGE:
+        if kind == "jpeg":
+            scale = 0.9 * (VLM_MAX_IMAGE / buffer.tell()) ** 0.5
+            page = page.resize((max(1, int(page.width * scale)), max(1, int(page.height * scale))))
+        buffer, kind = io.BytesIO(), "jpeg"
+        page.save(buffer, format="JPEG", quality=95, subsampling=0)
+    return f"data:image/{kind};base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def _call_mlx_vlm(page: Image.Image, request: Request | None, task: str = "text") -> str | None:
+    """Ask the local MLX PaddleOCR-VL about an escalated page; None without a whole answer. It is sent the page as the
+    pipeline reads it, not the file that came in: that service turns no page to stand upright, and loses writing on a
+    transparent ground."""
     base = os.environ.get("MLX_OCR_API_BASE", "http://127.0.0.1:8004/v1").rstrip("/")
     url = f"{base}/chat/completions"
-    if isinstance(source, str) and source.startswith("data:") and not _is_heic_data_uri(source):
-        data_uri = source
-    else:
-        img = preloaded_image if preloaded_image is not None else jobs.load(source)
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        data_uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    data_uri = _page_uri(page)
     payload = json.dumps(
         {
             "model": "paddleocr-vl",
@@ -205,7 +218,10 @@ def _call_mlx_vlm(source, request: Request | None, task: str = "text", *, preloa
     try:
         with opener.open(req, timeout=120) as resp:
             data = json.load(resp)
-        return str(data["choices"][0]["message"]["content"])
+        choice = data["choices"][0]
+        text = str(choice["message"]["content"])
+        # an empty answer, or one cut off at the token limit, holds less of the page than pp-ocr reads
+        return text if text.strip() and choice.get("finish_reason") != "length" else None
     except Exception:
         return None
 
@@ -213,6 +229,7 @@ def _call_mlx_vlm(source, request: Request | None, task: str = "text", *, preloa
 async def _route_auto_ocr(
     source,
     run_pp_ocr,
+    run_page_turn,
     request: Request | None,
     task: str = "text",
 ) -> tuple[tuple[int, int], dict]:
@@ -228,10 +245,14 @@ async def _route_auto_ocr(
     vlm_failed = False
     pre_esc, pre_reason = await asyncio.to_thread(should_escalate_to_vlm, pixels)
     if pre_esc:
-        vlm_text = await asyncio.to_thread(_call_mlx_vlm, source, request, task, preloaded_image=img)
+        stands = await run_page_turn()  # nothing has read the page yet
+        upright = await asyncio.to_thread(_turned, Image.fromarray(pixels), stands["rotation"])
+        vlm_text = await asyncio.to_thread(_call_mlx_vlm, upright, request, task)
         if vlm_text is not None:
             _route_stats["escalated"] += 1
-            return img.size, {"text": vlm_text, "lines": [], "routed_to": "paddleocr-vl", "route_reason": pre_reason}
+            return img.size, {"text": vlm_text, "lines": [], "routed_to": "paddleocr-vl", "route_reason": pre_reason,
+                              "rotation": stands["rotation"],
+                              "model_versions": {**stands["model_versions"], **VLM_VERSION}}
         vlm_failed = True
 
     (width, height), result = await run_pp_ocr()
@@ -243,12 +264,14 @@ async def _route_auto_ocr(
     )
     if post_esc:
         if not vlm_failed:
-            vlm_text = await asyncio.to_thread(_call_mlx_vlm, source, request, task, preloaded_image=img)
+            upright = await asyncio.to_thread(_turned, Image.fromarray(pixels), result.get("rotation", 0))
+            vlm_text = await asyncio.to_thread(_call_mlx_vlm, upright, request, task)
             if vlm_text is not None:
                 _route_stats["escalated"] += 1
                 result["text"] = vlm_text
                 result["routed_to"] = "paddleocr-vl"
                 result["route_reason"] = post_reason
+                result["model_versions"] = {**result.get("model_versions", {}), **VLM_VERSION}
                 return (width, height), result
         _route_stats["fallback"] += 1
         result["routed_to"] = "pp-ocr"
@@ -266,7 +289,11 @@ async def run_auto_ocr(source, options: ReadOptions, request: Request, task: str
         require("ppocr")
         return await run_fast(jobs.pp_ocr, jobs.Read(source, options), request)
 
-    return await _route_auto_ocr(source, _fast, request, task)
+    async def _turn():
+        require("ppocr")
+        return await run_fast(jobs.page_turn, source, request)
+
+    return await _route_auto_ocr(source, _fast, _turn, request, task)
 
 
 def _kv_bare(text: str) -> str:
@@ -414,7 +441,8 @@ def unavailable(model, task):
 
 class PoolReader:
     """Reads the pages of stored documents through the same pools as the chat endpoint. It waits for a
-    free place instead of being rejected, and never settles for less because a queue is full."""
+    free place instead of being rejected, and never settles for less because a queue is full. The vision model of
+    auto-ocr is another service: a page it is too busy for keeps the reading of pp-ocr, and says so."""
 
     def __init__(self, store):
         self.store = store
@@ -457,6 +485,7 @@ class PoolReader:
                 size, result = await _route_auto_ocr(
                     source,
                     lambda: self.run("fast", jobs.pp_ocr, source, tenant=tenant),
+                    lambda: self.run("fast", jobs.page_turn, source, tenant=tenant),
                     None,
                     "text",
                 )

@@ -437,6 +437,7 @@ uv run --project services/ocr --group client python services/ocr/client.py hybri
 | | `/ui` | 帳密 | 管理介面 |
 | | `GET /health/readiness` | 否 | 含資料庫狀態；經 Tunnel 不公開 |
 | | `GET /health/liveliness` | 否 | 行程是否活著 |
+| | `GET /health` | 管理者 | 向每個模型送真實請求；一般金鑰得到 `403` |
 | OCR 服務 `127.0.0.1:8001` | `GET /health` | 否 | 工作程序與佇列；有一組啟動失敗回 503 |
 | | `POST /v1/ocr`、`/v1/chat/completions` | 否 | 給閘道與本機除錯；[直連時的差別](document-format.md#怎麼要求) |
 | 去識別化服務 `127.0.0.1:8002` | `GET /health` | 否 | 工作程序與佇列；工作程序啟動失敗回 503 |

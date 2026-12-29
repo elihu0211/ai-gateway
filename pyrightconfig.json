@@ -4,7 +4,8 @@
     "clients",
     "services",
     "tests",
-    "scripts"
+    "scripts",
+    "gateway"
   ],
   "exclude": [
     "**/.venv",
@@ -62,6 +63,7 @@
     {
       "root": "tests",
       "extraPaths": [
+        "gateway",
         "services/ocr/src",
         "services/ocr",
         "services/ocr/comparison",

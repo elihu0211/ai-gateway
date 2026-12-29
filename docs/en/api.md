@@ -437,6 +437,7 @@ Causes and fixes are in [Troubleshooting](troubleshooting.md#status-codes).
 | | `/ui` | Password | Admin UI |
 | | `GET /health/readiness` | No | Includes database status; not public through the Tunnel |
 | | `GET /health/liveliness` | No | Whether the process is alive |
+| | `GET /health` | Administrator | Sends a real request to every model; an ordinary key gets `403` |
 | OCR service `127.0.0.1:8001` | `GET /health` | No | Workers and queues; 503 if a worker pool failed to start |
 | | `POST /v1/ocr`, `/v1/chat/completions` | No | For the gateway and local debugging; [how a direct call differs](document-format.md#how-to-ask-for-it) |
 | Redact service `127.0.0.1:8002` | `GET /health` | No | Workers and queue; 503 if the workers failed to start |

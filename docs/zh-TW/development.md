@@ -172,6 +172,8 @@ scripts/backup.sh && scripts/setup.sh
 
 `setup.sh` 會擋掉沒附 Admin UI 的版本。啟動閘道時資料表遷移自動套用，確認能啟動後提交推送。
 
+閘道靠 LiteLLM 的啟動掛鉤，不讓一般呼叫端看到內部位址與版本（[安全](security.md#9-推論層與外部網路怎麼隔開)）。新版沒有掛鉤，或掛不上去，`gateway/run.sh` 就起不來，不會默默把它們送出去；這時改 `gateway/hide_internals.py`。升級後用一般金鑰與主金鑰各打一次 `/model/info`：前者的 `api_base` 應是 `http://hidden/…`，後者是原位址。另用一般金鑰打一次 `/health`，應得到 `403`。
+
 ## 升級 OCR 模型
 
 函式庫版本是 `services/ocr/pyproject.toml` 裡兩個 `rev`；OCR 服務模型的權重版本和雜湊在 `services/ocr/fetch.sh`（完整版的 `full_rev` 與它的 `SHA256SUMS` 的雜湊）。`services/mlx-ocr/fetch.sh` 下載 PaddleOCR-VL 與 Uzhi-OCR，沒有固定 revision，也不核對雜湊。完整版權重 repo 的 `barbet/` 含載入時會執行的程式，換版前先看差異。改完重產鎖檔：

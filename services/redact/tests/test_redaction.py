@@ -69,6 +69,68 @@ def counts(findings):
     return dict(Counter(f.kind for f in findings))
 
 
+class Forms(unittest.TestCase):
+    """What a form does to a number: a label in two languages, one digit a box, a value broken over two lines."""
+
+    def found(self, *lines, entities=redaction.ENTITIES):
+        page = reading(*lines, width=1200, height=300)
+        return [(f.kind, f.box) for f in redaction.analyze(Image.new("RGB", (1200, 300), "white"), page, Options(entities=entities))]
+
+    def boxed(self, digits, x0=200, y0=20):
+        return [line(d, x0=x0 + 30 * i, y0=y0, step=12, height=20) for i, d in enumerate(digits)]
+
+    def assert_covers(self, found, kind, x0, x1):
+        self.assertTrue(any(k == kind and b[0] <= x0 and b[2] >= x1 for k, b in found), found)
+
+    def test_a_label_in_two_languages(self):
+        for label, kind, value in (("護照號碼 Passport No.", "passport", "C51234988"), ("健保卡號 NHI Card", "health_card", "1234 5511 9087"),
+                                   ("NHI Card No.", "health_card", "123455119087"), ("姓名/Name", "name", "王小明"),
+                                   ("銀行帳號（Bank Account No.）", "account", "74285021805494")):
+            with self.subTest(label):
+                self.assertEqual([kind], [h.kind for h in redaction.find(f"{label}: {value}")])
+                beside = self.found(line(label), line(value, x0=400))
+                self.assert_covers(beside, kind, 400, 400 + 10 * len(value))
+                self.assertTrue(detect.is_label(label))
+
+    def test_the_first_letter_of_a_number_is_not_a_word_of_the_label(self):
+        for value in ("ID1234567", "NO7654321", "P44494477"):
+            hit = redaction.find(f"護照號碼 {value}")[0]
+            self.assertEqual((hit.start, hit.end), (5, 5 + len(value)))
+
+    def test_a_word_that_names_no_field_is_the_value(self):
+        self.assertFalse(detect.is_label("姓名 MARIA SANTOS"))
+
+    def test_one_digit_a_box(self):
+        for label, kind, digits in (("身分證字號", "tw_id", "A123456788"), ("健保卡號", "health_card", "914042868779"),
+                                    ("匯款帳號", "account", "74285021805494"), ("行動電話", "phone", "0956825484")):
+            with self.subTest(kind):
+                self.assert_covers(self.found(line(label), *self.boxed(digits)), kind, 200, 200 + 30 * (len(digits) - 1) + 12)
+
+    def test_boxes_read_in_pieces_and_with_a_misread_digit(self):
+        pieces = line("9 1 4", x0=200, step=15, height=20), line("+", x0=290, step=12, height=20), line("2 8 6 8 7 9", x0=320, step=15, height=20)
+        self.assert_covers(self.found(line("健保卡號"), *pieces), "health_card", 200, 480)
+
+    def test_other_rows_of_numbers_stay(self):
+        far = [line(d, x0=200 + 90 * i, step=12, height=20) for i, d in enumerate("0956825484")]
+        pairs = [line(d, x0=200 + 40 * i, step=12, height=20) for i, d in enumerate(("09", "56", "82", "54", "84"))]
+        self.assertEqual(self.found(*far), [])
+        self.assertEqual(self.found(*pairs), [])
+
+    def test_a_value_broken_over_two_lines(self):
+        first = line("三、如有疑問請洽承辦人或以書面為之，也可寄信至nx", x0=40, y0=20, step=20, height=20)
+        found = self.found(first, line("zstvf46@example.com，並於文到次日回覆。", x0=20, y0=50, step=12, height=20))
+        emails = sorted(b[1] for k, b in found if k == "email")
+        self.assertEqual(len(emails), 2)
+        self.assertLess(emails[0], 40)
+
+    def test_two_values_one_under_the_other_are_not_one(self):
+        # the number of an invoice and the time under it pass the check of a card by chance
+        self.assertEqual(self.found(line("ZZ-09379558", x0=40, step=18, height=20), line("2026-06-28 11:12:30", x0=20, y0=50, step=8, height=20)), [])
+        address = "臺中市西屯區臺灣大道51巷165號11樓之4"
+        found = self.found(line(address, step=20, height=20), line("115年1月9日", y0=50, step=20, height=20), entities=("address",))
+        self.assertEqual(len(found), 1)
+
+
 class TwoReadings(unittest.TestCase):
     def test_boxes_that_mostly_cover_each_other_become_one_and_nothing_is_lost(self):
         first = [Finding("phone", (10, 10, 110, 30), "text"), Finding("card", (10, 50, 90, 70), "text")]

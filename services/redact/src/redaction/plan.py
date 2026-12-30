@@ -8,8 +8,8 @@ import importlib
 import math
 import re
 import statistics
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -18,7 +18,7 @@ from PIL import Image
 from redaction.color import red_boxes
 from redaction.cells import has_open_label, open_cells
 from redaction.detect import ENTITIES, Hit, find, is_label, label_kinds, normalise, value_span
-from redaction.layout import runs_up_or_down, same_row, size_of
+from redaction.layout import in_one_line, next_line, runs_up_or_down, same_row, size_of
 from redaction.rulings import Rulings, fence, rulings
 from redaction.shapes import Box, Detector, Gray, Mask
 
@@ -135,6 +135,38 @@ def address_hits(lines: Sequence[str], addresses: Sequence[str]) -> dict[int, li
     return out
 
 
+RUNNING = 15  # a line at least this many times as wide as it is high is one of running text
+
+
+def broken_hits(lines: Sequence[Line], entities: Collection[str]) -> dict[int, list[Hit]]:
+    """Index of a line -> the part on it of a value that is broken over the end of a line: nx / zstvf46@example.com.
+    Names are left out: how many characters one has is not known, and the next line would lose its first. So is a value
+    that is whole where its line ends, 11樓之4 above 115年: what stands under it is something else."""
+    out: dict[int, list[Hit]] = {}
+    at = {id(line): index for index, line in enumerate(lines)}
+    kinds = [kind for kind in entities if kind != "name"]
+    for index, line in enumerate(lines):
+        if not kinds or runs_up_or_down(line) or (after := next_line(line, lines)) is None or is_label(line.text):
+            continue
+        text = line.text.rstrip()
+        lead = len(after.text) - len(after.text.lstrip())
+        rest = after.text[lead:]
+        # two numbers one under the other, as on a receipt, are not one number: only a line of running text breaks one
+        digits = text[-1:].isdigit() and rest[:1].isdigit()
+        running = line.bbox[2] - line.bbox[0] >= RUNNING * (line.bbox[3] - line.bbox[1])
+        for hit in find(text + rest, kinds):
+            if not hit.start < len(text) < hit.end:
+                continue
+            if digits and hit.kind != "address" and not running:
+                continue
+            if any(own.kind == hit.kind and own.end == len(text) for own in find(text, kinds)) and not (
+                    hit.kind == "email" and rest[0] in ".-"):
+                continue
+            out.setdefault(index, []).append(Hit(hit.kind, hit.start, len(text)))
+            out.setdefault(at[id(after)], []).append(Hit(hit.kind, lead, lead + hit.end - len(text)))
+    return out
+
+
 def joined(hits: Sequence[Hit], more: Sequence[Hit]) -> list[Hit]:
     """`hits` with those of `more`; two of one kind that overlap are one, over what either covers."""
     out = list(hits)
@@ -182,9 +214,10 @@ def text_findings(reading: Reading, options: Options, lines: Rulings | None = No
     names = told.get("name", ())
     asked = told.get("address", ()) if "address" in options.entities else ()
     addresses = address_hits([line.text for line in reading.lines], asked)
+    broken = broken_hits(reading.lines, options.entities)
     for index, line in enumerate(reading.lines):
         hits = find(line.text, options.entities) if options.entities else []
-        hits = joined(hits, addresses.get(index, ()))
+        hits = joined(hits, [*addresses.get(index, ()), *broken.get(index, ())])
         if names and "name" in options.entities:
             hits += named_hits(line.text, names, [*hits, *(hit for other, hit in cells if other is line)])
         if options.mask_review and line.status == "review":
@@ -200,6 +233,14 @@ def text_findings(reading: Reading, options: Options, lines: Rulings | None = No
     if lines is not None:
         out += [Finding(kind, box, "text") for kind, box in open_cells(reading, options.entities, lines)]
     return out
+
+
+def misread(kind: str, text: str) -> Hit | None:
+    """The whole of a line that is a number, though not one the rule for `kind` knows, because a digit of it was
+    misread or missed: beside the label of the number it is that number all the same."""
+    if kind == "name" or not re.fullmatch(r"[A-Za-z0-9+↑|() -]{6,30}", text) or sum(map(str.isdigit, text)) < 4:
+        return None
+    return Hit(kind, 0, len(text))
 
 
 def cell_values(reading: Reading, options: Options) -> list[tuple[Line, Hit]]:
@@ -233,8 +274,9 @@ def cell_values(reading: Reading, options: Options) -> list[tuple[Line, Hit]]:
             continue
         for kind in kinds:
             span = value_span(kind, value.text)
-            if span:
-                found.append((value, Hit(kind, *span)))
+            hit = Hit(kind, *span) if span else misread(kind, value.text)
+            if hit:
+                found.append((value, hit))
     return found
 
 
@@ -375,6 +417,7 @@ def plan(image: Image.Image, reading: Reading, options: Options = Options(), det
     """Every box to paint on this picture, from the text of the reading and from what is not text. `told` holds, by
     kind, the names and addresses found in that text by other means than the rules (redaction.names). `lines` are the
     table lines of the picture, found here if they are not given."""
+    reading = replace(reading, lines=in_one_line(reading.lines))
     found = text_findings(reading, options, told=told)
     if found or has_open_label(reading, options.entities):
         lines = rulings(image) if lines is None else lines

@@ -174,8 +174,8 @@ sequenceDiagram
 | Kind | Method | What decides | Known misses |
 | :--- | :--- | :--- | :--- |
 | `tw_id` | Pattern on the text; the whole cell beside a label | The check digit, or the label | An ID with no label that the reading got wrong |
-| `phone` | libphonenumber, and a pattern for what is shaped like a Taiwan number | The numbers that exist in Taiwan's plan: mobile, landline, toll-free, in brackets or with an extension | A number split across two lines |
-| `email` | Pattern | The format | An address split across two lines |
+| `phone` | libphonenumber, and a pattern for what is shaped like a Taiwan number | The numbers that exist in Taiwan's plan: mobile, landline, toll-free, in brackets or with an extension; or a label such as 電話 | A number split over two lines in a narrow column of a table |
+| `email` | Pattern, joined over the end of a line | The format | An address whose `@` was not read |
 | `card` | Pattern | Luhn, from python-stdnum | A number that does not pass Luhn, such as one misread |
 | `account`, `name`, `passport`, `health_card` | The value after a label, on the same line or in the next cell | The label | A value with no label; a labelled name longer than four characters |
 | `name` | Apple's on-device model, asked beside the rules | The model | A nickname or an unusual name; a name broken over two lines |
@@ -192,6 +192,10 @@ Details that matter when changing a detector:
 - **Text is normalised first.** NFKC folds full-width digits and letters, and every folded character keeps its original position, so a box lands on the characters that were read, not on the folded string.
 - **Boxes follow the characters.** Character boxes from the reading end a few pixels off. A box is widened along the line by the larger of `pad` and a share of the character height, and by `pad` across it. The direction of the line is read from the character boxes, not from a flag, so sideways and vertical text are painted too.
 - **A form's cells are paired.** A line that is only a label takes the value in the cell to its right on the same row; in a row of headings, the value under the heading. A heading is never a value, a label with an empty cell beside it takes nothing (except for the numbers of the next point), and the number of a company (統一編號) is not looked for at all: it is public, and it stays.
+- **A label may go on in English.** `english` in `rules.toml` lists the words fields are named with (Passport, No, Card...); after a label they are part of it. Only words that name a field belong there, because anything else after a label is its value.
+- **One digit a box is made one line first.** Such a number is read as a line for each box, or for two or three. `in_one_line` in `layout.py` joins letters and digits on one row, of about one size and less than one and a half times their height apart: at least 6 characters, most of them read alone, so an ordinary row of small numbers is not joined. The row of boxes also counts as one cell when the cell beside a label is looked for.
+- **Digits beside a label need not fit the format.** A whole line of digits to the right of a label, or under it, that does not fit the pattern of its kind is taken for one with a misread digit, and painted. Not for names.
+- **Only what goes on is joined over a line.** The next line has to be right below, no longer, and level at the left but for the indent of a first line. A value that is whole at the end of its line is not continued. Digits are joined to digits only from a line as long as running text: the number of an invoice and the time under it would else be a "card" that passes Luhn by chance. Names are not joined.
 - **A person's number goes by its label, not by what was read.** Where a rule has `cell = true` (national ID, resident certificate, passport), `cells.py` paints the whole cell beside the label, misread, unread or blank; only a number whose check digit holds is painted by itself. Everything beside such a label goes, so it is for labels that can mean nothing else.
 - **Boxes take in what sticks out.** After the boxes are placed, each is widened at its ends by up to 10 pixels to take in ink that touches it, a gap of one pixel bridged, and it stops at a ruled line. A sliver of a stroke left outside a box would still be readable.
 - **Boxes stop at the lines of a table.** [`rulings.py`](../../services/redact/src/redaction/rulings.py) finds a page's lines as long, thin, straight strokes: at least 3% of the longer side of the page and 24 pixels long, at most 0.4% of it thick, at least 30 levels of brightness off the paper, red ink left out. The margin added to a box of text stops at one (`fence`), so the box is not painted over the line or the cell beyond it, and snapping does not follow one. Where a box of text still crosses a line that goes on beyond it at both ends, the line's pixels are kept (`protected`); a line that begins or ends inside the box is part of what is erased. This is done for text only: the strokes of a barcode, a seal or a picture could be taken for lines, and those are erased whole. A line fainter than that is taken for paper, and a character that touches a line leaves a piece of it as thick as the line.
@@ -321,7 +325,20 @@ The total depends on how many hard cases were put in; what matters is the split 
 
 Since 2026-12-30 an old-style resident certificate with no label is found by its check digit. On 30 generated form pages (print and handwriting fonts; clean, scanned, poor), 28 of 30 such numbers were found with `pp-ocr` and 27 with `hybrid-ocr`; before, none. The table above is the run before that.
 
-No box was painted needlessly: every box is on personal data, and none of the 216 fields that should stay (company name, business number, amount, date, order number, weight) was touched. `apple-vision` missed five values more than `pp-ocr` with the same rules on the same pages: the difference is the reading.
+Since 2026-12-30 labels in two languages, one digit a box and values broken over two lines are found too. On 126 pages of invented applications, rosters, letters, delivery notes, contracts, claims and registrations of foreign residents (clean, scanned, photographed, faxed, photocopied, low resolution, sealed), the code before and after was compared on the same `pp-ocr` readings; a value counts as missed when less than 99% of its ink is covered. Only 42 pages were looked at while the change was made. The table is the other 84, with the model asked for names and addresses:
+
+| | Before | After |
+| :--- | ---: | ---: |
+| Missed | 99 / 996 | 32 / 996 |
+| One digit a box | 43 / 48 | 3 / 48 |
+| Passport | 12 / 12 | 0 / 12 |
+| Health card | 23 / 24 | 3 / 24 |
+| Broken over two lines | 3 / 9 | 0 / 9 |
+| Fields that should stay, touched | 1 / 288 | 1 / 288 |
+
+Most of what is left are lines that were not read at all, mainly the fax and the photocopy of one roster. On 88 public pages without such forms, the number of boxes painted did not change.
+
+In the run of 432 values above, no box was painted needlessly: every box is on personal data, and none of the 216 fields that should stay (company name, business number, amount, date, order number, weight) was touched. `apple-vision` missed five values more than `pp-ocr` with the same rules on the same pages: the difference is the reading.
 
 The numbers show where the rules fall short, but they are **not the recall on real paperwork**: the pages are printed type, mildly degraded, without handwriting, seals over text, photographs or complicated layouts. To measure your own documents, write `labels.jsonl` in the format at the top of `evaluate.py`. A change of rules or models must not lower recall; a threshold waits for an evaluation set of real pages.
 

@@ -462,6 +462,11 @@ class PoolReader:
             raise Rejected(503, reason)
         tenant = f"doc:{job['id']}"
         source = PageRef(str(self.store.source(job["id"])), job["media_type"], number, job["dpi"])
+        asked = json.loads(job["options"]) if job.get("options") else {}
+        stamp_fields, entities = asked.get("stamp_fields", []), asked.get("redact_entities", [])
+        options = ReadOptions(asked.get("banned_chars", ""), asked.get("char_boxes", False) or bool(entities),
+                              asked.get("dewarp", True))
+        line_read = jobs.Read(source, options) if options != ReadOptions() else source
         if job["lane"] == "full":
             if job["task"] == "kv" and jobs.present("ppocr"):
                 full_out, fast_out = await asyncio.gather(
@@ -491,22 +496,27 @@ class PoolReader:
                 )
             elif job["model"] == "pp-ocr" and job["task"] != "text":
                 size, result = await self.run(
-                    "fast", jobs.pp_ocr_described, (source, ReadOptions(), job["task"], ()), tenant=tenant
+                    "fast", jobs.pp_ocr_described, (source, options, job["task"], stamp_fields), tenant=tenant
                 )
             else:
                 function = jobs.apple_vision if job["model"] == "apple-vision" else jobs.pp_ocr
-                size, result = await self.run("fast", function, source, tenant=tenant)
+                size, result = await self.run("fast", function, line_read, tenant=tenant)
         else:
-            size, result, crops = await self.run("dual", jobs.first_pass, source, tenant=tenant)
+            size, result, crops = await self.run("dual", jobs.first_pass, line_read, tenant=tenant)
             readings, decoder = None, decoder_unused(crops)
             if decoder is None:
                 # a failed decoder raises, and the scheduler reads the page again
                 readings, decoder = await self.run("full", jobs.read_disputed, crops, batch=True, tenant=tenant), "used"
-            result = await asyncio.to_thread(settled, result, readings, decoder)
+            result = await asyncio.to_thread(settled, result, readings, decoder, options.banned)
         if job["task"] != "text" and job["lane"] != "full" and not (
             job["lane"] == "fast" and job["model"] == "pp-ocr"
         ):
-            result = await self.run("fast", jobs.describe, (source, result, job["task"]), tenant=tenant)
+            result = await self.run("fast", jobs.describe, (source, result, job["task"], stamp_fields), tenant=tenant)
+        if entities:
+            result["redactions"] = await self.run("fast", jobs.personal_data, (source, result, entities), tenant=tenant)
+            if not asked.get("char_boxes"):  # they were read to place the boxes
+                for line in result["lines"]:
+                    line.pop("chars", None)
         if "status" in result:  # of the structured output; "status" of a page means something else
             result["parse_status"] = result.pop("status")
         result.update(width=size[0], height=size[1], review=len(to_check(result)))
@@ -563,6 +573,8 @@ class OcrRequest(BaseModel):
     pages: Annotated[str | int | list[int] | None, BeforeValidator(_short)] = Field(default=None, description=(
         'Pages to read, counted from 0: `[0, 2]` or `"0-2,4"`, '
         f"up to {MAX_SELECTION} numbers or characters. Omitted: all"))
+    page_range: str | None = Field(default=None, max_length=MAX_SELECTION, description=(
+        'Pages to read, counted from 1, such as "1-3,5", as /v1/documents takes them; instead of `pages`'))
     model: str = "pp-ocr"
     # omitted: text, and with `document` the Markdown its callers expect, from the models that write it
     task: Literal["text", "markdown", "json", "kv"] | None = Field(default=None, description=(
@@ -602,6 +614,10 @@ class OcrRequest(BaseModel):
         return self.document.uri() if self.document else self.file
 
     def page_numbers(self) -> str | None:
+        if self.page_range is not None:
+            if self.pages is not None:
+                raise HTTPException(400, "give pages or page_range, not both")
+            return self.page_range
         if self.document:
             return mistral.one_based(self.pages)
         if self.pages is not None and not isinstance(self.pages, str):
@@ -727,7 +743,7 @@ async def lifespan(application: FastAPI):
     application.state.documents = documents_api.Documents(
         store, scheduler, gateway, MAX_DOCUMENT, max_active=settings.documents_max_active_jobs,
         max_queued=settings.documents_max_queued_jobs, unavailable=unavailable, signer=signer,
-        full_model=needs_full)
+        full_model=needs_full, prepare=prepare_document)
     await scheduler.start()
     await notifier.start()
     yield
@@ -742,7 +758,7 @@ async def lifespan(application: FastAPI):
 
 app = FastAPI(title="ocr-service", version="1.0.0", lifespan=lifespan)
 # the multipart framing and the other fields come on top of the file itself
-app.add_middleware(documents_api.GuardUpload, limit=MAX_DOCUMENT + 64 * 1024)
+app.add_middleware(documents_api.GuardUpload, limit=MAX_DOCUMENT + 256 * 1024)
 app.add_middleware(documents_api.DocumentsRouteOnly)
 app.include_router(documents_api.router)
 
@@ -849,14 +865,8 @@ async def ocr_document(request: Request):
         if kind is None:
             raise HTTPException(415, "not a PDF, PNG, JPEG, TIFF, WebP or BMP file")
         chat, annotation = body.chat(), body.annotation()
-        if annotation and chat.task != "kv" and not structured(model_of(chat), chat.task):
-            raise HTTPException(400, f"{chat.model} finds no fields with task {chat.task}; use pp-ocr or hybrid-ocr "
-                                     "with markdown or json, or hybrid-ocr or sikadeer-ocr with kv")
-        if body.stamp_fields and not structured(model_of(chat), chat.task):
-            raise HTTPException(400, "stamp_fields works with pp-ocr and hybrid-ocr on the markdown and json tasks")
+        refuse_options(model_of(chat), chat.task, annotation, body.stamp_fields, body.redact_entities)
         if body.redact_entities:
-            if model_of(chat) not in ("pp-ocr", "hybrid-ocr") or needs_full(model_of(chat), chat.task):
-                raise HTTPException(400, "redact_entities works with pp-ocr and hybrid-ocr on the text, markdown and json tasks")
             await run_fast(jobs.unknown_entities, body.redact_entities, request)
         ignored = options.without_effect(body.model_extra or {}, mistral.KEPT) if body.document else []
         results, numbers, count = await ocr_pages(body, chat, data, kind, request)
@@ -867,6 +877,69 @@ async def ocr_document(request: Request):
             return as_json(mistral.answer(out, body.dpi, len(data), ignored, annotation) if body.document else out)
 
         return Response(await asyncio.to_thread(answered), media_type="application/json")
+
+
+def refuse_options(name: str, task: str, annotation: Annotation | None, stamp_fields: Sequence[str],
+                   entities: Sequence[str]) -> None:
+    """What was asked for that this model cannot do with this task, before a page is read."""
+    if annotation and task != "kv" and not structured(name, task):
+        raise HTTPException(400, f"{name} finds no fields with task {task}; use pp-ocr or hybrid-ocr "
+                                 "with markdown or json, or hybrid-ocr or sikadeer-ocr with kv")
+    if stamp_fields and not structured(name, task):
+        raise HTTPException(400, "stamp_fields works with pp-ocr and hybrid-ocr on the markdown and json tasks")
+    if entities and (name not in ("pp-ocr", "hybrid-ocr") or needs_full(name, task)):
+        raise HTTPException(400, "redact_entities works with pp-ocr and hybrid-ocr on the text, markdown and json tasks")
+
+
+def read_options(name: str, task: str, banned: str, char_boxes: bool, dewarp: bool) -> ReadOptions:
+    """What was asked of the reading itself; only the line readers can do it."""
+    asked = ReadOptions(banned, char_boxes, dewarp)
+    if asked != ReadOptions() and (name not in ("pp-ocr", "hybrid-ocr") or needs_full(name, task)):
+        raise HTTPException(400, "banned_chars, char_boxes and dewarp=false work with pp-ocr and hybrid-ocr on the text, "
+                                 "markdown and json tasks")
+    return asked
+
+
+async def prepare_document(request: Request, model: str, task: str | None,
+                           fields: dict[str, object]) -> tuple[str, dict[str, object]]:
+    """The reading options of an upload to /v1/documents, checked as /v1/ocr checks them -> (the task, the options
+    to keep with the job). `fields` are the form fields besides the file and those of the job itself."""
+    given = dict(fields)
+    schema = given.get("document_annotation_format")
+    if isinstance(schema, str):
+        try:
+            given["document_annotation_format"] = json.loads(schema) if schema.strip() else None
+        except ValueError:
+            raise HTTPException(422, "document_annotation_format: a JSON object") from None
+    ignored = options.without_effect({name: value for name, value in given.items()
+                                      if name not in OcrRequest.model_fields}, mistral.KEPT)
+    try:
+        body = OcrRequest.model_validate({name: value for name, value in given.items() if name in OcrRequest.model_fields
+                                          and value is not None} | {"model": model, "task": task})
+    except ValidationError as error:
+        raise invalid_fields(error) from error
+    wanted = body.document_annotation_format
+    annotation = Annotation(wanted) if wanted and wanted != {"type": "text"} else None
+    if task is None:
+        plain = model in ("apple-vision", "auto-ocr")
+        task = "markdown" if (annotation or body.stamp_fields) and not plain else "text"
+        if annotation and task == "markdown" and not structured(model, task):
+            task = "kv"  # the only task of the full model that finds fields
+    refuse_options(model, task, annotation, body.stamp_fields, body.redact_entities)
+    read_options(model, task, body.banned_chars, body.char_boxes, body.dewarp)
+    if body.redact_entities:
+        await run_fast(jobs.unknown_entities, body.redact_entities, request)
+    kept: dict[str, object] = {}
+    if annotation:
+        kept["document_annotation_format"] = wanted
+    for name in ("stamp_fields", "redact_entities", "banned_chars", "char_boxes"):
+        if value := getattr(body, name):
+            kept[name] = value
+    if not body.dewarp:
+        kept["dewarp"] = False
+    if ignored:
+        kept["ignored"] = ignored
+    return task, kept
 
 
 def model_of(body: ChatRequest) -> str:
@@ -886,10 +959,7 @@ async def read_one(body: ChatRequest, source, request: Request, stamp_fields: Se
     layout = structured(name, body.task)
     if body.task != "text" and name not in ("hybrid-ocr", "sikadeer-ocr") and not layout and not native_docs:
         raise HTTPException(400, f"{name} cannot do task {body.task}; use hybrid-ocr or sikadeer-ocr")
-    options = ReadOptions(body.banned_chars, body.char_boxes or bool(entities), body.dewarp)
-    if options != ReadOptions() and (name not in ("pp-ocr", "hybrid-ocr") or needs_full(name, body.task)):
-        raise HTTPException(400, "banned_chars, char_boxes and dewarp=false work with pp-ocr and hybrid-ocr on the text, "
-                                 "markdown and json tasks")
+    options = read_options(name, body.task, body.banned_chars, body.char_boxes or bool(entities), body.dewarp)
     if layout:
         require("structure")
     single_pass = False

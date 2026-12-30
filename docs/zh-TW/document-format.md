@@ -98,7 +98,7 @@ curl -s http://127.0.0.1:8002/v1/redact -F file=@scan.png -F entities=tw_id,phon
 | `redactions` | 塗掉的地方，見[去識別化](#去識別化)；`/v1/ocr` 要求 `redact_entities` 時是該遮的地方，還沒塗 |
 | `redact_entities` | 要求 `redact_entities` 時才有：找過的個資種類，見[個資的位置](api.md#個資的位置) |
 | `output` | 產生的檔案：`{media_type, data}`，`data` 是 data URI；只有去識別化有 |
-| `warnings` | `{page, code}`，例如 `truncated`、`decoder_busy`，沒有作用的選項 `ignored_<選項>`，或[核對的警告](#核對的警告)。`annotation_…` 另有 `field` 與 `labels`，見[取回表單欄位](api.md#取回表單欄位)；`fields_unreadable` 表示 `task=kv` 的輸出無法解析；`auto-ocr` 的 `vision_model_text` 表示這頁的 `text` 是 `paddleocr-vl` 寫的、沒有逐行核對，`vision_model_failed` 表示這頁該送它但沒拿到完整回答，`text` 仍是 `pp-ocr` 的 |
+| `warnings` | `{page, code}`，例如 `truncated`、`decoder_busy`，沒有作用的選項 `ignored_<選項>`（文件 API 記在讀的第一頁），或[核對的警告](#核對的警告)。`annotation_…` 另有 `field` 與 `labels`，見[取回表單欄位](api.md#取回表單欄位)；`fields_unreadable` 表示 `task=kv` 的輸出無法解析；`auto-ocr` 的 `vision_model_text` 表示這頁的 `text` 是 `paddleocr-vl` 寫的、沒有逐行核對，`vision_model_failed` 表示這頁該送它但沒拿到完整回答，`text` 仍是 `pp-ocr` 的 |
 | `stamps`、`stamp_checks` | 要求 `stamp_fields` 時才有：找到的每個紅章與藍章（顏色在 `color`），與每個欄位有沒有章，見[檢查漏蓋章](api.md#檢查漏蓋章)。要人看的項目在該筆標 `review`，不會重複列在最上層的 `review` |
 
 ### 頁

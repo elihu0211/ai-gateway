@@ -59,15 +59,10 @@ done
 **5. Fetch the result:**
 
 ```bash
-curl -sS "http://127.0.0.1:4000/v1/documents/$ID/result?format=text" -H "Authorization: Bearer $OCR_API_KEY"
+curl -sS "http://127.0.0.1:4000/v1/documents/$ID/result?format=document.v1" -H "Authorization: Bearer $OCR_API_KEY"
 ```
 
-With `format=json` (the default) the answer has this shape; the content is illustrative and only some fields are shown:
-
-```json
-{"id": "doc_…", "object": "document.result", "status": "completed", "model": "pp-ocr", "task": "text",
- "metadata": {}, "error": null, "pages": [{"page": 1, "status": "completed", "text": "Delivery note No.2026-1219\n…"}], "review": []}
-```
+It prints [`document.v1`](document-format.md#structure), the structure `/v1/ocr` answers with: the text is in `pages[].text`, the places to check are in `review`.
 
 **6. Delete.** Without this, the results are deleted by themselves after 24 hours:
 
@@ -106,10 +101,17 @@ curl -s http://127.0.0.1:4000/v1/documents -H "Authorization: Bearer $OCR_API_KE
 | :--- | :--- | :--- |
 | `file` | PDF (without password), PNG, JPEG, TIFF (multi-page), WebP, BMP | required |
 | `model` | `hybrid-ocr`, `pp-ocr`, `sikadeer-ocr`, `apple-vision`, `auto-ocr` ([how to choose](ocr-models.md)) | `hybrid-ocr` |
-| `task` | `text`, `markdown`, `json`, `kv`; `apple-vision` and `auto-ocr` read `text` only and `pp-ocr` has no `kv`. For `pp-ocr` and `hybrid-ocr`, `markdown` and `json` assemble the recognised lines with the layout and table models | `text` |
+| `task` | `text`, `markdown`, `json`, `kv`; `apple-vision` and `auto-ocr` read `text` only and `pp-ocr` has no `kv`. For `pp-ocr` and `hybrid-ocr`, `markdown` and `json` assemble the recognised lines with the layout and table models | `text`; `markdown` with `document_annotation_format` or `stamp_fields` (`kv` if the model finds fields only with it) |
 | `dpi` | Resolution PDF pages are rendered at, 72 to 300 | 200 |
 | `pages` | Read only these pages, for example `1-3,5`; they keep their numbers in the file. A page the file does not have makes the job `failed` | all |
+| `page_range` | The same as `pages`, counted from 1, for example `1-3,5`; `/v1/ocr` takes this field too. Giving both is `400` | all |
+| `document_annotation_format` | The form fields wanted, a JSON string, written as for [`/v1/ocr`](api.md#fields-of-a-form) | none |
+| `stamp_fields` | Labels to [check for a missing stamp](api.md#missing-stamps); with commas, or the field repeated | none |
+| `redact_entities` | [Kinds of personal data](redact-api.md#entities) to locate, written the same way | none |
+| `banned_chars`, `char_boxes`, `dewarp` | As in [Chat Completions](api.md#request); only `pp-ocr` and `hybrid-ocr` can | none, `false`, `true` |
 | `metadata` | A JSON object of strings, up to 16 pairs (names of 64 characters, values of 512); given back with the document, its result, the list and webhooks, to match it with your own records | none |
+
+`document_annotation`, `stamp_checks` and `redactions` are in the result of `format=document.v1` only. As on `/v1/ocr`, an option the model cannot do is `400` at the upload; a field with no effect, a misspelt one included, does not stop it and is listed in the `warnings` of that result as `ignored_<name>`.
 
 The answer is `202`, a `Location` header, `Retry-After` saying when to ask, and the job:
 
@@ -157,15 +159,17 @@ You may poll `GET /v1/documents/{id}` instead. While the job is unfinished the a
 ## 4. Fetch the result
 
 ```bash
-curl -s "http://127.0.0.1:4000/v1/documents/$ID/result?format=markdown" -H "Authorization: Bearer $OCR_API_KEY"
+curl -s "http://127.0.0.1:4000/v1/documents/$ID/result?format=document.v1" -H "Authorization: Bearer $OCR_API_KEY"
 ```
 
 | `format` | Content |
 | :--- | :--- |
+| `document.v1` (recommended) | The [common document format](document-format.md), the structure `/v1/ocr` answers with |
 | `json` (default) | `status`, `error`, `pages[]` and the list of places to check, `review[]` |
 | `text` | Plain text, pages separated by a form feed `\f`; a failed page is empty |
 | `markdown` | A section per page, with notes on review and failures, and on a page the model of `auto-ocr` wrote |
-| `document.v1` | The [common document format](document-format.md), the structure `/v1/ocr` answers with |
+
+New programs should use `document.v1`. The per-page fields below are those of `format=json`, the answer when `format` is left out, kept for existing programs.
 
 `409` means the job is not finished, or nothing could be read at all (damaged file, too many pages); the message says which.
 

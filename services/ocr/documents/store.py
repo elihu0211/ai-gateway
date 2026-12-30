@@ -58,7 +58,7 @@ create table if not exists events (
 """
 # columns a database made by an earlier version lacks; an earlier version ignores them, so it can be gone back to
 ADDED = {"sha256": "text", "file_deleted": "real", "results_deleted": "real", "delete_reason": "text",
-         "page_selection": "text", "metadata": "text"}
+         "page_selection": "text", "metadata": "text", "options": "text"}
 
 
 class IdempotencyConflict(Exception):
@@ -173,7 +173,7 @@ class Store:
     def create(self, owner: str, upload: Path, *, lane: str, model: str, task: str, dpi: int, filename: str,
                media_type: str, size: int, sha256: str, fingerprint: str,
                idempotency_key: str | None, page_selection: str | None = None,
-               metadata: str | None = None) -> tuple[dict, bool]:
+               metadata: str | None = None, options: str | None = None) -> tuple[dict, bool]:
         """Takes over the uploaded file. Returns (job, created); created is False for a replay."""
         with self.lock:
             if idempotency_key:
@@ -194,10 +194,10 @@ class Store:
             with self.db:
                 self.db.execute(
                     "insert into jobs (id, owner, status, lane, model, task, dpi, filename, media_type, bytes,"
-                    " sha256, fingerprint, idempotency_key, created, updated, expires, page_selection, metadata)"
-                    " values (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " sha256, fingerprint, idempotency_key, created, updated, expires, page_selection, metadata, options)"
+                    " values (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (job_id, owner, lane, model, task, dpi, filename, media_type, size, sha256, fingerprint,
-                     idempotency_key, now, now, now + self.ttl, page_selection, metadata))
+                     idempotency_key, now, now, now + self.ttl, page_selection, metadata, options))
             created = self.get(job_id, owner)
             if created is None:
                 raise RuntimeError("the job that was just inserted is gone")

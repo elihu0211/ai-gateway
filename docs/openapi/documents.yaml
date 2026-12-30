@@ -487,15 +487,17 @@ components:
           title: Model
           default: hybrid-ocr
         task:
-          type: string
-          enum:
-          - text
-          - markdown
-          - json
-          - kv
+          anyOf:
+          - type: string
+            enum:
+            - text
+            - markdown
+            - json
+            - kv
+          - type: 'null'
           title: Task
-          description: apple-vision and auto-ocr read text only; kv needs hybrid-ocr or sikadeer-ocr
-          default: text
+          description: 'Omitted: text, or markdown when fields or stamps are asked for. apple-vision and auto-ocr
+            read text only; kv needs hybrid-ocr or sikadeer-ocr'
         dpi:
           type: integer
           maximum: 300.0
@@ -509,7 +511,57 @@ components:
             maxLength: 1000
           - type: 'null'
           title: Pages
-          description: 'Pages to read, such as "1-3,5"; omitted: all'
+          description: 'Pages to read, such as "1-3,5"; omitted: all. The same as page_range'
+        page_range:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Page Range
+          description: Pages to read, counted from 1, such as "1-3,5"; the same field as on /v1/ocr
+        document_annotation_format:
+          anyOf:
+          - type: string
+            maxLength: 65536
+          - type: 'null'
+          title: Document Annotation Format
+          description: A JSON Schema of the fields wanted, as on /v1/ocr; the result in format document.v1 has them
+            in document_annotation
+        stamp_fields:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Stamp Fields
+          description: Labels of places that should carry a red or blue stamp; repeated, or with commas between
+            them
+        redact_entities:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Redact Entities
+          description: Kinds of personal data to find; repeated, or with commas between them
+        banned_chars:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Banned Chars
+          description: Characters no reader may write; pp-ocr and hybrid-ocr only
+        char_boxes:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Char Boxes
+          description: Add lines[].chars; pp-ocr and hybrid-ocr only
+        dewarp:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Dewarp
+          description: false reads a photographed page as it was sent
         metadata:
           anyOf:
           - type: string

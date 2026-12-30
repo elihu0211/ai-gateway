@@ -49,6 +49,7 @@ Either a file upload (`multipart/form-data`) or JSON:
 | `model` | Required | Required | `apple-vision`, `pp-ocr`, `hybrid-ocr`, `sikadeer-ocr`, `auto-ocr`, `paddleocr-vl`, `uzhi-ocr` |
 | `file` | Required | | PNG, JPEG, TIFF, WebP, BMP, HEIC or PDF, recognised by content. HEIC is decoded only for a single image on the OCR service; PDF and multi-page TIFF pages are rendered without HEIC. `paddleocr-vl` and `uzhi-ocr` take an image only, and do not decode HEIC |
 | `document` | | Required | `{"type": "document_url", "document_url": "data:application/pdf;base64,…"}`, or `image_url` for an image, as a string or as `{"url": "…"}`. No `http(s)` addresses |
+| `page_range` | Optional | Optional | Pages to read, a string **counted from 1**: `1-3,5`, as on `/v1/documents`. New programs should use it; not together with `pages` |
 | `pages` | Optional | Optional | Pages to read, **counted from 0**: `0-2,4` or `[0, 1]`, up to 1,000 characters or numbers; all of them if omitted |
 | `document_annotation_format` | Optional, a JSON string | Optional, an object | The form fields wanted, see [Fields of a form](#fields-of-a-form) |
 | `extra_body` | Optional, a JSON string | Optional, an object | The options below may be in here too; what is given here wins |

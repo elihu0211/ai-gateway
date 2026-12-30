@@ -49,6 +49,7 @@ curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F 
 | `model` | 必填 | 必填 | `apple-vision`、`pp-ocr`、`hybrid-ocr`、`sikadeer-ocr`、`auto-ocr`、`paddleocr-vl`、`uzhi-ocr` |
 | `file` | 必填 | | PNG、JPEG、TIFF、WebP、BMP、HEIC 或 PDF，依內容辨認。HEIC 只在單張影像時由 OCR 服務解碼；PDF 與多頁 TIFF 的頁面渲染不解 HEIC。`paddleocr-vl` 與 `uzhi-ocr` 只收影像，不解 HEIC |
 | `document` | | 必填 | `{"type": "document_url", "document_url": "data:application/pdf;base64,…"}`；影像用 `image_url`，值是字串或 `{"url": "…"}`。不收 `http(s)` 網址 |
+| `page_range` | 選填 | 選填 | 要讀哪幾頁，**從 1 起算**的字串：`1-3,5`，和 `/v1/documents` 相同。新程式用這個；不能和 `pages` 一起給 |
 | `pages` | 選填 | 選填 | 要讀哪幾頁，**從 0 起算**：`0-2,4` 或 `[0, 1]`，最多 1,000 個字元或 1,000 個數字；不給是全部 |
 | `document_annotation_format` | 選填，內容是 JSON 字串 | 選填，物件 | 要取回的表單欄位，見[取回表單欄位](#取回表單欄位) |
 | `extra_body` | 選填，內容是 JSON 字串 | 選填，物件 | 下表的選項也可以放在這裡；兩處都給時以這裡為準 |

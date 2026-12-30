@@ -171,6 +171,14 @@ class Separate(unittest.TestCase):
         self.assertLines(found, rows)
         self.assertEqual(parts, ["over", "over"])
 
+    def test_a_line_lower_than_a_pixel_of_the_small_paper_copy(self):
+        """That copy is 8 times smaller here: rows 301 to 303 lie within one of its pixels, past the middle."""
+        page = stamp(write(blank(), NAME))
+        low = box(290, 301, 520, 303)
+        _, found, parts, asked = self.separate(page, [low, NAME], [NAME])
+        self.assertLines(found, [NAME])
+        self.assertEqual((parts, len(asked)), (["over"], 1))
+
     def test_no_stamp_over_dark_writing(self):
         label = box(290, 290, 400, 350)
         ruled = write(blank(), OTHER)

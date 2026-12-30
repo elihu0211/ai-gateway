@@ -106,7 +106,7 @@ flowchart LR
 
 | 元件 | 做什麼 | 不做什麼 | 倉庫位置 |
 | :--- | :--- | :--- | :--- |
-| LiteLLM Proxy | 金鑰、權限、用量、管理介面 | 推論 | `gateway/` |
+| LiteLLM Proxy | 金鑰、權限、用量、管理介面、對外統一的錯誤格式 | 推論 | `gateway/` |
 | 服務前端 | HTTP、大小上限、入場控管、佇列、看管工作程序 | 辨識 | `services/ocr/worker.py`、`lib/aigw/queueing.py` |
 | `fast` 行程 | 解碼影像、Apple Vision、PP-OCRv6、版面與表格組合 | HTTP | `services/ocr/jobs.py`、`vision.py` |
 | `dual` 行程 | 前處理、偵測、兩個 CTC 讀取器、仲裁 | HTTP、語言模型 | `services/ocr/src/pipeline/` |

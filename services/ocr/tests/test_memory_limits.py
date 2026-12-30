@@ -71,7 +71,7 @@ class RequestBodies(unittest.IsolatedAsyncioTestCase):
 
         async with self.bodies.admit(Other()):
             status, headers, body, left = await post(part(ASKED[:9], more=True), part(ASKED[9:]))
-        self.assertEqual((status, body["error"]["type"], left), (429, "invalid_request_error", []))
+        self.assertEqual((status, body["error"]["type"], left), (429, "rate_limit_error", []))
         self.assertGreaterEqual(int(headers["retry-after"]), 1)
         self.assertIn("request bodies", body["error"]["message"])
         self.assertEqual((await post(part(ASKED)))[0], 404)  # there is room again: the model name is looked at

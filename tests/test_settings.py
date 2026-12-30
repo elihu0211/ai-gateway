@@ -206,8 +206,8 @@ class Scripts(unittest.TestCase):
         self.stub("litellm")
         code, output, env = self.script("gateway/run.sh")
         self.assertEqual((code, env["LITELLM_WORKER_STARTUP_HOOKS"], env["PYTHONPATH"]),
-                         (0, "hide_internals:install,record_caller:install", str(self.checkout / "gateway")),
-                         output)
+                         (0, "hide_internals:install,record_caller:install,api_contract:install",
+                          f"{self.checkout / 'gateway'}:{self.checkout / 'lib'}"), output)
         # a LiteLLM that would leave the hook unread would answer as it always does, so it is not started
         self.write(self.proxy, "")
         code, output, _ = self.script("gateway/run.sh")

@@ -122,7 +122,7 @@ The values are in [Configuration](configuration.md#settingsenv), and what each g
 
 | Situation | Behaviour |
 | :--- | :--- |
-| Queue full, no memory for the body, too many unfinished documents | `429`. The service sends `Retry-After`; on Chat Completions the gateway renames it ([API](api.md#errors)), on the Documents API it arrives as sent |
+| Queue full, no memory for the body, too many unfinished documents | `429`. Every endpoint sends `Retry-After` ([API](api.md#errors)) |
 | Something wrong with the request or the file | `400`, `413`, `415`, `422`; do not retry |
 | Model weights missing, a worker being replaced | `503` |
 | The third reading is unavailable, one image | The dual read is returned, disputed lines keep their marks, `decoder` says why |

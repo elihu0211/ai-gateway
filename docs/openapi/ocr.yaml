@@ -25,7 +25,8 @@ paths:
       operationId: ocr
       security:
       - HTTPBearer: []
-      description: Up to 5 pages a request, unless the server sets OCR_SYNC_MAX_PAGES.
+      description: Up to 5 pages a request, unless the server sets OCR_SYNC_MAX_PAGES. An option that had no effect,
+        a misspelt one included, is in `warnings` as `ignored_<name>`.
       requestBody:
         required: true
         content:
@@ -40,8 +41,7 @@ paths:
               pages:
               - 0
               - 1
-              extra_body:
-                task: markdown
+              task: markdown
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/OcrUpload'
@@ -62,49 +62,49 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GatewayError'
+                $ref: '#/components/schemas/Error'
         '401':
           description: Invalid API key
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GatewayError'
+                $ref: '#/components/schemas/Error'
         '403':
           description: The key may not use this model, or there is no such model
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GatewayError'
+                $ref: '#/components/schemas/Error'
         '413':
           description: Too large, or too many pages
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GatewayError'
+                $ref: '#/components/schemas/Error'
         '415':
           description: Not a PDF or a supported image
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GatewayError'
+                $ref: '#/components/schemas/Error'
         '422':
           description: Invalid field
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GatewayError'
+                $ref: '#/components/schemas/Error'
         '429':
           description: Queue full, or a limit of the key reached
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GatewayError'
+                $ref: '#/components/schemas/Error'
         '503':
           description: Model files missing, or a worker being replaced
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GatewayError'
+                $ref: '#/components/schemas/Error'
 components:
   schemas:
     Source:
@@ -196,7 +196,8 @@ components:
           maxItems: 50
           title: Redact Entities
           type: array
-      description: What Mistral's API has no field for. At the top level the gateway drops it
+      description: The same options as at the top level, where older versions of the gateway dropped them. What
+        is given here wins
     OcrRequest:
       type: object
       required:
@@ -244,6 +245,65 @@ components:
                   type: object
           description: 'The fields wanted, as `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`.
             A property is found by its label on the page: its name, `title` or `description`. The answer is in `document_annotation`'
+        task:
+          anyOf:
+          - enum:
+            - text
+            - markdown
+            - json
+            - kv
+            type: string
+          - type: 'null'
+          default: null
+          description: 'Omitted: markdown, and text for apple-vision and auto-ocr. kv needs hybrid-ocr or sikadeer-ocr'
+          title: Task
+        dpi:
+          default: 200
+          description: Resolution PDF pages are rendered at
+          maximum: 300
+          minimum: 72
+          title: Dpi
+          type: integer
+        banned_chars:
+          default: ''
+          description: Characters no reader may write; pp-ocr and hybrid-ocr only
+          maxLength: 20000
+          title: Banned Chars
+          type: string
+        char_boxes:
+          default: false
+          description: Add lines[].chars, a polygon a character; pp-ocr and hybrid-ocr only
+          title: Char Boxes
+          type: boolean
+        dewarp:
+          default: true
+          description: A photographed page is made flat before it is read; false reads it as it was sent. false
+            works with pp-ocr and hybrid-ocr only
+          title: Dewarp
+          type: boolean
+        stamp_fields:
+          default: []
+          description: Labels of the places that should carry a red or blue stamp, as printed on the form. The answer
+            is in `stamp_checks`, and the stamps found are in `stamps`; pp-ocr and hybrid-ocr with markdown or json
+          items:
+            maxLength: 100
+            minLength: 1
+            pattern: '[^\s:：*/()（）]'
+            type: string
+          maxItems: 50
+          title: Stamp Fields
+          type: array
+        redact_entities:
+          default: []
+          description: Kinds of personal data to look for, such as `tw_id`, `arc` and `passport`; the names are
+            those of the `redact` model. Where they stand is in `redactions`; the text and the lines still hold
+            them. pp-ocr and hybrid-ocr with text, markdown or json
+          items:
+            maxLength: 40
+            type: string
+          maxItems: 50
+          title: Redact Entities
+          type: array
         extra_body:
           $ref: '#/components/schemas/ExtraBody'
     OcrUpload:
@@ -295,6 +355,65 @@ components:
                   type: object
           description: 'The fields wanted, as `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`.
             A property is found by its label on the page: its name, `title` or `description`. The answer is in `document_annotation`'
+        task:
+          anyOf:
+          - enum:
+            - text
+            - markdown
+            - json
+            - kv
+            type: string
+          - type: 'null'
+          default: null
+          description: 'Omitted: markdown, and text for apple-vision and auto-ocr. kv needs hybrid-ocr or sikadeer-ocr'
+          title: Task
+        dpi:
+          default: 200
+          description: Resolution PDF pages are rendered at
+          maximum: 300
+          minimum: 72
+          title: Dpi
+          type: integer
+        banned_chars:
+          default: ''
+          description: Characters no reader may write; pp-ocr and hybrid-ocr only
+          maxLength: 20000
+          title: Banned Chars
+          type: string
+        char_boxes:
+          default: false
+          description: Add lines[].chars, a polygon a character; pp-ocr and hybrid-ocr only
+          title: Char Boxes
+          type: boolean
+        dewarp:
+          default: true
+          description: A photographed page is made flat before it is read; false reads it as it was sent. false
+            works with pp-ocr and hybrid-ocr only
+          title: Dewarp
+          type: boolean
+        stamp_fields:
+          default: []
+          description: Labels of the places that should carry a red or blue stamp, as printed on the form. The answer
+            is in `stamp_checks`, and the stamps found are in `stamps`; pp-ocr and hybrid-ocr with markdown or json
+          items:
+            maxLength: 100
+            minLength: 1
+            pattern: '[^\s:：*/()（）]'
+            type: string
+          maxItems: 50
+          title: Stamp Fields
+          type: array
+        redact_entities:
+          default: []
+          description: Kinds of personal data to look for, such as `tw_id`, `arc` and `passport`; the names are
+            those of the `redact` model. Where they stand is in `redactions`; the text and the lines still hold
+            them. pp-ocr and hybrid-ocr with text, markdown or json
+          items:
+            maxLength: 40
+            type: string
+          maxItems: 50
+          title: Redact Entities
+          type: array
         extra_body:
           $ref: '#/components/schemas/ExtraBody'
     DocumentV1:
@@ -808,30 +927,52 @@ components:
                 type: integer
               doc_size_bytes:
                 type: integer
-    GatewayError:
-      type: object
+    ErrorDetail:
+      properties:
+        message:
+          title: Message
+          type: string
+        type:
+          description: rate_limit_error for 429, else invalid_request_error or, from 500 on, server_error
+          title: Type
+          type: string
+        param:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: The field at fault, when the gateway names one
+          title: Param
+        code:
+          description: Does not change between releases; branch on it, not on the message
+          title: Code
+          type: string
+        retryable:
+          description: Whether the same request can work later
+          title: Retryable
+          type: boolean
+        retry_after:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Seconds, the same as Retry-After, which every retryable error has
+          title: Retry After
       required:
-      - error
+      - message
+      - type
+      - param
+      - code
+      - retryable
+      - retry_after
+      title: ErrorDetail
+      type: object
+    Error:
       properties:
         error:
-          type: object
-          required:
-          - message
-          - type
-          - code
-          properties:
-            message:
-              type: string
-              description: Carries the service's own error, with its stable code, as text
-            type:
-              type: string
-            param:
-              anyOf:
-              - type: string
-              - type: 'null'
-            code:
-              type: string
-              description: The HTTP status
+          $ref: '#/components/schemas/ErrorDetail'
+      required:
+      - error
+      title: Error
+      type: object
   securitySchemes:
     HTTPBearer:
       type: http

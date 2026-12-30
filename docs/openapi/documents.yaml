@@ -859,6 +859,13 @@ components:
         type:
           type: string
           title: Type
+          description: rate_limit_error for 429, else invalid_request_error or, from 500 on, server_error
+        param:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Param
+          description: The field at fault, when the gateway names one
         code:
           type: string
           title: Code
@@ -866,16 +873,18 @@ components:
         retryable:
           type: boolean
           title: Retryable
+          description: Whether the same request can work later
         retry_after:
           anyOf:
           - type: integer
           - type: 'null'
           title: Retry After
-          description: Seconds, when the answer also has Retry-After
+          description: Seconds, the same as Retry-After, which every retryable error has
       type: object
       required:
       - message
       - type
+      - param
       - code
       - retryable
       - retry_after

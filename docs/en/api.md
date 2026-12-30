@@ -34,7 +34,7 @@ Importing the files, setting the key, uploading an image and getting the fields 
 
 ## The OCR endpoint
 
-`POST /v1/ocr` reads one file and answers with the result. The request is compatible with Mistral's OCR API. For `apple-vision`, `pp-ocr`, `hybrid-ocr`, `sikadeer-ocr` and `auto-ocr` the answer is `document.v1` with the fields of that API added. `paddleocr-vl` and `uzhi-ocr` are answered by the MLX OCR service: one image as a data URI, and `{"pages":[{"index":0,"markdown":"…"}],"model":"…","seconds":…}`, which is not `document.v1`, and no PDF split.
+`POST /v1/ocr` reads one file and answers with the result. The request is compatible with Mistral's OCR API. For `apple-vision`, `pp-ocr`, `hybrid-ocr`, `sikadeer-ocr` and `auto-ocr` the answer is `document.v1` with the fields of that API added. `paddleocr-vl` and `uzhi-ocr` are answered by the MLX OCR service: one image and no PDF, with `task` (`markdown`, `text`, `table`) and `max_tokens` as the only options. The answer has the fields of that API only (`pages[].markdown`, `dimensions`, `usage_info`, `warnings`) and the time taken in `seconds`; it is not `document.v1`. When the output ran into its limit, `warnings` has `truncated`.
 
 ```bash
 curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=apple-vision -F file=@samples/form.png
@@ -48,26 +48,26 @@ Either a file upload (`multipart/form-data`) or JSON:
 | :--- | :--- | :--- | :--- |
 | `model` | Required | Required | `apple-vision`, `pp-ocr`, `hybrid-ocr`, `sikadeer-ocr`, `auto-ocr`, `paddleocr-vl`, `uzhi-ocr` |
 | `file` | Required | | PNG, JPEG, TIFF, WebP, BMP, HEIC or PDF, recognised by content. HEIC is decoded only for a single image on the OCR service; PDF and multi-page TIFF pages are rendered without HEIC. `paddleocr-vl` and `uzhi-ocr` take an image only, and do not decode HEIC |
-| `document` | | Required | `{"type": "document_url", "document_url": "data:application/pdf;base64,…"}`, or `image_url` for an image. No `http(s)` addresses |
+| `document` | | Required | `{"type": "document_url", "document_url": "data:application/pdf;base64,…"}`, or `image_url` for an image, as a string or as `{"url": "…"}`. No `http(s)` addresses |
 | `pages` | Optional | Optional | Pages to read, **counted from 0**: `0-2,4` or `[0, 1]`, up to 1,000 characters or numbers; all of them if omitted |
 | `document_annotation_format` | Optional, a JSON string | Optional, an object | The form fields wanted, see [Fields of a form](#fields-of-a-form) |
-| `extra_body` | Optional, a JSON string | Optional, an object | The options below |
+| `extra_body` | Optional, a JSON string | Optional, an object | The options below may be in here too; what is given here wins |
 
-Options inside `extra_body`:
+Options for the reading, at the top level like the other fields:
 
 | Option | Values | Effect |
 | :--- | :--- | :--- |
 | `task` | `markdown`, `text`, `json`, `kv` | If omitted, `markdown`, and `text` for `apple-vision` and `auto-ocr`. `apple-vision` can do `markdown` and `json` on macOS 26+ with `vision-docs-native` compiled, otherwise only `text`. `auto-ocr` has only `text`. Which engine supports what: [below](#request) |
 | `dpi` | 72 to 300, default 200 | Resolution PDF pages are rendered at |
 | `banned_chars`, `char_boxes`, `dewarp` | | As in [Chat Completions](#request) |
-| `stamp_fields` | A list of 1 to 50 labels | Checks whether these places carry a red or blue stamp, see [Missing stamps](#missing-stamps) |
-| `redact_entities` | A list of [kinds of personal data](redact-api.md#entities), such as `["tw_id", "arc", "passport"]` | Also gives where they stand on the page, see [Where personal data stands](#where-personal-data-stands) |
+| `stamp_fields` | A list of 1 to 50 labels; in an upload with commas between them, or the field repeated | Checks whether these places carry a red or blue stamp, see [Missing stamps](#missing-stamps) |
+| `redact_entities` | A list of [kinds of personal data](redact-api.md#entities), such as `["tw_id", "arc", "passport"]`; in an upload as above | Also gives where they stand on the page, see [Where personal data stands](#where-personal-data-stands) |
 
-> [!IMPORTANT]
-> The gateway silently drops these options at the top level of the request: no error, and no effect. Always put them inside `extra_body`.
+> [!NOTE]
+> An option that does not exist here, or a misspelt one, does not fail the request; it is in `warnings` as `ignored_<name>`. The exception is `bbox_annotation_format`, which gets a 400. Gateways up to v2.0.3 drop options at the top level without a word: there they only work inside `extra_body`.
 
 ```bash
-curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@scan.pdf -F pages=0-2 -F 'extra_body={"task": "json", "dpi": 300}'
+curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@scan.pdf -F pages=0-2 -F task=json -F dpi=300
 ```
 
 One request reads up to `OCR_SYNC_MAX_PAGES` ([5](configuration.md#settingsenv)) pages; more gets a 413. Send them in batches with `pages`, or give the whole file to the [Documents API](documents-api.md). The pages of a request are read at the same time, as many as the pool that reads them has processes, and the answer keeps them in page order; each page takes its own place in the queue, and when one finds none or cannot be read, the request gets that error. A request may be up to 32 MB counted after base64, so an uploaded file up to about 24 MB.
@@ -162,14 +162,14 @@ Fields a person should look at are in `warnings`, where `field` is the path of t
 | `annotation_type` | There is content, but not the number asked for or a value of the `enum` |
 | `annotation_repeated` | Without properties: a label came up again; every value is in `pages[].fields` |
 
-Use `hybrid-ocr`: two readers check each other, and a disagreement gives `annotation_review`. `pp-ocr` is faster but reads once: only a value with a confidence below 0.5 or under a stamp gets that warning, and any other misread with a high confidence does not. For a form with neither a table nor colons, use `task=kv` in `extra_body`, where the full model finds the fields; `sikadeer-ocr` always does. `apple-vision` cannot return fields.
+Use `hybrid-ocr`: two readers check each other, and a disagreement gives `annotation_review`. `pp-ocr` is faster but reads once: only a value with a confidence below 0.5 or under a stamp gets that warning, and any other misread with a high confidence does not. For a form with neither a table nor colons, use `task=kv`, where the full model finds the fields; `sikadeer-ocr` always does. `apple-vision` cannot return fields.
 
 ### Where personal data stands
 
-To get the text and the places to cover, add `redact_entities` to `extra_body`: the page is read once, and the places are in `redactions`. The rules are those of the [`redact` model](redact-api.md). It works with `pp-ocr` and `hybrid-ocr` and the tasks `text`, `markdown` and `json`; anything else gets 400.
+To get the text and the places to cover, add `redact_entities`: the page is read once, and the places are in `redactions`. The rules are those of the [`redact` model](redact-api.md). It works with `pp-ocr` and `hybrid-ocr` and the tasks `text`, `markdown` and `json`; anything else gets 400.
 
 ```bash
-curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@scan.pdf -F 'extra_body={"redact_entities": ["tw_id", "arc", "passport"]}' | jq '{redact_entities, redactions}'
+curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@scan.pdf -F redact_entities=tw_id,arc,passport | jq '{redact_entities, redactions}'
 ```
 
 ```json
@@ -189,7 +189,7 @@ curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F 
 Name the places that should be stamped in `stamp_fields`, by their labels as printed on the form. It works with `pp-ocr` and `hybrid-ocr` and the tasks `markdown` (the default here) and `json`; anything else gets 400.
 
 ```bash
-curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@samples/form.png -F 'extra_body={"stamp_fields": ["姓名", "收受單位確認章"]}' | jq '{stamps, stamp_checks}'
+curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@samples/form.png -F stamp_fields=姓名,收受單位確認章 | jq '{stamps, stamp_checks}'
 ```
 
 An answer for a form with a stamp in the first place and none in the second:
@@ -430,26 +430,29 @@ This is judged from the positions alone, and it goes wrong in four cases:
 ## Errors
 
 ```json
-{"error": {"message": "...", "type": "...", "param": null, "code": "429"}}
+{"error": {"message": "queue full (1 jobs), retry later", "type": "rate_limit_error", "param": null,
+           "code": "queue_full", "retryable": true, "retry_after": 7}}
 ```
 
-Go by the HTTP status and do not match on `message`: the gateway wraps the text of the service, as in `litellm.RateLimitError: … queue full (1 jobs), retry later`.
+Every endpoint has this shape, whether the gateway or a service behind it answers. Go by the HTTP status first, branch on `code` for more ([the codes](document-format.md#errors)), and do not match on `message`. When `retryable` is `true` there is always a `Retry-After` header. The OpenAI SDK waits as it says; Mistral's needs a `retry_config` first.
 
 | Status | Meaning | Retry? | What to do |
 | :--- | :--- | :--- | :--- |
 | 400 | Something is wrong with the request or the image, `pages` is out of range, or the model does not exist (when the key is not limited to certain models) | No | Correct it and send again |
 | 401 | Invalid key | No | Use another key |
 | 403 | The key may not use this model, or the model does not exist (when the key is limited to certain models) | No | Change the model name or the permissions of the key |
+| 408 | The gateway waited too long for the service | No | Make it smaller, send batches, or use the Documents API |
 | 413 | The request, the image or the number of pages is over the limit | No | Make it smaller, send batches, or use the Documents API |
 | 415 | `/v1/ocr`: not a supported file format | No | Convert the file |
 | 422 | `/v1/ocr`: a field has a wrong value, such as a misspelt `task` | No | Correct it and send again |
 | 429 | The queue is full or the request waited in it too long, there is no memory for the request body, or the key reached a limit | Yes | Back off, send again, and lower the concurrency |
-| 503 | Weights missing, workers being replaced, the OCR service behind `redact` is unreachable, or the database is | Yes | Send again later; if it lasts, tell the operator |
+| 500 | `internal`: the service failed on this file; `unavailable`: the gateway cannot reach the service, as while it restarts | See `retryable` | Try once or twice; if it lasts, tell the operator |
+| 502, 503 | Weights missing, workers being replaced, the OCR service behind `redact` is unreachable, or the database is | Yes | Send again later; if it lasts, tell the operator |
 | 503 `Worker at capacity`, or the connection drops during the upload | The gateway holds as many requests as it [may](configuration.md#gateway-and-access) | Yes | Back off, send again, and lower the concurrency |
 | 520 to 523, 530 | Cloudflare cannot reach the gateway, or the tunnel is down | Yes | Send again after a pause |
 | 524 | Behind a Cloudflare Tunnel, the request took more than 125 seconds | No | Use the Documents API |
 
-The services send `Retry-After` with a 429, but the gateway renames it to `llm_provider-retry-after` for `/v1/ocr` and Chat Completions. SDKs do not know that name, so clients use a backoff of their own (checked 2026-12). Errors of the [Documents API](documents-api.md) arrive unchanged, with `Retry-After` and the [stable error codes](document-format.md#errors).
+The 52x and 530 answers of Cloudflare itself do not have this shape. The ID of a request is in the response header `x-request-id` (the same as `x-litellm-call-id`), which the OpenAI SDK puts in `request_id` of its exceptions; a 401, 403 or 429 because of the key or its limits has none.
 
 Causes and fixes are in [Troubleshooting](troubleshooting.md#status-codes).
 

@@ -164,10 +164,10 @@ Look at these fields first:
 | Task | Add |
 | :--- | :--- |
 | Read some pages only, **counted from 0** | `-F pages=0-1` |
-| Get plain text only | `-F 'extra_body={"task": "text"}'` |
-| Also get the positions of personal data | `-F 'extra_body={"redact_entities": ["tw_id", "phone"]}'` |
+| Get plain text only | `-F task=text` |
+| Also get the positions of personal data | `-F redact_entities=tw_id,phone` |
 
-Options such as `task` must be inside `extra_body`; outside it they have no effect and give no error.
+A misspelt option gives no error; it is in `warnings` of the answer as `ignored_<name>`.
 
 ### Get the fields of a form
 
@@ -298,7 +298,7 @@ With curl you build the base64 yourself; examples are in the [de-identification 
 
 ## 8. Errors and retries
 
-Go by the HTTP status and do not match on the error text.
+Go by the HTTP status; for more, `error.code` is a [string that does not change](document-format.md#errors). Do not match on the error text.
 
 | Status | Meaning | What to do | Retry |
 | :--- | :--- | :--- | :--- |
@@ -306,11 +306,13 @@ Go by the HTTP status and do not match on the error text.
 | 401 | The key is mistyped, expired or blocked | Check that you pasted all of it; when the message says `Expired` or `blocked`, ask the administrator | No |
 | 403 | You may not use this model, or have no documents access | Use [one of your models](#2-your-first-call), or ask the administrator for access | No |
 | 404 | No such document, or a wrong address | Check the `id`; `GATEWAY` must not end in `/v1` | No |
+| 408 | It took too long | Send it in batches with `pages`, or use the documents API | No |
 | 409 | The document is not done yet | Wait until its status is `completed` | When done |
 | 413 | The file is too large or has too many pages | Send it in batches with `pages`, or use the documents API | No |
 | 415 | Unsupported format | Convert it to PNG, JPEG or PDF | No |
 | 429 | Too fast, or the service is busy | Wait as long as `Retry-After` says; without it 1, 2, 4, 8 seconds and so on | Yes |
-| 502, 503, 520 to 523, 530 | Unavailable for now | The same | Yes |
+| 500 | The service failed | When `retryable` is `true`, the same; else try once or twice, then report it | See `retryable` |
+| 502, 503, 520 to 523, 530 | Unavailable for now | As for 429 | Yes |
 | 524 | No answer within 125 seconds | Use the [documents API](#6-read-a-long-document) | No |
 
 `requests` can retry by itself and waits as `Retry-After` says. Use this `session` in place of `requests` in the examples above:
@@ -362,10 +364,10 @@ Whoever has the key can use up your quota and, with documents access, read your 
 
 ## 11. Report a problem
 
-The ID of a request is in the response header `x-litellm-call-id`, for example:
+The ID of a request is in the response header `x-request-id`, for example:
 
 ```bash
-curl -sS -D - -o /dev/null "$GATEWAY/v1/ocr" -H "Authorization: Bearer $API_KEY" -F model=pp-ocr -F file=@form.png | grep -i x-litellm-call-id
+curl -sS -D - -o /dev/null "$GATEWAY/v1/ocr" -H "Authorization: Bearer $API_KEY" -F model=pp-ocr -F file=@form.png | grep -i x-request-id
 ```
 
 Give the administrator four things: the ID, the time, the endpoint and the status code. **Do not include the key or the contents of a document.**

@@ -164,10 +164,10 @@ print("review:", len(result["review"]))
 | 要做什麼 | 加上 |
 | :--- | :--- |
 | 只讀某幾頁，**從 0 起算** | `-F pages=0-1` |
-| 只要純文字 | `-F 'extra_body={"task": "text"}'` |
-| 同時取得個資的位置 | `-F 'extra_body={"redact_entities": ["tw_id", "phone"]}'` |
+| 只要純文字 | `-F task=text` |
+| 同時取得個資的位置 | `-F redact_entities=tw_id,phone` |
 
-`task` 這類選項一定要放在 `extra_body` 裡；放在外層不會生效，也不會報錯。
+打錯名稱的選項不會報錯，而是列在回應的 `warnings`：`ignored_<名稱>`。
 
 ### 取回表單欄位
 
@@ -298,7 +298,7 @@ curl 要自己組 base64，範例見[去識別化 API](redact-api.md#範例)與 
 
 ## 8. 錯誤與重試
 
-看 HTTP 狀態碼判斷，不要比對錯誤文字。
+看 HTTP 狀態碼判斷；要細分就看 `error.code`，它是[固定的字串](document-format.md#錯誤)。不要比對錯誤文字。
 
 | 狀態 | 意思 | 怎麼辦 | 重試 |
 | :--- | :--- | :--- | :--- |
@@ -306,11 +306,13 @@ curl 要自己組 base64，範例見[去識別化 API](redact-api.md#範例)與 
 | 401 | 金鑰打錯、過期或被停用 | 檢查有沒有貼完整；訊息有 `Expired` 或 `blocked` 就找管理員 | 否 |
 | 403 | 不能用這個模型，或沒有文件 API 權限 | 用[可用的模型](#2-第一次呼叫)，或請管理員開通 | 否 |
 | 404 | 沒有這份文件，或網址不對 | 檢查 `id`；`GATEWAY` 不要加 `/v1` | 否 |
+| 408 | 等太久 | 用 `pages` 分批，或改用文件 API | 否 |
 | 409 | 文件還沒做完 | 等狀態變成 `completed` | 完成後 |
 | 413 | 檔案太大或頁數太多 | 用 `pages` 分批，或改用文件 API | 否 |
 | 415 | 不支援的格式 | 轉成 PNG、JPEG 或 PDF | 否 |
 | 429 | 太快，或服務正忙 | 照 `Retry-After` 等；沒有就 1、2、4、8 秒逐次加長 | 是 |
-| 502、503、520 至 523、530 | 暫時不可用 | 同上 | 是 |
+| 500 | 服務出錯 | `retryable` 是 `true` 就同上；不是就試一兩次，持續就回報 | 看 `retryable` |
+| 502、503、520 至 523、530 | 暫時不可用 | 同 429 | 是 |
 | 524 | 超過 125 秒沒有回應 | 改用[文件 API](#6-讀整份長文件) | 否 |
 
 `requests` 可以自動重試，並照 `Retry-After` 等待。用這個 `session` 代替上面範例的 `requests`：
@@ -362,10 +364,10 @@ curl -sS -D - -o /dev/null "$GATEWAY/v1/ocr" -H "Authorization: Bearer $API_KEY"
 
 ## 11. 回報問題
 
-請求的編號在回應標頭 `x-litellm-call-id`，例如：
+請求的編號在回應標頭 `x-request-id`，例如：
 
 ```bash
-curl -sS -D - -o /dev/null "$GATEWAY/v1/ocr" -H "Authorization: Bearer $API_KEY" -F model=pp-ocr -F file=@form.png | grep -i x-litellm-call-id
+curl -sS -D - -o /dev/null "$GATEWAY/v1/ocr" -H "Authorization: Bearer $API_KEY" -F model=pp-ocr -F file=@form.png | grep -i x-request-id
 ```
 
 給管理員這四項：編號、時間、端點與狀態碼。**不要附金鑰或文件內容。**

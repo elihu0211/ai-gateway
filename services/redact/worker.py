@@ -215,7 +215,8 @@ app = FastAPI(title="redact-service", version="1.0.0", lifespan=lifespan)
 
 def error_response(status: int, message: str, headers: Mapping[str, str] | None = None) -> JSONResponse:
     """OpenAI error shape: it is the only part of an error the gateway passes on."""
-    return JSONResponse(errors.body(status, message, headers), status_code=status, headers=headers)
+    body, sent = errors.answer(status, message, headers)
+    return JSONResponse(body, status_code=status, headers=sent)
 
 
 @app.exception_handler(HTTPException)
@@ -231,7 +232,7 @@ def invalid(_: Request, error: RequestValidationError) -> JSONResponse:
 
 @app.exception_handler(Rejected)
 def rejected(_: Request, error: Rejected) -> JSONResponse:
-    return error_response(error.status, error.message, {"Retry-After": "5"} if error.status == 503 else None)
+    return error_response(error.status, error.message)
 
 
 @app.exception_handler(Overloaded)
@@ -241,7 +242,7 @@ def overloaded(_: Request, error: Overloaded) -> JSONResponse:
 
 @app.exception_handler(WorkerFailed)
 def worker_failed(_: Request, error: WorkerFailed) -> JSONResponse:
-    return error_response(503, str(error), {"Retry-After": "5"})
+    return error_response(503, str(error))
 
 
 @app.exception_handler(JobFailed)

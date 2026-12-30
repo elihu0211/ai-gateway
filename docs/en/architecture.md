@@ -106,7 +106,7 @@ flowchart LR
 
 | Component | Does | Does not | In the repository |
 | :--- | :--- | :--- | :--- |
-| LiteLLM Proxy | Keys, permissions, usage, Admin UI | Inference | `gateway/` |
+| LiteLLM Proxy | Keys, permissions, usage, Admin UI, one error shape for callers | Inference | `gateway/` |
 | Service front end | HTTP, size limits, admission, queues, supervising workers | Recognition | `services/ocr/worker.py`, `lib/aigw/queueing.py` |
 | `fast` processes | Decode images, Apple Vision, PP-OCRv6, layout and table assembly | HTTP | `services/ocr/jobs.py`, `vision.py` |
 | `dual` processes | Preprocess, detect, both CTC readers, arbitration | HTTP, language model | `services/ocr/src/pipeline/` |

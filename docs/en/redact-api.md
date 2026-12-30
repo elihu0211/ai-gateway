@@ -157,7 +157,7 @@ A clean answer is not proof that the page is clean. Before you trust a page:
 
 ## Errors
 
-The OpenAI error shape; branch on the status.
+The shape is that of every endpoint, see the [API](api.md#errors).
 
 | Status | Meaning | What to do |
 | :--- | :--- | :--- |

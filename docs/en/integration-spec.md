@@ -19,7 +19,7 @@ Get these from the service provider. The administrator fills the table in before
 | Documents API access | A key has none until it is granted | |
 | Webhook | You give your `https://` receiver, you get a signing secret | |
 | Deprecation notice period | At least 6 months is suggested, see [Versions and compatibility](#versions-and-compatibility) | |
-| Contact | Quote `x-litellm-call-id` when you report a problem | |
+| Contact | Quote `x-request-id` when you report a problem | |
 
 ## Which endpoint
 
@@ -66,7 +66,7 @@ sequenceDiagram
 | Content types | `application/json`, or `multipart/form-data` for uploads. Answers are UTF-8 |
 | Files | Only what is in the request (an upload, or a `data:...;base64,` URI). **URLs are not accepted**; the service downloads nothing for you |
 | Timeouts | With queueing an answer can take minutes: set 600 seconds. Through Cloudflare a request over 125 seconds gets a 524, so send long files to the documents API |
-| Request ID | Response header `x-litellm-call-id`; quote it when you report a problem |
+| Request ID | Response header `x-request-id`; quote it when you report a problem. `x-litellm-call-id` has the same value. A 401, 403 or 429 because of the key or its limits has none, nor has `/v1/models` |
 | Limit headers | `x-ratelimit-api_key-limit-requests`, `-remaining-requests`, and the `team` ones (`/v1/ocr` and Chat Completions without streaming; a streamed reply has none) |
 | Unknown fields | Ignore fields of a response you do not know |
 
@@ -108,15 +108,17 @@ curl -s https://ai.example.com/v1/ocr -H "Authorization: Bearer $API_KEY" -F mod
 | :--- | :--- |
 | `model` | Required |
 | `file` | Multipart upload: PNG, JPEG, TIFF, WebP, BMP, HEIC (single image) or PDF |
-| `document` | For JSON: `{"type": "document_url", "document_url": "data:application/pdf;base64,…"}`; `image_url` for an image |
+| `document` | For JSON: `{"type": "document_url", "document_url": "data:application/pdf;base64,…"}`; `image_url` for an image, as a string or as `{"url": "…"}` |
 | `pages` | Pages to read, **counted from 0**: `[0, 1]` or `"0-2,4"` |
 | `document_annotation_format` | Form fields wanted (JSON Schema); the answer is in `document_annotation`, a JSON string |
-| `extra_body` | `task` (`markdown`, `text`, `json`, `kv`), `dpi` (72 to 300), `banned_chars`, `char_boxes`, `dewarp`, `stamp_fields`, `redact_entities` |
+| `task` | `markdown`, `text`, `json`, `kv` |
+| `dpi` | 72 to 300 |
+| `stamp_fields`, `redact_entities` | A list; in an upload with commas between the values, or the field repeated |
+| `banned_chars`, `char_boxes`, `dewarp` | See the [API guide](api.md#request) |
 
-> [!IMPORTANT]
-> `task`, `dpi` and the other options go inside `extra_body`. At the top level they are dropped without an error.
+Every field goes at the top level. Options wrapped in `extra_body`, as before, keep working, and what is given there wins. An option that does not exist here, or a misspelt one, does not fail the request; it is in `warnings` as `ignored_<name>`. The exception is `bbox_annotation_format`, which gets a 400.
 
-Up to 5 pages a request; more gets a 413. If one page cannot be read, the whole request is an error. The answer is [`document.v1`](document-format.md#structure) with Mistral's fields added (`pages[].index`, `markdown`, `dimensions`, `usage_info`). When `review` is not empty, a person has to look at those lines. `paddleocr-vl` and `uzhi-ocr` answer with `pages`, `model` and `seconds` only.
+Up to 5 pages a request; more gets a 413. If one page cannot be read, the whole request is an error. The answer is [`document.v1`](document-format.md#structure) with Mistral's fields added (`pages[].index`, `markdown`, `dimensions`, `usage_info`). When `review` is not empty, a person has to look at those lines. `paddleocr-vl` and `uzhi-ocr` answer with Mistral's fields, `warnings` and `seconds` only, and `task` (`markdown`, `text`, `table`) and `max_tokens` are their only options.
 
 For every field, warning code and the missing-stamp check, see the [API guide](api.md#the-ocr-endpoint).
 
@@ -259,21 +261,13 @@ A Standard Webhooks library works too, as does `client.webhooks.verify_signature
 
 ## Errors and retries
 
-There are two shapes:
+Every endpoint has the same shape:
 
 ```json
-{"error": {"message": "…", "type": "…", "param": null, "code": "403"}}
+{"error": {"message": "…", "type": "rate_limit_error", "param": null, "code": "queue_full", "retryable": true, "retry_after": 7}}
 ```
 
-The gateway's own (keys, model access, rate limits, and every error of Chat Completions and `/v1/ocr`): `code` is the HTTP status, and the service's message is wrapped in `message`.
-
-```json
-{"error": {"message": "…", "type": "invalid_request_error", "code": "not_found", "retryable": false, "retry_after": null}}
-```
-
-The documents service's: `code` is a string that does not change between releases; branch on it.
-
-**Look at the HTTP status first, and never match on `message`.**
+**Look at the HTTP status first, branch on `code` for more, and never match on `message`.** `code` is a string that does not change between releases; all of them are in [the list of codes](document-format.md#errors). When `retryable` is `true` there is always a `Retry-After` header with the value of `retry_after`. The OpenAI SDK waits as it says; Mistral's needs a `retry_config` first. The 52x and 530 answers of Cloudflare itself do not have this shape.
 
 | Status | Meaning | Retry |
 | :--- | :--- | :--- |
@@ -281,9 +275,10 @@ The documents service's: `code` is a string that does not change between release
 | 401 | Invalid, disabled or expired key; on requests by document ID also a key without documents access | No |
 | 403 | The key may not use the model, or has no documents access | No |
 | 404 | No such document (another caller's included) | No |
+| 408 | The gateway waited too long for the service | No: make it smaller, send batches, or use the documents API |
 | 409 | Not finished, nothing could be read, or not deleted yet so there is no record | Ask again when finished |
-| 429 | Rate or concurrency limit, queue full, or too many unfinished documents | Yes: wait `retry-after` when present, else back off (1, 2, 4, 8 s … with jitter) |
-| 500 | Service error | Once or twice, then report |
+| 429 | Rate or concurrency limit, queue full, or too many unfinished documents | Yes: wait as `Retry-After` says, and longer each time it fails again, with jitter |
+| 500 | The service failed; with the `code` `unavailable` the gateway cannot reach it for now | Yes when `retryable` is `true`; else once or twice, then report |
 | 502, 503, 520 to 523, 530 | Unavailable for now | Yes, with backoff |
 | 524 | The request took over 125 seconds | No, use the documents API |
 
@@ -325,7 +320,7 @@ The provider can change them; theirs count.
 - [ ] The webhook checks the signature and timestamp and drops repeats by `webhook-id`
 - [ ] `review`, `warnings` and `finish_reason: length` go to a person
 - [ ] You fetch and store the results you need within 24 hours
-- [ ] Problem reports carry `x-litellm-call-id`, time, endpoint and status, **never file content or keys**
+- [ ] Problem reports carry `x-request-id`, time, endpoint and status, **never file content or keys**
 
 ## Not offered
 

@@ -44,8 +44,10 @@ export LITELLM_TELEMETRY_DISABLED=true
 grep -qs LITELLM_WORKER_STARTUP_HOOKS gateway/.venv/lib/python*/site-packages/litellm/proxy/proxy_server.py ||
   die "this LiteLLM version runs no startup hooks, which gateway/hide_internals.py needs"
 # The second hook puts the caller's address in every usage record: see gateway/record_caller.py
-export PYTHONPATH="$ROOT/gateway"
-export LITELLM_WORKER_STARTUP_HOOKS=hide_internals:install,record_caller:install
+# The third gives every public route the same errors and lets /v1/ocr take its options: see gateway/api_contract.py.
+# It comes last, so that it answers with what the first has left. It shares lib/aigw/errors.py with the services.
+export PYTHONPATH="$ROOT/gateway:$ROOT/lib"
+export LITELLM_WORKER_STARTUP_HOOKS=hide_internals:install,record_caller:install,api_contract:install
 # the API reference and OpenAPI schema need no login, so they stay off unless asked for
 [ "${API_DOCS:-}" = true ] || export NO_DOCS=True NO_OPENAPI=True
 

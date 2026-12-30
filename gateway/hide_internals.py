@@ -44,11 +44,16 @@ def is_admin(scope: MutableMapping[str, Any]) -> bool:
     return not ADMINS.isdisjoint(getattr(principal, "roles", ()))
 
 
+def plain(start: Message, body: bytes) -> bytes:
+    """The text of an answer. LiteLLM compresses a longer one for a caller who takes gzip."""
+    encodings = [value for name, value in start["headers"] if name.lower() == b"content-encoding"]
+    return gzip.decompress(body) if encodings == [b"gzip"] else body
+
+
 def without_address(start: Message, body: bytes, listing: bool) -> tuple[Message, bytes]:
     """An answer as it was, unless its text names the loopback address: then a listing says `hidden` in its place, and
     an error gets a message of its own."""
-    encodings = [value for name, value in start["headers"] if name.lower() == b"content-encoding"]
-    text = gzip.decompress(body) if encodings == [b"gzip"] else body
+    text = plain(start, body)
     if not LOOPBACK.search(text):
         return start, body
     if listing:

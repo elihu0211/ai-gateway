@@ -152,7 +152,7 @@ curl -sN http://127.0.0.1:4000/v1/documents/$ID/events -H "Authorization: Bearer
 
 Reconnect after a drop; finished pages are replayed first. A `: keepalive` line is sent every 15 seconds when nothing happens.
 
-You may poll `GET /v1/documents/{id}` instead. While the job is unfinished the answer carries `Retry-After` (seconds, 2 for now): ask again after that long. A finished job has none. The header passes the gateway unchanged (checked 2026-12 with the pinned LiteLLM 1.113.7 in front of a stand-in service). A job is `queued`, `processing`, `completed` or `failed`; one failed page makes the job `failed`, and the other pages can still be fetched. On a key with an RPM limit, polling counts towards it and answers `429`; the event stream counts once.
+You may poll `GET /v1/documents/{id}` instead. While the job is unfinished the answer carries `Retry-After` (seconds, 2 for now): ask again after that long. A finished job has none. The header passes the gateway unchanged (checked 2026-12 with the pinned LiteLLM 1.114.3 in front of a stand-in service). A job is `queued`, `processing`, `completed` or `failed`; one failed page makes the job `failed`, and the other pages can still be fetched. On a key with an RPM limit, polling counts towards it and answers `429`; the event stream counts once.
 
 ## 4. Fetch the result
 
@@ -309,7 +309,7 @@ They can be changed in [the settings](configuration.md#settingsenv). Also:
 
 ## Errors
 
-The shape is `{"error": {"message": "...", "type": "...", "code": "...", "retryable": false, "retry_after": null}}`; branch on `code` ([the codes](document-format.md#errors)).
+The shape is `{"error": {"message": "...", "type": "...", "param": null, "code": "...", "retryable": false, "retry_after": null}}`; branch on `code` ([the codes](document-format.md#errors)).
 
 | Status | Meaning |
 | :--- | :--- |

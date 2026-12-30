@@ -11,10 +11,11 @@ import io
 import os
 import tempfile
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
-from aigw import completions
+from aigw import completions, errors, options
 from aigw.images import FORMATS, PILLOW_NAMES
 from aigw.memory import MB, memory_pressure_level
 from aigw.queueing import (
@@ -31,7 +32,7 @@ from aigw.settings import MlxOcr, load
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 MODEL = "paddleocr-vl"
 MODELS = ("paddleocr-vl", "uzhi-ocr")
@@ -47,6 +48,8 @@ MAX_PIXELS = settings.mlx_ocr_max_megapixels * 1_000_000
 # character error rate went from 17.8 to 12.4 %. A page takes 2.3 times as long, peak GPU memory is 0.1 GB more
 # (M4 Pro), and more answers run into MLX_OCR_MAX_TOKENS repeating themselves (18 of 105 pages, from 10).
 PADDLE_MAX_PIXELS = 2_822_400
+TASKS = ("text", "markdown", "table")
+DPI = 200  # Mistral's answer wants a number, and an image has none: the default of the OCR service
 MAX_BODY = settings.mlx_ocr_max_body_mb * MB
 MAX_TOKENS = settings.mlx_ocr_max_tokens
 
@@ -56,6 +59,38 @@ _gpu_lock = FairLock()
 _loaded_state: dict[str, tuple[Any, Any, Any]] = {}
 
 app = FastAPI(title="mlx-ocr-service")
+
+
+def error_response(status: int, message: str, headers: Mapping[str, str] | None = None) -> JSONResponse:
+    body, sent = errors.answer(status, message, headers)
+    return JSONResponse(body, status_code=status, headers=sent)
+
+
+@app.exception_handler(HTTPException)
+def http_error(_: Request, error: HTTPException) -> JSONResponse:
+    return error_response(error.status_code, error.detail, error.headers)
+
+
+@app.exception_handler(ValidationError)
+def invalid(_: Request, error: ValidationError) -> JSONResponse:
+    first = error.errors()[0]
+    place = ".".join(str(part) for part in first["loc"])  # empty when the body is no JSON
+    return error_response(422, f"{place}: {first['msg']}" if place else first["msg"])
+
+
+@app.exception_handler(Rejected)
+def rejected(_: Request, error: Rejected) -> JSONResponse:
+    return error_response(error.status, error.message)
+
+
+@app.exception_handler(Overloaded)
+def overloaded(_: Request, error: Overloaded) -> JSONResponse:
+    return error_response(429, str(error), {"Retry-After": str(error.retry_after)})
+
+
+@app.exception_handler(Exception)
+def failed(_: Request, error: Exception) -> JSONResponse:
+    return error_response(500, f"the page could not be read ({type(error).__name__})")
 
 
 class Part(BaseModel):
@@ -79,6 +114,8 @@ class ChatRequest(BaseModel):
 
 
 class OcrRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")  # the options this service does not have, so that the answer can name them
+
     model: str = MODEL
     document: dict[str, Any] | None = None
     task: str = "markdown"
@@ -90,7 +127,8 @@ def weights_present(model_name: str = MODEL) -> bool:
     return folder is not None and (folder / "config.json").is_file()
 
 
-def _decode_data_uri(source: str) -> Image.Image:
+def _decode_data_uri(source: str) -> tuple[Image.Image, int]:
+    """(the image, the size of its file in bytes)"""
     head, _, payload = source.partition(",")
     if not (head.startswith("data:") and head.endswith(";base64")):
         raise Rejected(400, "image_url must be an inline data:...;base64, URI")
@@ -102,7 +140,7 @@ def _decode_data_uri(source: str) -> Image.Image:
         image = Image.open(io.BytesIO(raw), formats=FORMATS)
         if image.width * image.height > MAX_PIXELS:
             raise Rejected(413, f"image larger than {MAX_PIXELS // 1_000_000} megapixels")
-        return ImageOps.exif_transpose(image).convert("RGB")
+        return ImageOps.exif_transpose(image).convert("RGB"), len(raw)
     except UnidentifiedImageError as error:
         raise Rejected(400, f"cannot decode image: it is damaged or not {PILLOW_NAMES}") from error
     except (Image.DecompressionBombError, OSError) as error:
@@ -193,15 +231,12 @@ async def _infer(
 ) -> tuple[str, bool, float]:
     limit = min(max_tokens or MAX_TOKENS, MAX_TOKENS)
     prompt_text = _prompt_for_task(model_name, task)
-    try:
-        with lane.admit():
-            started = time.perf_counter()
-            async with _gpu_lock.hold(tenant=tenant, priority=priority, max_wait=settings.mlx_ocr_queue_max_wait):
-                text, cut = await asyncio.to_thread(_run_mlx, image, model_name, prompt_text, limit)
-            elapsed = time.perf_counter() - started
-            lane.record(elapsed)
-    except Overloaded as error:
-        raise HTTPException(429, str(error)) from error
+    with lane.admit():
+        started = time.perf_counter()
+        async with _gpu_lock.hold(tenant=tenant, priority=priority, max_wait=settings.mlx_ocr_queue_max_wait):
+            text, cut = await asyncio.to_thread(_run_mlx, image, model_name, prompt_text, limit)
+        elapsed = time.perf_counter() - started
+        lane.record(elapsed)
     return text, cut, round(elapsed, 3)
 
 
@@ -216,10 +251,7 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
         raise HTTPException(404, f"unknown model {body.model}; available: {', '.join(MODELS)}")
     if not weights_present(name):
         raise HTTPException(503, f"model weights missing at {MODEL_DIRS[name]}; run services/mlx-ocr/fetch.sh")
-    try:
-        image = _decode_data_uri(_extract_image_url(body))
-    except Rejected as error:
-        raise HTTPException(error.status, error.message) from error
+    image, _ = _decode_data_uri(_extract_image_url(body))
     text, cut, seconds = await _infer(
         image,
         name,
@@ -237,6 +269,7 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
 
 @app.post("/v1/ocr")
 async def ocr_endpoint(request: Request) -> JSONResponse:
+    """The shape of Mistral's OCR API, which its SDK checks: every field it requires is there."""
     raw = await request.body()
     if len(raw) > MAX_BODY:
         raise HTTPException(413, f"request body larger than {settings.mlx_ocr_max_body_mb} MB")
@@ -250,11 +283,11 @@ async def ocr_endpoint(request: Request) -> JSONResponse:
     source = doc.get("image_url") or doc.get("document_url")
     if not isinstance(source, str):
         raise HTTPException(400, "document.image_url or document.document_url must be a data URI string")
-    try:
-        image = _decode_data_uri(source)
-    except Rejected as error:
-        raise HTTPException(error.status, error.message) from error
-    text, _, seconds = await _infer(
+    ignored = options.without_effect(body.model_extra or {}, kept=("id",))
+    if body.task not in TASKS:
+        ignored.append("task")
+    image, size = _decode_data_uri(source)
+    text, cut, seconds = await _infer(
         image,
         name,
         body.task,
@@ -264,8 +297,13 @@ async def ocr_endpoint(request: Request) -> JSONResponse:
     )
     return JSONResponse(
         {
-            "pages": [{"index": 0, "markdown": text}],
+            "pages": [{"index": 0, "markdown": text, "images": [],
+                       "dimensions": {"dpi": DPI, "width": image.width, "height": image.height}}],
             "model": name,
+            "document_annotation": None,
+            "usage_info": {"pages_processed": 1, "doc_size_bytes": size},
+            "warnings": [{"page": 1, "code": code}
+                         for code in (*(["truncated"] if cut else []), *(f"ignored_{option}" for option in ignored))],
             "seconds": seconds,
         }
     )

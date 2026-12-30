@@ -34,7 +34,7 @@
 
 ## OCR 端點
 
-`POST /v1/ocr` 讀一個檔案，當下回結果。請求與 Mistral 的 OCR API 相容。`apple-vision`、`pp-ocr`、`hybrid-ocr`、`sikadeer-ocr` 與 `auto-ocr` 的回應是 `document.v1` 加上該 API 的欄位。`paddleocr-vl` 與 `uzhi-ocr` 由 MLX OCR 服務回答：只收一張影像的 data URI，回應是 `{"pages":[{"index":0,"markdown":"…"}],"model":"…","seconds":…}`，不是 `document.v1`，也不拆 PDF。
+`POST /v1/ocr` 讀一個檔案，當下回結果。請求與 Mistral 的 OCR API 相容。`apple-vision`、`pp-ocr`、`hybrid-ocr`、`sikadeer-ocr` 與 `auto-ocr` 的回應是 `document.v1` 加上該 API 的欄位。`paddleocr-vl` 與 `uzhi-ocr` 由 MLX OCR 服務回答：只收一張影像，不拆 PDF，選項只有 `task`（`markdown`、`text`、`table`）與 `max_tokens`。回應只有該 API 的欄位（`pages[].markdown`、`dimensions`、`usage_info`、`warnings`）與耗時 `seconds`，不是 `document.v1`；輸出碰到上限時 `warnings` 有 `truncated`。
 
 ```bash
 curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=apple-vision -F file=@samples/form.png
@@ -48,26 +48,26 @@ curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F 
 | :--- | :--- | :--- | :--- |
 | `model` | 必填 | 必填 | `apple-vision`、`pp-ocr`、`hybrid-ocr`、`sikadeer-ocr`、`auto-ocr`、`paddleocr-vl`、`uzhi-ocr` |
 | `file` | 必填 | | PNG、JPEG、TIFF、WebP、BMP、HEIC 或 PDF，依內容辨認。HEIC 只在單張影像時由 OCR 服務解碼；PDF 與多頁 TIFF 的頁面渲染不解 HEIC。`paddleocr-vl` 與 `uzhi-ocr` 只收影像，不解 HEIC |
-| `document` | | 必填 | `{"type": "document_url", "document_url": "data:application/pdf;base64,…"}`，影像用 `image_url`。不收 `http(s)` 網址 |
+| `document` | | 必填 | `{"type": "document_url", "document_url": "data:application/pdf;base64,…"}`；影像用 `image_url`，值是字串或 `{"url": "…"}`。不收 `http(s)` 網址 |
 | `pages` | 選填 | 選填 | 要讀哪幾頁，**從 0 起算**：`0-2,4` 或 `[0, 1]`，最多 1,000 個字元或 1,000 個數字；不給是全部 |
 | `document_annotation_format` | 選填，內容是 JSON 字串 | 選填，物件 | 要取回的表單欄位，見[取回表單欄位](#取回表單欄位) |
-| `extra_body` | 選填，內容是 JSON 字串 | 選填，物件 | 下表的選項 |
+| `extra_body` | 選填，內容是 JSON 字串 | 選填，物件 | 下表的選項也可以放在這裡；兩處都給時以這裡為準 |
 
-`extra_body` 裡的選項：
+辨識選項，和其他欄位一樣放在最外層：
 
 | 選項 | 值 | 作用 |
 | :--- | :--- | :--- |
 | `task` | `markdown`、`text`、`json`、`kv` | 不給是 `markdown`，`apple-vision` 與 `auto-ocr` 是 `text`。`apple-vision` 在 macOS 26+ 且已編譯 `vision-docs-native` 時可做 `markdown` 與 `json`，否則只有 `text`。`auto-ocr` 只有 `text`。各引擎支援哪些見[下面](#請求) |
 | `dpi` | 72 到 300，預設 200 | PDF 渲染成影像的解析度 |
 | `banned_chars`、`char_boxes`、`dewarp` | | 和 [Chat Completions](#請求) 相同 |
-| `stamp_fields` | 1 至 50 個標籤的陣列 | 檢查這些欄位有沒有蓋紅章或藍章，見[檢查漏蓋章](#檢查漏蓋章) |
-| `redact_entities` | [個資種類](redact-api.md#entities)的陣列，例如 `["tw_id", "arc", "passport"]` | 同時回傳這些個資在頁面上的位置，見[個資的位置](#個資的位置) |
+| `stamp_fields` | 1 至 50 個標籤的陣列；上傳時用逗號分開，或重複這個欄位 | 檢查這些欄位有沒有蓋紅章或藍章，見[檢查漏蓋章](#檢查漏蓋章) |
+| `redact_entities` | [個資種類](redact-api.md#entities)的陣列，例如 `["tw_id", "arc", "passport"]`；上傳時的寫法同上 | 同時回傳這些個資在頁面上的位置，見[個資的位置](#個資的位置) |
 
-> [!IMPORTANT]
-> 這些選項放在最外層會被閘道直接丟掉，不報錯也不會生效。一定要放進 `extra_body`。
+> [!NOTE]
+> 這裡沒有的選項與打錯字的欄位不會讓請求失敗，而是列在 `warnings`：`ignored_<名稱>`。例外是 `bbox_annotation_format`，回 400。v2.0.3 以前的閘道會無聲丟掉最外層的選項，要放進 `extra_body` 才有效。
 
 ```bash
-curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@scan.pdf -F pages=0-2 -F 'extra_body={"task": "json", "dpi": 300}'
+curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@scan.pdf -F pages=0-2 -F task=json -F dpi=300
 ```
 
 一次最多 `OCR_SYNC_MAX_PAGES`（[5](configuration.md#settingsenv)）頁，超過回 413：用 `pages` 分批，或整份交給[文件 API](documents-api.md)。同一個請求的各頁同時讀，最多同時讀的頁數等於讀它的那組程序數，回應仍依頁碼排；每一頁各自排隊，有一頁排不進去或讀不出來，整個請求就回那個錯誤。請求上限 32 MB，以 base64 後的大小計，所以上傳的檔案約在 24 MB 以內。
@@ -162,14 +162,14 @@ curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F 
 | `annotation_type` | 有內容，但不是要求的數字或 `enum` 裡的值 |
 | `annotation_repeated` | 沒列屬性時，同一標籤又出現一次；全部的值在 `pages[].fields` |
 
-用 `hybrid-ocr`：兩個辨識器互相核對，不一致就有 `annotation_review`。`pp-ocr` 較快但只讀一次，只有信心值低於 0.5 或被印章壓到的欄位會有提示，其他讀錯而信心值高的不會。沒有表格也沒有冒號的表單改用 `extra_body` 的 `task=kv`，由完整模型找欄位；`sikadeer-ocr` 固定用這種。`apple-vision` 不能取回欄位。
+用 `hybrid-ocr`：兩個辨識器互相核對，不一致就有 `annotation_review`。`pp-ocr` 較快但只讀一次，只有信心值低於 0.5 或被印章壓到的欄位會有提示，其他讀錯而信心值高的不會。沒有表格也沒有冒號的表單改用 `task=kv`，由完整模型找欄位；`sikadeer-ocr` 固定用這種。`apple-vision` 不能取回欄位。
 
 ### 個資的位置
 
-要文字、也要知道哪些地方該遮，就在 `extra_body` 加 `redact_entities`：頁面只讀一次，位置在 `redactions`。規則與 [`redact` 模型](redact-api.md)是同一套。適用 `pp-ocr` 與 `hybrid-ocr` 的 `text`、`markdown` 與 `json`，其他組合回 400。
+要文字、也要知道哪些地方該遮，就加上 `redact_entities`：頁面只讀一次，位置在 `redactions`。規則與 [`redact` 模型](redact-api.md)是同一套。適用 `pp-ocr` 與 `hybrid-ocr` 的 `text`、`markdown` 與 `json`，其他組合回 400。
 
 ```bash
-curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@scan.pdf -F 'extra_body={"redact_entities": ["tw_id", "arc", "passport"]}' | jq '{redact_entities, redactions}'
+curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@scan.pdf -F redact_entities=tw_id,arc,passport | jq '{redact_entities, redactions}'
 ```
 
 ```json
@@ -189,7 +189,7 @@ curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F 
 把該蓋章的欄位寫進 `stamp_fields`，用表單上印的標籤。適用 `pp-ocr` 與 `hybrid-ocr` 的 `markdown`（這裡的預設）與 `json`，其他組合回 400。
 
 ```bash
-curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@samples/form.png -F 'extra_body={"stamp_fields": ["姓名", "收受單位確認章"]}' | jq '{stamps, stamp_checks}'
+curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@samples/form.png -F stamp_fields=姓名,收受單位確認章 | jq '{stamps, stamp_checks}'
 ```
 
 第一欄有章、第二欄沒有章的表單，回應像這樣：
@@ -430,26 +430,29 @@ uv run --project services/ocr --group client python services/ocr/client.py hybri
 ## 錯誤
 
 ```json
-{"error": {"message": "...", "type": "...", "param": null, "code": "429"}}
+{"error": {"message": "queue full (1 jobs), retry later", "type": "rate_limit_error", "param": null,
+           "code": "queue_full", "retryable": true, "retry_after": 7}}
 ```
 
-依 HTTP 狀態碼判斷，不要比對 `message`：閘道會把服務的訊息包一層，例如 `litellm.RateLimitError: … queue full (1 jobs), retry later`。
+每個端點都是這個格式，不論是閘道還是後面的服務回的。先看 HTTP 狀態碼，要細分就依 `code` 分支（[代碼表](document-format.md#錯誤)），不要比對 `message`。`retryable` 是 `true` 時一定有 `Retry-After` 標頭，OpenAI 的 SDK 會照它等待；Mistral 的 SDK 要先設定 `retry_config`。
 
 | 狀態 | 意義 | 重試？ | 呼叫端怎麼做 |
 | :--- | :--- | :--- | :--- |
 | 400 | 請求或影像有問題、`pages` 超出範圍，或模型名稱不存在（金鑰沒有限定模型時） | 否 | 修正後再送 |
 | 401 | 金鑰無效 | 否 | 換金鑰 |
 | 403 | 金鑰不准用該模型，或模型名稱不存在（金鑰限定了模型時） | 否 | 改模型名或金鑰權限 |
+| 408 | 閘道等服務等到逾時 | 否 | 縮小、分批，或改用文件 API |
 | 413 | 請求、影像或頁數超過上限 | 否 | 縮小、分批，或改用文件 API |
 | 415 | `/v1/ocr`：不是支援的檔案格式 | 否 | 換格式 |
 | 422 | `/v1/ocr`：欄位的值不對，例如 `task` 拼錯 | 否 | 修正後再送 |
 | 429 | 佇列已滿或排隊太久、沒有記憶體可放請求內文，或金鑰到了上限 | 是 | 退避後重送，並降低併發 |
-| 503 | 缺權重、工作程序換新中、`redact` 背後的 OCR 服務不通、或資料庫不通 | 是 | 稍後重送；持續就找維運 |
+| 500 | `internal`：服務處理這份檔案時出錯；`unavailable`：閘道連不到服務，例如正在重啟 | 看 `retryable` | 重試一兩次；持續就找維運 |
+| 502、503 | 缺權重、工作程序換新中、`redact` 背後的 OCR 服務不通、或資料庫不通 | 是 | 稍後重送；持續就找維運 |
 | 503 `Worker at capacity`，或上傳途中斷線 | 閘道手上的請求已達[上限](configuration.md#閘道與存取) | 是 | 退避後重送，並降低併發 |
 | 520 至 523、530 | Cloudflare 連不到閘道或通道中斷 | 是 | 退避後重送 |
 | 524 | 經 Cloudflare Tunnel 時請求超過 125 秒 | 否 | 改用文件 API |
 
-服務在 429 帶 `Retry-After`，但 `/v1/ocr` 與 Chat Completions 經閘道時會改名為 `llm_provider-retry-after`，SDK 不認得，呼叫端因此用自己的退避節奏（查證於 2026-12）。[文件 API](documents-api.md) 的錯誤原樣到達，包括 `Retry-After` 與[固定的錯誤代碼](document-format.md#錯誤)。
+Cloudflare 自己回的 52x 與 530 不是這個格式。請求編號在回應標頭 `x-request-id`（與 `x-litellm-call-id` 同值），OpenAI 的 SDK 會放進例外的 `request_id`；被金鑰或上限擋下的 401、403、429 沒有編號。
 
 原因與解法見[故障排除](troubleshooting.md#呼叫時的狀態碼)。
 

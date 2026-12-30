@@ -5,6 +5,7 @@ import importlib
 import io
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import NotRequired, TypedDict
 
@@ -18,7 +19,7 @@ from PIL import Image, UnidentifiedImageError
 settings = load(Redact)
 OCR_URL = settings.redact_ocr_url
 OCR_TIMEOUT = settings.redact_ocr_timeout
-NAME_MODEL = settings.redact_name_model
+NAME_MODEL = settings.redact_name_model  # and the addresses
 MAX_PIXELS = settings.redact_max_megapixels * 1_000_000
 MAX_PAGES = settings.redact_max_pages
 PDF_DPI = settings.redact_pdf_dpi
@@ -39,6 +40,7 @@ class PageReport(TypedDict):
     review: int
     truncated: bool
     name_model: bool | None
+    address_model: bool | None
 
 
 class Result(TypedDict):
@@ -55,6 +57,7 @@ class Result(TypedDict):
     truncated: bool  # the reading ran too long, so lines may be missing
     # whether Apple's model looked for names in all of the text; None when names were not asked for
     name_model: bool | None
+    address_model: bool | None  # the same for addresses
 
 
 class Answer(Result):
@@ -169,27 +172,36 @@ def readings(client: aigw_client.OcrClient, job: Job, raw: bytes, media_type: st
     return [first, read(False)] if first.dewarped else [first]
 
 
-def names_on(job: Job, read: list[aigw_client.Reading]) -> tuple[list[tuple[str, ...]], bool | None]:
-    """(the names the model finds in the text of each reading, whether it looked at all of them)"""
-    if "name" not in job.options.entities:
-        return [() for _ in read], None
-    if not NAME_MODEL:
-        return [() for _ in read], False
-    # each reading keeps its own: a name misread in one must not take the place of the one read right in the other
-    looked = [redaction.find_names("\n".join(line.text for line in reading.lines)) for reading in read]
-    return [names.found for names in looked], all(names.complete for names in looked)
+def told_of(job: Job, read: list[aigw_client.Reading]
+            ) -> tuple[list[dict[str, tuple[str, ...]]], bool | None, bool | None]:
+    """(what the model finds in the text of each reading, by kind, whether it looked for names in all of them, and
+    for addresses). Each reading keeps its own: a name misread in one must not take the place of the one read right
+    in the other."""
+    told: list[dict[str, tuple[str, ...]]] = [{} for _ in read]
+
+    def look(kind: str, finder: Callable[[str], redaction.Looked]) -> bool | None:
+        if kind not in job.options.entities:
+            return None
+        if not NAME_MODEL:
+            return False
+        looked = [finder("\n".join(line.text for line in reading.lines)) for reading in read]
+        for own, each in zip(told, looked):
+            own[kind] = each.found
+        return all(each.complete for each in looked)
+
+    return told, look("name", redaction.find_names), look("address", redaction.find_addresses)
 
 
 def run_image(job: Job, raw: bytes, media_type: str, client: aigw_client.OcrClient) -> Result:
     image = decode(raw)
     read = readings(client, job, raw, media_type)
-    names, name_model = names_on(job, read)
-    (reading, own), *also = zip(read, names)
+    told, name_model, address_model = told_of(job, read)
+    (reading, own), *also = zip(read, told)
     painted: Image.Image | None
     if job.dry_run:
-        painted, findings = None, redaction.analyze(image, reading, job.options, names=own, also=also)
+        painted, findings = None, redaction.analyze(image, reading, job.options, told=own, also=also)
     else:
-        painted, findings = redaction.redact(image, reading, job.options, names=own, also=also)
+        painted, findings = redaction.redact(image, reading, job.options, told=own, also=also)
     return Result(
         image=data_uri("image/png", png(painted)) if painted is not None else None,
         pdf=None,
@@ -201,6 +213,7 @@ def run_image(job: Job, raw: bytes, media_type: str, client: aigw_client.OcrClie
         review=max(r.review for r in read),
         truncated=any(r.truncated for r in read),  # a reading ran too long, so lines may be missing
         name_model=name_model,
+        address_model=address_model,
     )
 
 
@@ -214,18 +227,18 @@ def run_pdf(job: Job, raw: bytes, client: aigw_client.OcrClient) -> Result:
     with redaction.open_pages(raw, dpi, MAX_PAGES, MAX_PIXELS) as (_, rendered):
         for number, image in enumerate(rendered, start=1):
             read = readings(client, job, png(image), "image/png")
-            names, name_model = names_on(job, read)
-            (reading, own), *also = zip(read, names)
+            told, name_model, address_model = told_of(job, read)
+            (reading, own), *also = zip(read, told)
             if job.dry_run:
-                found = redaction.analyze(image, reading, job.options, names=own, also=also)
+                found = redaction.analyze(image, reading, job.options, told=own, also=also)
             else:
-                painted, found = redaction.redact(image, reading, job.options, names=own, also=also)
+                painted, found = redaction.redact(image, reading, job.options, told=own, also=also)
                 painted_pages.append(redaction.page_pdf(painted, dpi))
             engine = reading.engine
             findings += [report(f, number) for f in found]
             pages.append(PageReport(page=number, width=reading.width, height=reading.height,
                                     review=max(r.review for r in read), truncated=any(r.truncated for r in read),
-                                    name_model=name_model))
+                                    name_model=name_model, address_model=address_model))
     return Result(
         image=None,
         pdf=data_uri("application/pdf", redaction.merge(painted_pages)) if not job.dry_run else None,
@@ -237,4 +250,5 @@ def run_pdf(job: Job, raw: bytes, client: aigw_client.OcrClient) -> Result:
         review=sum(p["review"] for p in pages),
         truncated=any(p["truncated"] for p in pages),
         name_model=None if "name" not in job.options.entities else all(p["name_model"] for p in pages),
+        address_model=None if "address" not in job.options.entities else all(p["address_model"] for p in pages),
     )

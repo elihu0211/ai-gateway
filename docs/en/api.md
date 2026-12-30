@@ -181,7 +181,7 @@ curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F 
 
 - **Places only: nothing is covered or left out.** `text`, `lines` and `markdown` still hold what was read, and what to keep is up to the caller. For a painted file, use the `redact` model.
 - **Check that `redact_entities` is there.** The answer names the kinds that were looked for. Without it the service is too old and did not look, which is not the same as a page without personal data.
-- **Names are found by their labels only.** Apple's model is not asked, so with `name` every page has the warning `names_unchecked`.
+- **Names and addresses are found by the rules only.** Apple's model is not asked: a name needs a label, an address a road and a number. With `name` every page has the warning `names_unchecked`, with `address` it is `addresses_unchecked`.
 - **A photographed page that was made flat is read once.** The `redact` model reads it twice and paints what either reading finds, so it misses less on such a page.
 
 ### Missing stamps

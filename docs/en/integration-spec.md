@@ -158,7 +158,7 @@ reply = client.chat.completions.create(
     messages=[{"role": "user", "content": [{"type": "image_url", "image_url": {"url": url}}]}],
     extra_body={"entities": ["tw_id", "phone", "email"], "visual": ["seal", "barcodes"]},
 )
-result = json.loads(reply.choices[0].message.content)  # image or pdf, findings, counts, review, name_model
+result = json.loads(reply.choices[0].message.content)  # image or pdf, findings, counts, review, name_model, address_model
 ```
 
 It is a set of detectors, not a guarantee: it can miss. Have a person look at the result of documents that matter. Fields and how to check are in the [de-identification API](redact-api.md).

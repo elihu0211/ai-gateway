@@ -116,8 +116,9 @@ def ocr(results: Sequence[Mapping[str, Any]], kind: str, data: bytes, task: str,
         asked = {"redact_entities": list(dict.fromkeys(redact_entities)),
                  "redactions": [{"page": at, **found} for at, result in zip(numbers, results)
                                 for found in result["redactions"]]}
-        if "name" in redact_entities:  # by their labels only: the model that knows the others is not asked here
-            warnings += [{"page": at, "code": "names_unchecked"} for at in numbers]
+        for kind, code in (("name", "names_unchecked"), ("address", "addresses_unchecked")):
+            if kind in redact_entities:  # by the rules only: the model that knows the others is not asked here
+                warnings += [{"page": at, "code": code} for at in numbers]
     return _document(results[0]["engine"], _source(kind, data, count or len(read)), [page for page, _, _ in read],
                      review=[entry for _, review, _ in read for entry in review],
                      warnings=warnings, **stamps, **asked)
@@ -234,10 +235,12 @@ def redacted(result: Mapping[str, Any], uri: str) -> dict[str, Any]:
     reports: list[Mapping[str, Any]] = result["pages"] or [{"page": 1, "width": result["width"],
                                                             "height": result["height"], "review": result["review"],
                                                             "truncated": result["truncated"],
-                                                            "name_model": result.get("name_model")}]
+                                                            "name_model": result.get("name_model"),
+                                                            "address_model": result.get("address_model")}]
     warnings = [{"page": report["page"], "code": code} for report in reports
                 for code, holds in (("truncated", report["truncated"]), ("unsettled_lines", report["review"] > 0),
-                                    ("names_unchecked", report.get("name_model") is False))
+                                    ("names_unchecked", report.get("name_model") is False),
+                                    ("addresses_unchecked", report.get("address_model") is False))
                 if holds]
     produced: str | None = result["image"] or result["pdf"]
     output = None

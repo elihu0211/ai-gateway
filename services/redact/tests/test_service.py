@@ -337,7 +337,7 @@ class TheJob(unittest.TestCase):
 
         def find(text):
             asked.append(text)
-            return redaction.Names((text,), True)
+            return redaction.Looked((text,), True)
 
         with mock.patch.object(jobs, "NAME_MODEL", True), mock.patch.object(jobs.redaction, "find_names", find):
             result = jobs.run(self.job(entities=("name",)))

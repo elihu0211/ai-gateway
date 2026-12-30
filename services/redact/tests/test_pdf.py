@@ -152,7 +152,7 @@ class TheJob(unittest.TestCase):
         self.assertEqual(result["counts"], {"tw_id": 2})
         self.assertEqual((result["image"], result["width"], result["height"], result["dpi"]), (None, None, None, 72))
         self.assertEqual(result["pages"], [{"page": n, "width": 400, "height": 100, "review": 0, "truncated": False,
-                                            "name_model": False} for n in (1, 2)])
+                                            "name_model": False, "address_model": False} for n in (1, 2)])
         self.assertTrue(uri_of(result["pdf"]).startswith("data:application/pdf;base64,"))
         painted = pictures(base64.b64decode(uri_of(result["pdf"]).partition(",")[2]))
         self.assertEqual(len(painted), 2)

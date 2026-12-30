@@ -181,7 +181,7 @@ curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F 
 
 - **只給位置，不遮也不刪。** `text`、`lines` 與 `markdown` 仍有原來的內容，要不要留由呼叫端決定。要直接拿到塗好的檔案，用 `redact` 模型。
 - **先看 `redact_entities` 在不在。** 回應列出找過的種類；沒有這個欄位表示服務版本太舊、根本沒找，不能當成「頁面上沒有個資」。
-- **姓名只靠標籤找**，不問 Apple 模型，所以要求 `name` 時每頁都有警告 `names_unchecked`。
+- **姓名與地址只用規則找**，不問 Apple 模型：姓名要有標籤，地址要有路名與門牌。所以要求 `name` 時每頁都有警告 `names_unchecked`，要求 `address` 時是 `addresses_unchecked`。
 - **攤平過的翻拍頁只讀一次**，`redact` 模型會讀兩次，兩次找到的都塗。這種頁面用 `redact` 比較不會漏。
 
 ### 檢查漏蓋章

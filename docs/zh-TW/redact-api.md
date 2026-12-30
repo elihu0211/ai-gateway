@@ -44,7 +44,7 @@
 | `health_card` | 「健保卡號」等標籤後面的 12 位數字 | 標籤 |
 | `account` | 「銀行帳號」「匯款帳號」「帳號」等標籤後面的數字 | 標籤 |
 | `name` | 「姓名」「收件人」「收貨人」「聯絡人」「申請人」等標籤後面的 2 到 4 個字；另外是 Apple 裝置端模型找到、沒有標籤的姓名 | 標籤，或模型 |
-| `address` | 臺灣的街道地址：路（路、街、大道）、以「號」結尾的門牌，以及前後寫出的部分，從縣市一路到樓層與室 | 格式：路名，接著是門牌與「號」 |
+| `address` | 臺灣的街道地址：路（路、街、大道）、以「號」結尾的門牌，以及前後寫出的部分，從縣市一路到樓層與室；另外是 Apple 裝置端模型找到的地址，例如沒有路名的 | 格式：路名，接著是門牌與「號」；或模型 |
 
 **規則。** 每一種找什麼，寫在 [`rules.toml`](../../services/redact/src/redaction/rules.toml)，不在程式碼裡。要加一種、一個標籤、一個欄位名稱或一個檢查，寫一個同樣格式的檔案，把 `REDACT_RULES_FILE` 指到它（[設定](configuration.md#去識別化服務)）；新增的種類在服務啟動後就會出現在 `entities`。它不能取代或刪掉內建的規則，用不了的規則會讓服務在啟動時停下來，而不是被略過。
 
@@ -54,7 +54,7 @@
 
 **表單。** 表單常把標籤放在一格、內容放在下一格，辨識結果就是兩行。只有標籤的一行，例如 `姓名：`，會取同一列右邊那一格的內容；在一排標題（姓名 電話 地址）裡，則取標題正下方的內容。標題不會被當成內容，標籤旁邊若是空格，也不會取下一個欄位。
 
-**沒有標籤的姓名。** 要找 `name` 時，每一頁的文字也會交給 Apple 的裝置端模型（Foundation Models，需要 macOS 26 並開啟 Apple Intelligence），經由 `scripts/setup.sh` 編譯的輔助程式。模型在這台 Mac 上執行，不使用 Private Cloud Compute，每頁約多半秒。找到的姓名，在每一行出現的地方都塗掉；跨兩行的姓名會漏掉。回應的 `name_model` 說明模型有沒有看過。沒有看時（沒有模型、拒答、`REDACT_NAME_MODEL=false`），請求仍然成功、只用規則，所以要檢查這個欄位。頁面文字是製作頁面的人寫的，可能引導模型不回答：規則不受影響。系統更新可能換掉模型，用 `services/redact/evaluate_names.py` 重新量。
+**沒有標籤的姓名，與規則不認得的地址。** 要找 `name` 或 `address` 時，每一頁的文字也會交給 Apple 的裝置端模型（Foundation Models，需要 macOS 26 並開啟 Apple Intelligence），經由 `scripts/setup.sh` 編譯的輔助程式。模型在這台 Mac 上執行，不使用 Private Cloud Compute，每一種每頁約多半秒，兩種都是預設要找的。找到的姓名，在每一行出現的地方都塗掉；跨兩行的姓名會漏掉，跨兩行的地址兩行都塗；沒有號碼的地名不當成地址。回應的 `name_model` 與 `address_model` 說明模型有沒有看過。沒有看時（沒有模型、拒答、`REDACT_NAME_MODEL=false`），請求仍然成功、只用規則，所以要檢查這兩個欄位。頁面文字是製作頁面的人寫的，可能引導模型不回答：規則不受影響。系統更新可能換掉模型，用 `services/redact/evaluate_names.py` 與 `evaluate_addresses.py` 重新量。
 
 **刻意不動的。** 統一編號（統編）是公開的商業資訊，不是個資，所以會保留；公司名稱、金額、日期與合約條文也一樣。
 
@@ -102,7 +102,7 @@
   ],
   "counts": {"name": 1, "tw_id": 1, "barcodes": 1},
   "width": 1000, "height": 640,
-  "ocr_model": "pp-ocr", "review": 0, "truncated": false, "name_model": true,
+  "ocr_model": "pp-ocr", "review": 0, "truncated": false, "name_model": true, "address_model": true,
   "fill": "black", "dry_run": false, "seconds": 1.762
 }
 ```
@@ -123,6 +123,7 @@
 | `review` | `hybrid-ocr` 仍標為待複核的行數，兩種引擎都包含[被印章壓到](ocr-models.md#印章壓到的字)的行：這些行可能剛好在個資的位置讀錯。[讀兩次](#運作方式)的頁面取較多的那次。PDF 為總數 |
 | `truncated` | 辨識輸出過長，可能少了幾行。PDF 只要有一頁如此就是 true |
 | `name_model` | `true`：模型看過全部文字找姓名。`false`：沒有看，只找到有標籤的姓名。`null`：沒有要求找姓名。PDF 只要有一頁沒看就是 `false`，`pages` 的每一頁另有自己的值。`/v1/redact` 以警告 `names_unchecked` 表示 |
+| `address_model` | 地址的同一件事：`false` 時只用規則找有路名與門牌的地址。`/v1/redact` 以警告 `addresses_unchecked` 表示 |
 
 PDF 回來的欄位相同，`image` 為 `null`、`pdf` 有值，再加上面的幾個欄位：
 
@@ -133,9 +134,9 @@ PDF 回來的欄位相同，`image` 為 `null`、`pdf` 有值，再加上面的�
   "findings": [{"page": 1, "type": "tw_id", "source": "text", "box": [187, 160, 326, 190]}],
   "counts": {"tw_id": 1},
   "width": null, "height": null,
-  "pages": [{"page": 1, "width": 1654, "height": 2339, "review": 0, "truncated": false, "name_model": true}],
+  "pages": [{"page": 1, "width": 1654, "height": 2339, "review": 0, "truncated": false, "name_model": true, "address_model": true}],
   "dpi": 200,
-  "ocr_model": "pp-ocr", "review": 0, "truncated": false, "name_model": true,
+  "ocr_model": "pp-ocr", "review": 0, "truncated": false, "name_model": true, "address_model": true,
   "fill": "black", "dry_run": false, "seconds": 2.0
 }
 ```
@@ -148,6 +149,7 @@ PDF 回來的欄位相同，`image` 為 `null`、`pdf` 有值，再加上面的�
 
 - `truncated: true`，或沒開 `mask_review` 而 `review` 大於 0：請人看一眼。
 - `name_model: false`：沒有找「沒有標籤的姓名」。
+- `address_model: false`：沒有找規則不認得的地址，例如沒有路名的。
 - 把塗完的影像用 `dry_run: true` 再送一次，應該什麼都找不到。它用同一組偵測器，抓得到「框漏了一個字」，抓不到偵測器本來就不認得的資料種類。
 - `findings` 告訴複核的人往哪裡看，而且不含任何值。
 
@@ -203,7 +205,7 @@ python3 services/redact/examples/redact.py scan.png --dry-run
 
 ## 它不做什麼
 
-- **不保證找到每個姓名與地址。** 沒有標籤的姓名靠模型，可能漏掉，暱稱尤其容易；沒有模型時完全找不到（`name_model`）。沒有路名與門牌的地址，例如只寫到村的，也找不到。
+- **不保證找到每個姓名與地址。** 沒有標籤的姓名靠模型，可能漏掉，暱稱尤其容易；沒有模型時完全找不到（`name_model`）。規則不認得的地址也靠模型（`address_model`），英文地址常只找到一部分；沒有號碼的，例如只寫到村的，不會塗。
 - **長文件，與仍可選取文字的 PDF。** PDF 在請求內處理，最多 20 頁，回來的是圖片：沒有可選取的文字。更長的文件需要非同步的[文件 API](documents-api.md)，它目前還不做去識別化。
 - **沒有模糊與馬賽克。** 它們常能部分還原。兩種填法（黑色與背景）都會把蓋住的像素銷毀。
 - **還沒有白名單、黑名單與自訂規則。** 上面列的種類就是全部。

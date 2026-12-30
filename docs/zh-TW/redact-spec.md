@@ -73,8 +73,9 @@ flowchart TB
     direction LR
     RULE["rules.toml 的規則<br/>身分證、居留證、護照、健保卡、<br/>電話、Email、卡號、帳號、姓名、地址"]
     COL["OpenCV<br/>紅色印章、擦除"]
+    AFM["Apple 裝置端模型<br/>姓名、地址"]
     VIS["Apple Vision<br/>人臉、條碼"]
-    RULE ~~~ COL ~~~ VIS
+    RULE ~~~ AFM ~~~ COL ~~~ VIS
   end
   subgraph ocr["OCR 服務 :8001"]
     direction LR
@@ -179,7 +180,8 @@ sequenceDiagram
 | `account`、`name`、`passport`、`health_card`、`arc`（舊式） | 標籤後面的值，在同一行或在下一格 | 標籤 | 沒有標籤的值；有標籤但超過四個字的姓名 |
 | `name` | 和規則並用的 Apple 裝置端模型 | 模型 | 暱稱或少見的名字；跨兩行的姓名 |
 | `arc`（新式） | 樣式 | 檢查碼，第二碼是 8 或 9（身分證是 1 或 2） | 沒有標籤又讀錯的號碼 |
-| `address` | 樣式 | 路名（路、街、大道），接著是以「號」結尾的門牌；寫出來的縣市、區、村里、段、巷、弄、樓、室也一併算入 | 沒有路名或沒有「號」的地址，例如只寫到村的 |
+| `address` | 樣式 | 路名（路、街、大道），接著是以「號」結尾的門牌；寫出來的縣市、區、村里、段、巷、弄、樓、室也一併算入 | 沒有路名或沒有「號」的地址 |
+| `address` | 和規則並用的 Apple 裝置端模型；跨行的由程式接起來 | 模型，而且要有號碼 | 沒有號碼的地名；英文地址常只有一部分 |
 | `seal`、`image` | 版面模型的區塊 | 模型 | 模型沒有歸為印章或圖片的東西 |
 | `red_seal` | 對像素找顏色 | 色相在純紅 16° 以內、飽和度夠，且是印章大小的緊密一塊 | 藍色與黑色的章，以及淡到不夠飽和的章；同樣大小的紅色標誌、紅字區塊或照片裡偏紅的部分也會被塗掉 |
 | `faces`、`barcodes` | Apple Vision | 框架本身；條碼內容從不讀取 | Vision 偵測不到的 |
@@ -213,7 +215,7 @@ sequenceDiagram
 | 臺灣身分證檢查 | `rules.toml` 裡的一張表 | | 沒找到維護中又有文件的個人號碼套件：python-stdnum 的臺灣模組只有公司統編，PyPI 上其他專案都是單一用途。這張表是資料，測試會把每個字母和官方的對照 |
 | 其他固定格式個資 | Python `re`，樣式來自 `rules.toml` | 標準函式庫 | Email、有標籤的值與地址格式都能精確比對；一個樣式就是檔案裡的一段 |
 | 人臉與條碼 | Apple Vision，經 PyObjC | macOS 內建；PyObjC 為 MIT | 在裝置上執行，沒有東西要發佈；條碼內容從不解碼 |
-| 沒有標籤的姓名 | Apple 裝置端模型（Foundation Models） | 系統內建 | 不必把模型收進專案。CKIP Transformers 與 Hugging Face 上的 CKIP 模型是 GPL-3.0，不用；Apple 的 `NLTagger` 在假資料上 172 個姓名只找到 11 個 |
+| 沒有標籤的姓名、規則不認得的地址 | Apple 裝置端模型（Foundation Models） | 系統內建 | 不必把模型收進專案。CKIP Transformers 與 Hugging Face 上的 CKIP 模型是 GPL-3.0，不用；Apple 的 `NLTagger` 在假資料上 172 個姓名只找到 11 個 |
 | 照片、手寫簽名 | **不用** | | Ultralytics YOLO 是 AGPL-3.0。Apache 2.0 或 MIT 授權的偵測器還沒選定與評測 |
 
 ## 和主流設計的對照
@@ -225,7 +227,7 @@ sequenceDiagram
 | 呼叫端指定要找的類型（DLP 的 `infoTypes`） | `entities`、`visual` | 採用 |
 | 每個發現有可能性分數，可設門檻（DLP 的 `minLikelihood`） | 規則只有中或不中 | 缺口：不能用門檻在多塗和漏塗之間調整 |
 | 固定格式、檢查碼、上下文詞並用（Presidio、DLP） | 樣式、檢查碼、欄位標籤 | 採用 |
-| 用具名實體辨識找姓名（DLP 的 `PERSON_NAME`、Presidio） | Apple 裝置端模型和標籤規則並用 | 採用，限有這個模型的 Mac |
+| 用具名實體辨識找姓名（DLP 的 `PERSON_NAME`、Presidio） | Apple 裝置端模型和規則並用，地址也是 | 採用，限有這個模型的 Mac |
 | 自訂偵測器與清單（DLP 的 custom infoTypes、Presidio 的 allow／deny list） | 啟動時載入的規則檔 | 部分採用：沒有請求層級的清單 |
 | 臺灣專屬類型（DLP 清單查到身分證字號與護照） | 另有居留證、健保卡、帳號、臺灣電話與地址 | 為本地單據自建 |
 | 輸出保留原文件結構（Azure 的文件 PII） | PDF 一律重建成圖片 | 不採用：寧可失去可選取的文字，也不留藏在底下的內容 |
@@ -270,6 +272,16 @@ python3 services/redact/smoke.py
 ### 召回率
 
 2026-12-26 在伺服器上開啟模型重量同一組頁面：`name` 的 recall 由 33.3 % 變成 100 %（72／72），框仍然全部落在個資上，該保留的欄位沒被碰到。只量文字的 `evaluate_names.py` 在 172 個姓名中找到 167 個，35 段沒有姓名的文字沒有誤塗。下表是之前只用規則的結果。
+
+2026-12-30 在 Mac Studio（M5 Max、macOS 27.3.1）上，模型也找地址，重量同一種頁面：
+
+| 36 頁、432 個值 | 全部 | 姓名 | 地址 | 該保留的 216 個欄位 | 每頁 |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| 只用規則 | 72.0 % | 33.3 % | 50.0 % | 碰到 0 | — |
+| 規則，模型找姓名 | 83.1 % | 100 % | 50.0 % | 碰到 0 | 1.0 秒 |
+| 規則，模型找姓名與地址 | 91.4 % | 100 % | 100 % | 碰到 0 | 1.6 秒 |
+
+只量文字的 `evaluate_addresses.py`，111 個地址中規則找到 20 個，加上模型 102 個；36 段沒有地址的文字沒有誤塗。英文地址只有 9／15。跨行的接法是看過這組題目後才加的，換一組號碼與斷行再量是 103 個。請模型找證件號碼與帳號也量過：180 個只找到 129 個，還錯 4 個，所以號碼仍只用規則。
 
 上面是功能檢查，不是偵測品質的數字。[Presidio 的評估方式](https://presidio.dataprivacystack.org/evaluation/)量 precision、recall 與 F-beta，認為個資偵測的 recall 比 precision 重要，建議 β＝2。`services/redact/evaluate.py` 照這個量法，在產生的頁面上量（`score` 需要 OCR 與去識別化服務在跑）：
 
@@ -317,7 +329,7 @@ uv run --locked --project services/redact python services/redact/evaluate.py sco
 | :--- | :--- |
 | 沒有標籤的姓名：模型夠不夠 | 用真實版面與手寫的評測集量 Apple 模型；沒有模型的 Mac 仍是缺口 |
 | 其他標籤後的姓名（負責人、承辦人等） | 在 `rules.toml` 的姓名規則加標籤，並確認標籤後不是姓名時（例如公司名稱）不會誤塗 |
-| 沒有路名的地址 | 地址偵測支援鄉鎮、村里加門牌號 |
+| 沒有路名的地址：模型夠不夠 | 用真實單據的評測集量；英文地址與沒有模型的 Mac 仍是缺口 |
 | 手寫簽名與照片 | 寬鬆授權的偵測器，以及含手寫與照片的評測頁面 |
 | 白名單、黑名單、自訂規則 | 一個請求欄位，和存放它們的地方 |
 | 超過頁數上限的文件 | 非同步的[文件 API](documents-api.md) 目前還不做去識別化 |

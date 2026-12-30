@@ -31,6 +31,14 @@ names = [
   "電子郵件", "E-?mail", "身分證字號", "身分證統一編號", "統一編號", "統編", "公司名稱", "出生日期", "生日",
   "性別", "國籍", "職稱", "部門", "日期", "金額", "備註", "簽名", "簽章", "品名", "數量", "單價",
 ]
+# A form in two languages repeats a label in English: 護照號碼 Passport No. These words, in any order and any case,
+# may follow a label and are part of it. Only words that name a field, because what follows a label is else its value.
+english = [
+  "passport", "ARC", "NHI", "ID", "identity", "identification", "national", "resident", "residence", "permit",
+  "certificate", "health", "insurance", "IC", "card", "number", "no", "tel", "telephone", "phone", "mobile", "cell",
+  "contact", "fax", "e-?mail", "address", "bank", "account", "a/c", "credit", "name", "full", "applicant",
+  "recipient", "person", "of", "date", "birth", "sex", "gender", "nationality",
+]
 
 # A letter and digits with a weighted check, which is how a Taiwan national ID and a resident certificate are checked:
 # a letter, 1 or 2 (8 or 9 on a certificate of the new kind, A to D on one of the old kind), eight digits. The letter
@@ -79,6 +87,13 @@ pattern = '(?<![\d+])((?:\+886[-\s]?9\d{2}|09\d{2})[-\s]?\d{3}[-\s]?\d{3})(?!\d)
 kind = "phone"
 detector = "pattern"
 pattern = '(?<![\d+])(0[2-8][-\s]?\d{3,4}[-\s]?\d{4})(?!\d)'
+
+# and what stands beside its label, so that one misread digit does not leave it on the page
+[[rule]]
+kind = "phone"
+detector = "labelled"
+labels = ['[\u4e00-\u9fff]{0,4}?電話(?:號碼)?', '手機(?:號碼)?', "市話"]
+value = '\(?0\d(?:[\s()#-]{0,2}\d){6,14}(?!\d)'
 
 [[rule]]
 kind = "email"
@@ -138,7 +153,7 @@ cell = true
 [[rule]]
 kind = "health_card"
 detector = "labelled"
-labels = ["健保(?:IC)?卡(?:號碼|號)?"]
+labels = ['健保(?:IC)?卡(?:號碼|號)?', '(?:NHI|[Hh]ealth [Ii]nsurance) [Cc]ard(?: [Nn](?:o\.?|umber))?(?![A-Za-z])']
 value = '\d(?:[\s-]?\d){11}(?!\d)'
 
 # The number of a company (統一編號, 統編) is public business information, not personal data: it is not here, so

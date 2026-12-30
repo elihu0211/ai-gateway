@@ -124,6 +124,18 @@ class Cells(unittest.TestCase):
         self.assertTrue(any(b[0] <= 240 and b[2] >= 312 for b in boxes))
         self.assertTrue(all(b[2] <= 600 for b in boxes))
 
+    def test_small_boxes_for_the_digits_are_one_cell(self):
+        # nothing was read in them, and the cell goes on to the wall at 700
+        columns = (20, 220, *range(240, 640, 40), 700)
+        [(kind, box)] = found(table(columns=columns, rows=(40, 100)), text("身分證字號", 30, 58))
+        self.assertEqual(kind, "tw_id")
+        self.assert_fills(box, (222, 42, 700, 100))
+
+    def test_a_seal_across_the_row_does_not_make_the_cell_taller(self):
+        seal = line("試專", x0=400, y0=20, step=60, height=170)
+        for _, box in found(table(), LABEL, text("Λ12З45", 240, 118), seal):
+            self.assertGreaterEqual(box[1], 95)
+
     def test_other_labels(self):
         for label, kind in (("護照號碼", "passport"), ("Passport No.", "passport"), ("居留證號", "arc"),
                             ("國民身分證統一編號", "tw_id")):

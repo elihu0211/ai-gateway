@@ -239,9 +239,17 @@ def _phone_rule(table: Table, where: str) -> Rule:
     return Rule(table["kind"], spans)
 
 
-def _labelled_rule(table: Table, where: str, separators: str) -> Rule:
+def _english(words: list[str], where: str) -> str:
+    """What may follow a label on a form in two languages, as a regular expression: Passport No., or (ID No.). A word
+    ends where no letter or digit follows, so the first letter of a number is never taken for one."""
+    word = "|".join(f"(?:{word})" for word in words)
+    return _regex(rf"(?:[\s/(]*(?i:{word})(?![A-Za-z0-9])\.?)*\s*\)?", where).pattern
+
+
+def _labelled_rule(table: Table, where: str, separators: str, english: str) -> Rule:
     _only(table, {"kind", "detector", "labels", "value", "cell"}, where)
     labels = "|".join(f"(?:{label})" for label in _strings(table, "labels", where))
+    labels = f"(?:{labels})(?:{english})"
     value = _need(table, "value", str, where)
     gap = rf"[\s{re.escape(separators)}]*"
     found = _regex(rf"(?:{labels}){gap}({value})", where)
@@ -315,16 +323,17 @@ def load(extra: str | os.PathLike[str] | None = None) -> Ruleset:
     sources = [(RULES_FILE, _read(RULES_FILE))] + ([(Path(extra), _read(Path(extra)))] if extra else [])
     checks: dict[str, Check] = {"luhn": Check(_luhn)}
     names: list[str] = []
-    separators = ""
+    separators = english = ""
     for path, data in sources:
         where = f"{path.name} [fields]"
         fields = data.get("fields", {})
-        _only(fields, {"separators", "names"} if path == RULES_FILE else {"names"}, where)
+        _only(fields, {"separators", "names", "english"} if path == RULES_FILE else {"names"}, where)
         names += _strings(fields, "names", where) if "names" in fields else []
         if path == RULES_FILE:
             separators = _need(fields, "separators", str, where)
             if not separators:
                 raise RuleError(f"{where}: `separators` is empty")
+            english = _english(_strings(fields, "english", where), where)
         for name, table in data.get("checksum", {}).items():
             if name in checks:
                 raise RuleError(f"{path.name} [checksum.{name}]: there is a check of this name already")
@@ -343,14 +352,14 @@ def load(extra: str | os.PathLike[str] | None = None) -> Ruleset:
             elif detector == "phonenumbers":
                 rules.append(_phone_rule(table, where))
             elif detector == "labelled":
-                rules.append(_labelled_rule(table, where, separators))
+                rules.append(_labelled_rule(table, where, separators, english))
             elif detector == "address":
                 rules.append(_address_rule(table, where))
             else:
                 raise RuleError(f"{where}: unknown detector {detector!r}; available: pattern, phonenumbers, "
                                 f"labelled, address")
     heading = "|".join(f"(?:{word})" for word in [*(r.words for r in rules if r.words), *names])
-    any_label = _regex(rf"\s*(?:{heading})\s*[{re.escape(separators)}]?\s*", str(RULES_FILE), re.IGNORECASE)
+    any_label = _regex(rf"\s*(?:{heading})(?:{english})\s*[{re.escape(separators)}]?\s*", str(RULES_FILE), re.IGNORECASE)
     return Ruleset(tuple(rules), checks, tuple(dict.fromkeys(r.kind for r in rules)), any_label)
 
 

@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 ROOM = 4  # a stretch of a row this many times as wide as the label is high has room for a number
 WIDE = 6
 REACH = 12  # without a table, a number takes at most this many times the height of its label
+BOX = 2  # the box for one digit is at most this many times as wide as the label is high
+BOXES = 6  # and a number has at least this many of them
 TALL = 4  # the lines above and below a cell are looked for this many times the height of its label away
 
 Span = tuple[int, int]
@@ -82,7 +84,7 @@ def _beside(label: _Label, kind: str, reading: Reading, lines: Rulings) -> list[
     if any(is_checked(kind, line.text) for line in values[:1]):
         return []
 
-    walls = _runs(lines.vertical[y0:y1, x1:].mean(axis=0) >= SPAN, x1)
+    walls = _without_boxes(_runs(lines.vertical[y0:y1, x1:].mean(axis=0) >= SPAN, x1), tall)
     if not walls:
         return _without_table(label, kind, values, others, heading, limit, reading)
     own = (x1, walls[0][0])
@@ -103,6 +105,19 @@ def _beside(label: _Label, kind: str, reading: Reading, lines: Rulings) -> list[
     if headings or not boxes:
         boxes += _under(label, kind, walls[0][0], others, lines)
     return boxes
+
+
+def _without_boxes(walls: list[Span], tall: int) -> list[Span]:
+    """The walls beside a label without those of a row of small boxes, one for each digit: they are one cell. The last
+    of them stays when no wall comes after it."""
+    gaps = [after[0] - wall[1] for wall, after in zip(walls, walls[1:])]
+    for first in range(len(gaps)):
+        last = first
+        while last < len(gaps) and gaps[last] <= BOX * tall and abs(gaps[last] - gaps[first]) <= tall // 4:
+            last += 1
+        if last - first >= BOXES:  # walls[first] to walls[last]; the first is the cell's when nothing stands before it
+            return walls[:max(first, 1)] + walls[min(last + 1, len(walls) - 1):]
+    return walls
 
 
 def _on_row(label: _Label, line: Line) -> bool:
@@ -165,7 +180,8 @@ def _cell(span: Span, y0: int, y1: int, tall: int, lines: Rulings, values: list[
     floors = [a for a0, a1 in ends for a, _ in _runs(_ruled_rows(lines, y1, y1 + TALL * tall, a0, a1), y1)[:1]]
     top = max(tops) if tops else max(y0 - tall // 2, 0)
     bottom = min(floors) if floors else min(y1 + tall // 2, lines.vertical.shape[0])
-    inside = [line.bbox for line in values if left <= (line.bbox[0] + line.bbox[2]) / 2 < right]
+    inside = [line.bbox for line in values if left <= (line.bbox[0] + line.bbox[2]) / 2 < right
+              and line.bbox[3] - line.bbox[1] <= TALL * tall]  # a taller one is no value: a seal across the row
     return (min([left, *(b[0] for b in inside)]), min([top, *(b[1] for b in inside)]),
             max([right, *(b[2] for b in inside)]), max([bottom, *(b[3] for b in inside)]))
 

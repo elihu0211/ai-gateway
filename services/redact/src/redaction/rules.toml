@@ -52,6 +52,8 @@ first_value = 10
 letter_weights = [1, 9]
 weights = [8, 7, 6, 5, 4, 3, 2, 1, 1]
 modulus = 10
+# a first letter is often read as the digit that looks like it; the check then tells whether it was that letter
+misread = { 0 = "O", 1 = "I", 2 = "Z" }
 
 [[rule]]
 kind = "tw_id"
@@ -94,6 +96,15 @@ kind = "phone"
 detector = "labelled"
 labels = ['[\u4e00-\u9fff]{0,4}?電話(?:號碼)?', '手機(?:號碼)?', "市話"]
 value = '\(?0(?=(?:\D{0,3}\d){5})(?:[\s()#·-]{0,2}[\dOIlGSBZ+]){7,14}(?![A-Za-z0-9])'
+
+# A national ID whose first letter was read as a digit: 0100657352 for O100657352. It stands after the phone numbers,
+# which are written like it and keep their name. One in ten other numbers of ten digits that begin so passes the check
+[[rule]]
+kind = "tw_id"
+detector = "pattern"
+pattern = '(?<![A-Za-z0-9])([012][12]\d{8})(?!\d)'
+check = "tw_id"
+second = "12"
 
 [[rule]]
 kind = "email"

@@ -123,6 +123,11 @@ class Forms(unittest.TestCase):
         # the label may be misread too, where the value cannot be a word
         self.assert_covers(self.found(line("健保卡號 NIII Card"), line("4135 6215 3225", x0=400)), "health_card", 400, 540)
 
+    def test_an_id_whose_first_letter_was_read_as_a_digit(self):
+        self.assertEqual(spans("證明文件號碼為0100657352，"), [("tw_id", "0100657352")])
+        self.assertEqual(spans("文號0100657353"), [])  # the check does not hold
+        self.assertEqual([kind for kind, _ in spans("電話0223456789")], ["phone"])
+
     def test_a_misread_number_in_a_column(self):
         heads = [line("姓名", y0=20), line("聯絡電話", x0=200, y0=20), line("戶籍地垃", x0=400, y0=20)]
         rows = [line(t, x0=200, y0=y, height=12) for t, y in (("0912345678", 44), ("0929G01776", 68), ("02-2+11-1360", 92))]

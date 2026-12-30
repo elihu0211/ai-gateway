@@ -109,6 +109,67 @@ class ReleaseScript(Checkout):
         self.refused("the tag was not pushed", "v1.0.0")
         self.assertEqual(self.git(self.author, "tag", "--list"), "")
 
+    def bank(self, **read_by):
+        """A question bank with one suite of each kind, read by the commits named for each group of engines."""
+        golden = self.tmp / "golden"
+        for suite, measure, split in (("forms", "lines", "dev"), ("pages", "text", "open"), ("redact", "values", "dev"),
+                                      ("held", "lines", "test")):
+            self.write(golden / "bank" / suite / "suite.json", f'{{"measure": "{measure}"}}')
+            self.write(golden / "bank" / suite / "items.jsonl", f'{{"split": "{split}"}}\n')
+        names = {"ocr": ("forms/pp-ocr", "forms/hybrid-ocr", "pages/pp-ocr", "pages/hybrid-ocr"),
+                 "redact": ("redact/pp-ocr",), "vlm": ("pages/paddleocr-vl", "pages/uzhi-ocr")}
+        for group, commits in read_by.items():
+            for commit in commits:
+                for name in names[group]:
+                    self.write(golden / "runs" / commit[:7] / f"{name}.jsonl", "{}\n")
+        self.write(self.author / "gateway/.venv/bin/uv", '#!/bin/bash\necho "$*" >>"$UV_LOG"\nexit "${WORSE:-0}"\n')
+        self.env.update(GOLDEN_DIR=str(golden), UV_LOG=str(self.tmp / "uv.log"))
+
+    def released(self, version, **extra):
+        code, output = self.run_it(version, **extra)
+        self.assertEqual(code, 0, output)
+
+    def test_a_change_to_what_reads_a_page_has_to_pass_the_question_bank(self):
+        self.released("v1.0.0")
+        first = self.main
+        self.write(self.author / "services/ocr/tests/test_x.py", "x")
+        self.write(self.author / "lib/aigw/settings.py", "x")
+        self.main = self.commit(self.author, "nothing that reads a page")
+        self.released("v1.0.1")  # no bank is needed
+        self.write(self.author / "services/ocr/uv.lock", "x")
+        self.main = self.commit(self.author, "a new library")
+
+        both = {"ocr": [first], "redact": [first]}
+        for said, read_by, worse in (("there is no question bank", None, "0"),
+                                     ("has not been read by v1.0.1", {}, "0"),
+                                     (f"has not been read by {self.main[:7]}: forms/pp-ocr", both, "0"),
+                                     ("is not shown to read as well", {"ocr": [self.main]}, "1")):
+            with self.subTest(said):
+                if read_by is not None:
+                    self.bank(**read_by)
+                code, output = self.run_it("v1.1.0", WORSE=worse)
+                self.assertEqual(code, 1, output)
+                self.assertIn(said, output)
+        self.assertNotIn("v1.1.0", self.tags())
+
+        self.bank(redact=[self.main])
+        self.released("v1.1.0")
+        # v1.0.0 stands for v1.0.1, which changed nothing that reads; `held` has only questions that are kept back
+        said = (self.tmp / "uv.log").read_text()
+        self.assertIn(f"compare {first[:7]} {self.main[:7]} --engines pp-ocr,hybrid-ocr --suites forms,pages", said)
+        self.assertIn(f"compare {first[:7]} {self.main[:7]} --engines pp-ocr --suites redact", said)
+        self.assertNotIn("paddleocr-vl", said)
+
+    def test_a_change_to_the_vision_models_is_measured_with_them_alone(self):
+        self.released("v1.0.0")
+        first = self.main
+        self.write(self.author / "services/mlx-ocr/uv.lock", "x")
+        self.main = self.commit(self.author, "a new mlx-vlm")
+        self.bank(vlm=[first, self.main])
+        self.released("v1.1.0")
+        self.assertEqual((self.tmp / "uv.log").read_text().count("compare"), 1)
+        self.assertIn("--engines paddleocr-vl,uzhi-ocr --suites pages", (self.tmp / "uv.log").read_text())
+
     def test_deploys_on_the_server_and_reports_how_it_went(self):
         good = "ok 2026-01-02 12:00:00 v1.0.0: updated to abc1234"
         code, output = self.run_it("v1.0.0", "me@server", JOB_SAYS=good)

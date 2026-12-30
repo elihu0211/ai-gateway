@@ -173,9 +173,10 @@ flowchart TB
       S["每個服務一個<br/>ocr、redact、mlx-ocr"]
       B["backup<br/>每天 03:30"]
       U["update，選用<br/>每天 04:30"]
+      M["monitor，選用<br/>每 15 分鐘"]
     end
     DB[("PostgreSQL<br/>brew services")]
-    K["登入 Keychain<br/>四筆密鑰"]
+    K["登入 Keychain<br/>密鑰"]
     F["models/、logs/、backups/"]
     H["GPU（Metal）<br/>Neural Engine"]
   end
@@ -188,6 +189,7 @@ flowchart TB
   G --> S
   G --> DB
   B --> DB
+  M -->|"成功或失敗"| HB["外部心跳服務"]
   G --> K
   S --> F
   S --> H
@@ -252,7 +254,7 @@ OCR 管線為什麼這樣分工見[雙讀架構](../../services/ocr/docs/ARCHITE
 - **三個行程池。** 快的工作、雙讀、完整版分開排隊，慢的解碼不擋印刷頁。`full` 滿了或行程當掉時，`hybrid-ocr` 回雙讀結果並保留標記，不回錯誤。
 - **一個工作者一個程序。** 當掉、卡住（`OCR_JOB_TIMEOUT`）或用太多記憶體，只損失一個工作；該程序換新，HTTP 服務照常回應。啟動時載入模型失敗的程序也會換新，最多兩次、一次一個。
 - **MB 數也有上限。** 佇列只數件數，但 1.9 KB 的 PDF 就能讓一個程序用到 700 MB，等待中的 119 件請求也可能每件 32 MB。所以服務每秒讀 10 次工作中程序的記憶體，超過上限就換掉；請求內文則在讀取之前先預留記憶體。讀的是 `phys_footprint`，它包含 GPU 記憶體，常駐大小（RSS）不含。`RLIMIT_AS` 試過兩種惡意 PDF，只擋得住一種（查證於 2026-12）。
-- **呼叫端走了就不做。** 等待中斷線的請求直接丟棄。
+- **呼叫端走了就不做。** 呼叫端斷線時，閘道結束它對服務的呼叫（`cancel_on_disconnect`），服務把還在排隊的工作丟掉。已經在讀的頁面會讀完。
 - **併批。** 同時在等的爭議行併成一次解碼呼叫，上限 `OCR_BATCH_LINES`，同尺寸的裁圖共用一批。
 - **不冷卻。** LiteLLM 預設把失敗的後端暫停一段時間。這裡每個模型只有一個後端，暫停等於全部拒絕。
 
@@ -454,7 +456,7 @@ launchd 只在程式結束時重啟它，而 wireproxy 在通道斷死時仍在�
 
 `scripts/setup.sh` 透過 `scripts/build-native.sh` 編譯，並把原始碼的 SHA-256 寫進函式庫。沒有第二份實作：缺函式庫，或函式庫是別的原始碼編的，OCR 服務不會啟動，並說明該執行哪支腳本；`setup.sh` 也會失敗，讓 `update.sh` 退回舊版。`/health` 的 `native` 列出編譯版本與各運算。
 
-面對多專案並行流量，`WorkerPool` 以 Deficit Round Robin（DRR）依 `tenant_from_headers()` 公平輪詢派工（優先序：`X-Project-Id` > `X-Tenant-Id` > `X-LiteLLM-User-Id` > `X-Forwarded-User` > 雜湊 `Authorization` > `"default"`）；非同步 PDF `PoolReader` 則以 `doc:<id>` 分派，讓大份 PDF 逐頁交錯而不餓死單頁請求。`Lane.admit()` 直接透過 `libSystem.sysctlbyname` 讀取 `kern.memorystatus_vm_pressure_level`，在 critical 記憶體壓力時提前以 `Overloaded` 退流，防止統一記憶體跌入 Swap。
+`WorkerPool` 以 Deficit Round Robin（DRR）依 `tenant_from_headers()` 公平輪詢派工（優先序：`X-Project-Id` > `X-Tenant-Id` > `X-LiteLLM-User-Id` > `X-Forwarded-User` > 雜湊 `Authorization` > `"default"`）；非同步 PDF `PoolReader` 則以 `doc:<id>` 分派，讓大份 PDF 逐頁交錯而不餓死單頁請求。閘道不把呼叫端的這些標頭或身分轉給服務，所以經閘道的同步請求全算同一個租戶、同一優先序，輪詢只對直接呼叫本機服務的程式有作用。`Lane.admit()` 直接透過 `libSystem.sysctlbyname` 讀取 `kern.memorystatus_vm_pressure_level`，在 critical 記憶體壓力時提前以 `Overloaded` 退流，防止統一記憶體跌入 Swap。
 
 針對混合難度文件，`auto-ocr` 提供雙階段路由（`services/ocr/src/pipeline/router.py` 與 `worker.py`）：前檢若為 `blurry_fax`，直轉 `:8004` 的 `paddleocr-vl`，此時 `lines` 是空的。其餘頁面先走 `pp-ocr`，再於 `low_quality`、`blurry_fax`、`vertical_layout` 或 `low_line_confidence`（信心低於 0.50 的行占全頁字數一成以上）時升級。整頁中位信心偏低本身不升級：在 MDPBench 公開頁上，原本只因中位信心低於 0.88 而改送的 10 頁，模型的字元錯誤率是 8.8 %，`pp-ocr` 是 6.6 %；比對前把標準答案與兩邊輸出的 LaTeX 記號都去掉則是 2.6 % 對 4.1 %，但模型交回的文字就帶著這些記號（量測於 M4 Pro，2026-12）。直書比例看的是整頁轉正後的行，橫躺著拍的橫書頁面不算直書。送給 VLM 的是管線讀的那一頁（轉正、RGB、8 位元、透明底鋪在紙上、淡或暗的色階拉開），不是原始檔。升級成功時整頁 `text` 換成 VLM 輸出；後檢升級仍保留 `pp-ocr` 的行框。`document.v1` 的 `warnings` 會說這一頁是模型寫的（`vision_model_text`），或該送模型但沒拿到回答（`vision_model_failed`）。`:8004` 不通、太忙或超過 120 秒沒回、回答是空的，或寫到 `MLX_OCR_MAX_TOKENS` 被截斷時，退回 `pp-ocr`；文件 API 存下的就是這份結果，不會再送一次。浮水印不另外判斷：它的灰階和灰紙、陰影、摺痕分不開，有浮水印的頁面和其他頁一樣，看品質與辨識結果決定是否升級。
 

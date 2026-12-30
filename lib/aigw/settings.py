@@ -63,7 +63,7 @@ Url = Annotated[str, Address()]
 
 @dataclass(frozen=True)
 class Gateway:
-    """The gateway, the updates and the backup job. Only the scripts use them, so Python only checks them."""
+    """The gateway, the updates and the backup and monitor jobs. Only the scripts use them, so Python only checks them."""
 
     gateway_host: str
     gateway_port: Port
@@ -85,6 +85,8 @@ class Gateway:
     backup_dir: Path
     backup_keep: Positive
     log_max_mb: Positive
+    monitor_minutes: Positive
+    monitor_min_free_gb: Count
     pgport: Port
 
 

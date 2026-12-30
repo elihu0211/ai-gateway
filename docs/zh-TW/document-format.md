@@ -242,7 +242,6 @@ curl -s http://127.0.0.1:8002/v1/redact -F file=@scan.png -F entities=tw_id,phon
 不採用：
 
 - **網址或雲端儲存路徑送檔：** 伺服器會被指使去連外，資料也會離開本機。
-- **webhook：** 需要對外連線，SSE 已經夠用。
 - **詞層階層：** 中文沒有詞界。
 
 ## 尚未做

@@ -41,6 +41,8 @@
 | `LOG_MAX_MB` | 20 | 紀錄超過這個大小就由備份工作輪替 |
 | `BACKUP_DIR` | `~/Library/Application Support/macos-ai-gateway/backups` | 資料庫備份 |
 | `BACKUP_KEEP` | 14 | 保留最近幾份資料庫備份 |
+| `MONITOR_MINUTES` | 15 | [`monitor` 工作](operations.md#告警)幾分鐘檢查一次；改了執行 `service.sh install` |
+| `MONITOR_MIN_FREE_GB` | 20 | 磁碟剩餘低於這個 GB 數時，`monitor` 回報失敗 |
 
 ### OCR 服務
 
@@ -156,10 +158,11 @@ Apple Silicon 原生 MLX BF16 VLM 服務（`services/mlx-ocr/`，`paddleocr-vl` 
 | `scripts/wireguard.sh` | 前景執行 WireGuard；加 `--check` 只檢查設定檔 |
 | `scripts/documents-key.sh` | 發一把或授權一把能用文件 API 的金鑰 |
 | `scripts/webhook.sh` | 登記、列出、移除與測試文件完成的 [webhook](documents-api.md#webhook) |
+| `scripts/monitor.sh` | 檢查伺服器是否正常並回報心跳，`monitor` 工作執行的就是它 |
 | `services/<name>/smoke.py <埠>` | 每個引擎實際推論一次 |
 | `services/redact/evaluate.py` | 量去識別化的[召回率](redact-spec.md#召回率)：`generate` 產生虛構個資的頁面，`score` 逐類計分 |
 | `services/ocr/fetch.sh` | 下載固定版本的 PP-OCRv6、方向、版面、表格、SikaDeer-Flash 與 SikaDeer-OCR 模型並核對雜湊，少一個就失敗；`setup.sh` 會呼叫 |
-| `services/mlx-ocr/fetch.sh` | 下載 PaddleOCR-VL 與 Uzhi-OCR 模型（未固定版本，也不核對雜湊）；`setup.sh` 會呼叫 |
+| `services/mlx-ocr/fetch.sh` | 下載固定版本的 PaddleOCR-VL 與 Uzhi-OCR 模型並核對雜湊；`setup.sh` 會呼叫 |
 | `services/ocr/bench.py` | 壓測：`bench.py <模型> <影像>... -c 併發 -n 請求數` |
 | `services/ocr/client.py` | 呼叫範例：`client.py <模型> <影像或 PDF> [task]` |
 
@@ -186,6 +189,8 @@ Apple Silicon 原生 MLX BF16 VLM 服務（`services/mlx-ocr/`，`paddleocr-vl` 
 | `LITELLM_DATABASE_URL` | `setup.sh` | 資料庫連線字串 |
 | `HF_TOKEN` | 你自己 | 只有下載權重時用 |
 | `WIREGUARD_PRIVATE_KEY` | 你自己 | 這台 Mac 的 WireGuard 私鑰，只有用 WireGuard 時才有 |
+| `MONITOR_API_KEY` | 你自己 | [告警](operations.md#告警)經閘道檢查用的虛擬金鑰，只給 `apple-vision` |
+| `HEARTBEAT_URL` | 你自己 | [告警](operations.md#告警)的心跳網址；有它才會裝 `monitor` 工作 |
 
 ## 檔案位置
 

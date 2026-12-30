@@ -66,6 +66,12 @@ class AlertTests(unittest.TestCase):
         self.assertTrue(any("rejected increased" in a for a in alerts))
 
 
+class LaneTests(unittest.TestCase):
+    def test_the_time_of_a_job_is_read_from_what_a_service_reports(self):
+        stats = {"slots": 1, "queue": 2, "pending": 1, "done": 3, "rejected": 0, "seconds": 1.2345}
+        self.assertEqual(soak.extract_lanes({"lanes": {"fast": stats}})["fast"].avg_s, 1.234)
+
+
 class SummaryTests(unittest.TestCase):
     def test_summarize_deltas(self):
         s1 = soak.Sample(

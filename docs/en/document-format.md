@@ -242,7 +242,6 @@ Within `document.v1` fields are only added and never change meaning; a change of
 Not taken:
 
 - **Input by URL or cloud storage path:** the server could be made to connect out, and data would leave the machine.
-- **Webhooks:** they need outbound connections, and SSE is enough.
 - **A word level:** Chinese has no word boundaries.
 
 ## Not done yet

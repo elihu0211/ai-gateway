@@ -41,6 +41,8 @@ The types and limits are in [`lib/aigw/settings.py`](../../lib/aigw/settings.py)
 | `LOG_MAX_MB` | 20 | The backup job rotates a log larger than this |
 | `BACKUP_DIR` | `~/Library/Application Support/macos-ai-gateway/backups` | Database backups |
 | `BACKUP_KEEP` | 14 | Database backups kept, the latest ones |
+| `MONITOR_MINUTES` | 15 | How often the [`monitor` job](operations.md#alerts) looks, in minutes; takes effect with `service.sh install` |
+| `MONITOR_MIN_FREE_GB` | 20 | Below this much free disk, in GB, `monitor` reports a failure |
 
 ### OCR service
 
@@ -156,10 +158,11 @@ See the [Documents API](documents-api.md).
 | `scripts/wireguard.sh` | Runs WireGuard in the foreground; `--check` only checks the configuration |
 | `scripts/documents-key.sh` | Makes, or grants access to, a key for the documents API |
 | `scripts/webhook.sh` | Registers, lists, removes and tests the [webhooks](documents-api.md#webhooks) of finished documents |
+| `scripts/monitor.sh` | Checks that the server does its job and tells the heartbeat; what the `monitor` job runs |
 | `services/<name>/smoke.py <port>` | One real inference per engine |
 | `services/redact/evaluate.py` | Measures the [recall](redact-spec.md#recall) of de-identification: `generate` draws pages of invented data, `score` counts per kind |
 | `services/ocr/fetch.sh` | Downloads the PP-OCRv6, orientation, layout, table, SikaDeer-Flash and SikaDeer-OCR models at pinned revisions, checks their hashes and fails when one is missing; `setup.sh` calls it |
-| `services/mlx-ocr/fetch.sh` | Downloads the PaddleOCR-VL and Uzhi-OCR models (no pinned revision or hash); `setup.sh` calls it |
+| `services/mlx-ocr/fetch.sh` | Downloads the PaddleOCR-VL and Uzhi-OCR models at pinned revisions and checks their hashes; `setup.sh` calls it |
 | `services/ocr/bench.py` | Load test: `bench.py <model> <images>... -c concurrency -n requests` |
 | `services/ocr/client.py` | Example client: `client.py <model> <image or PDF> [task]` |
 
@@ -186,6 +189,8 @@ See the [Documents API](documents-api.md).
 | `LITELLM_DATABASE_URL` | `setup.sh` | Database connection string |
 | `HF_TOKEN` | You | Only for downloading the weights |
 | `WIREGUARD_PRIVATE_KEY` | You | The WireGuard private key of this Mac, only there when you use WireGuard |
+| `MONITOR_API_KEY` | You | Virtual key for the check through the gateway of [alerts](operations.md#alerts), allowed `apple-vision` only |
+| `HEARTBEAT_URL` | You | Heartbeat address for [alerts](operations.md#alerts); the `monitor` job is installed only with it |
 
 ## File locations
 

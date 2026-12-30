@@ -47,13 +47,62 @@ OCR_API_KEY=unused OCR_BASE_URL=http://127.0.0.1:8001/v1 uv run --project servic
 uv run --project services/ocr python services/ocr/comparison/golden.py --models hybrid-ocr,pp-ocr,paddleocr-vl,uzhi-ocr
 ```
 
-Nothing here sends alerts. Point an uptime monitor at the public `/health/liveliness`; it does not cover the database, whose state is in `/health/readiness`, open on the server itself only. Check now and then that new backups appear.
+For automatic checks and notification, see [Alerts](#alerts).
+
+## Alerts
+
+The `monitor` job runs `scripts/monitor.sh` every 15 minutes (`MONITOR_MINUTES`) and tells an external heartbeat service whether all is well. A heartbeat that stops is reported too, so a power cut, a crash or nobody being logged in also shows. A failure is reported when any of these does not hold:
+
+- `healthcheck.sh` passes: gateway readiness, `/health` of every service, a real recognition with every engine.
+- With a monitoring key stored, a recognition through the gateway with it works: the way callers come.
+- The GPU inference process has not stopped (`inference` in the OCR `/health`). The service keeps answering without it, on the CPU and much slower.
+- At least `MONITOR_MIN_FREE_GB` (20 GB) of disk is free.
+- There is a database backup from the last 26 hours.
+- With automatic updates on, the last one did not fail and was not cut off.
+
+Nothing is sent while an update, an install or a restart command runs; a check that falls before the models have loaded again may report one failure. Which check failed is in `~/Library/Logs/macos-ai-gateway/monitor.log`; only success or failure leaves the machine. A queue so full that a smoke test gets a 429 counts as a failure.
+
+### Turn alerts on
+
+1. Make a check at a heartbeat service and take its address. The script follows [Healthchecks](https://healthchecks.io/docs/signaling_failures/): success calls the address, failure calls `address/fail`. Set a period of 15 minutes and a grace time of 30, and have it notify a mailbox or chat that you read.
+2. Whoever has the address can report for this server, so it goes into the Keychain (over SSH, `security unlock-keychain` first):
+
+```bash
+read -rs "URL?HEARTBEAT_URL: " && echo && printf 'add-generic-password -a "%s" -s HEARTBEAT_URL -U -w "%s"\n' "$USER" "$URL" | security -i; unset URL
+```
+
+3. Reinstall the services (a short interruption). The `monitor` job is installed only when the Keychain has the address:
+
+```bash
+scripts/service.sh install
+```
+
+4. Give the monitor a virtual key of its own: make one under **Virtual Keys** in the Admin UI with `apple-vision` as its only model, and store it in the Keychain. Without it the check through the gateway is left out:
+
+```bash
+read -rs "KEY?MONITOR_API_KEY: " && echo && printf 'add-generic-password -a "%s" -s MONITOR_API_KEY -U -w "%s"\n' "$USER" "$KEY" | security -i; unset KEY
+```
+
+5. Run it once and see that the heartbeat service got it:
+
+```bash
+scripts/monitor.sh
+```
+
+### Watch from outside
+
+`monitor` runs on the server and cannot see whether the way in works. Set up two more things outside the machine:
+
+- An HTTP monitor on the public `/health/liveliness`. It does not cover the database.
+- With Cloudflare Tunnel, the [Tunnel Health Alert](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/monitor-tunnels/notifications/) under Notifications in Cloudflare.
 
 ## Update
 
 ```bash
 scripts/update.sh
 ```
+
+Where `allowed_signers` names who may sign a release (step 2 of [turning automatic updates on](#turn-it-on)), this deploys the newest signed release only, as `--release` does. Without the list it deploys the newest commit of `main`. To deploy a commit that is not released yet on a server with the list, use `scripts/update.sh --main`: no signature is checked and the [quality gate](#quality-gate) is passed by.
 
 ```mermaid
 ---
@@ -150,11 +199,51 @@ It signs a tag on the newest commit of `main`, pushes it, starts the server's `u
 
 Without a server it only releases, and the server deploys at 04:30.
 
+#### Quality gate
+
+When code or dependencies that can change a reading differ from the release before, `release.sh` first compares both versions with `golden compare` and signs only if that passes. There are three groups, and only a group that changed is measured:
+
+| Changed (tests, examples and `*.md` aside; the `uv.lock` files count) | Measured with | Suites (`dev` and `open` only) |
+| :--- | :--- | :--- |
+| `services/ocr/`, `lib/` | `pp-ocr`, `hybrid-ocr` | All but `redact` |
+| `services/redact/`, `services/ocr/`, `lib/` | De-identification reading with `pp-ocr` | `redact` |
+| `services/mlx-ocr/`, `lib/aigw/images.py` | `paddleocr-vl`, `uzhi-ocr` | Those scored as a whole page (`cjk`, `mdpbench`) |
+
+It needs the question bank repository `ocr-golden` (private) beside this one, or wherever `GOLDEN_DIR` says. Both versions need readings of every suite of the group; one missing, or one that got worse, stops the release. A reading is named by its commit, and commits with the same code for the group stand in for each other, so what was measured on a branch before a squash merge, or on a release that changed no reading, is not measured again.
+
+To measure a commit (the tag of the release before is measured the same way if it never was), first make a checkout of it:
+
+```bash
+git worktree add --detach ../gate <commit>
+```
+
+```bash
+(cd ../gate && uv sync --locked --project services/ocr && scripts/build-native.sh)
+```
+
+The OCR group needs no running service:
+
+```bash
+(cd ../ocr-golden && uv run golden run --tree ../gate --engines pp-ocr,hybrid-ocr)
+```
+
+De-identification and MLX are measured on running services: have them run that commit (see [run in the foreground](development.md#run-in-the-foreground)); `--version` is what `git rev-parse --short=7 <commit>` says:
+
+```bash
+(cd ../ocr-golden && uv run golden run --service http://127.0.0.1:8002 --version <short-commit> --suites redact)
+```
+
+```bash
+(cd ../ocr-golden && uv run golden run --service http://127.0.0.1:8004 --version <short-commit> --engines paddleocr-vl,uzhi-ocr --suites cjk,mdpbench --at-once 1)
+```
+
+Commit the readings to `ocr-golden`. A server with `allowed_signers` is covered by the gate, because `update.sh` takes only signed releases there; `update.sh --main`, and a server without `allowed_signers`, deploy the newest commit of `main` that passed CI, without a signature and without it.
+
 The server only looks at the tag with the highest version. Names such as `v1.0.0-rc1` or `client-v0.1.0` do not count. A `v*` tag cannot be moved or deleted once it is pushed; to correct a mistake, release the next version number.
 
 ### See the result
 
-`last automatic update` in `scripts/service.sh status` is the result of the latest run; the whole run is in `~/Library/Logs/macos-ai-gateway/update.log`. A failure sends no notice, so look for it.
+`last automatic update` in `scripts/service.sh status` is the result of the latest run; the whole run is in `~/Library/Logs/macos-ai-gateway/update.log`. With [alerts](#alerts) on, a failure is reported; without them, look for yourself.
 
 | Message | Meaning | What to do |
 | :--- | :--- | :--- |
@@ -276,6 +365,23 @@ With WireGuard, install it and make a new key on the new machine as in [Use Wire
 ## Upgrade dependencies
 
 Do it on a development machine, see [Development](development.md#upgrade-litellm); after pushing, the server only runs `scripts/update.sh`.
+
+## Patch deadlines
+
+macOS does not install updates by itself on this server, and Dependabot does not see what Homebrew installed, so these need a schedule.
+
+| Severity | Deadline |
+| :--- | :--- |
+| Exploited already; or critical or high in a public entry (LiteLLM, `cloudflared`) | 3 days. If it cannot be fixed, close the public entry first |
+| Other critical and high | 14 days |
+| All other updates | A monthly maintenance window |
+
+| Component | Where to watch | Also (checked 2026-12) | Update on the server |
+| :--- | :--- | :--- | :--- |
+| LiteLLM and Python dependencies | [Advisories](https://github.com/BerriAI/litellm/security/advisories), Dependabot | [1.120 LTS](https://docs.litellm.ai/docs/enterprise/version_support) is planned for about 2027-01-26; follow the LTS line from then | [Upgrade](development.md#upgrade-litellm) on the development side, then `scripts/update.sh --release` |
+| `cloudflared` | [Releases](https://github.com/cloudflare/cloudflared/releases) | Only versions within a year of the newest are [supported](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) | `brew upgrade cloudflared`, then `launchctl kickstart -k gui/$(id -u)/com.cloudflare.cloudflared` |
+| PostgreSQL | [Versioning policy](https://www.postgresql.org/support/versioning/) | Version 18 is supported until 2030-11-14 | `brew upgrade postgresql@18`, then `brew services restart postgresql@18` |
+| macOS | [Apple security releases](https://support.apple.com/100100) | | `softwareupdate -l`, `sudo softwareupdate -i -a -R` (restarts; somebody has to be able to unlock and log in) |
 
 ## Uninstall
 

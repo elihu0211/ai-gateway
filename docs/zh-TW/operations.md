@@ -47,13 +47,62 @@ OCR_API_KEY=unused OCR_BASE_URL=http://127.0.0.1:8001/v1 uv run --project servic
 uv run --project services/ocr python services/ocr/comparison/golden.py --models hybrid-ocr,pp-ocr,paddleocr-vl,uzhi-ocr
 ```
 
-這裡沒有任何告警。用外部監控盯公開的 `/health/liveliness`；它不含資料庫，資料庫的狀態看伺服器本機的 `/health/readiness`。並不時確認有新的備份檔。
+自動檢查與通知見[告警](#告警)。
+
+## 告警
+
+`monitor` 工作每 15 分鐘（`MONITOR_MINUTES`）執行一次 `scripts/monitor.sh`，把成功或失敗回報給外部的心跳服務。心跳停了也會通知，所以斷電、當機、沒登入都抓得到。下列任一項不成立就回報失敗：
+
+- `healthcheck.sh` 通過：閘道 readiness、各服務 `/health`、每個引擎實際辨識一次。
+- 放了監控金鑰時，經閘道用它辨識一次（呼叫端實際走的路）。
+- GPU 推論行程沒有停掉（OCR `/health` 的 `inference`）。停掉時服務照常回應，但改用 CPU，慢很多。
+- 磁碟剩餘不少於 `MONITOR_MIN_FREE_GB`（20 GB）。
+- 26 小時內有資料庫備份。
+- 開著自動更新時，上一次更新沒有失敗或中斷。
+
+更新、安裝與重啟指令執行期間不回報；重啟後模型還沒載完就輪到檢查時，可能回報一次失敗。哪一項沒過寫在 `~/Library/Logs/macos-ai-gateway/monitor.log`，送出去的只有成功或失敗。佇列滿到冒煙測試收到 429 也算失敗。
+
+### 開啟
+
+1. 在心跳服務建一個檢查，取得它的網址。腳本照 [Healthchecks](https://healthchecks.io/docs/signaling_failures/) 的慣例：成功呼叫網址，失敗呼叫 `網址/fail`。週期設 15 分鐘，寬限 30 分鐘，通知方式設成你會看到的信箱或通訊軟體。
+2. 網址拿得到就能冒充這台伺服器回報，所以放 Keychain（透過 SSH 時先 `security unlock-keychain`）：
+
+```bash
+read -rs "URL?HEARTBEAT_URL: " && echo && printf 'add-generic-password -a "%s" -s HEARTBEAT_URL -U -w "%s"\n' "$USER" "$URL" | security -i; unset URL
+```
+
+3. 重裝服務（會中斷片刻）。Keychain 裡有網址時才會裝 `monitor` 工作：
+
+```bash
+scripts/service.sh install
+```
+
+4. 給監控一把自己的虛擬金鑰：在管理介面 **Virtual Keys** 建一把，**Models** 只選 `apple-vision`，存進 Keychain。沒放就略過經閘道的檢查：
+
+```bash
+read -rs "KEY?MONITOR_API_KEY: " && echo && printf 'add-generic-password -a "%s" -s MONITOR_API_KEY -U -w "%s"\n' "$USER" "$KEY" | security -i; unset KEY
+```
+
+5. 立刻跑一次，確認心跳服務收到：
+
+```bash
+scripts/monitor.sh
+```
+
+### 從外面看
+
+`monitor` 在伺服器上，看不到對外的路是否通。另外在機器外設兩項：
+
+- HTTP 監控打公開的 `/health/liveliness`。它不含資料庫。
+- 用 Cloudflare Tunnel 時，在 Cloudflare 的 Notifications 開 [Tunnel Health Alert](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/monitor-tunnels/notifications/)。
 
 ## 更新
 
 ```bash
 scripts/update.sh
 ```
+
+`allowed_signers` 列了誰能簽版本（見[自動更新](#開啟)第 2 步）的伺服器，它只部署最新的已簽署版本，和 `--release` 相同。沒有這份清單時，部署 `main` 上最新的提交。要在有清單的伺服器上部署還沒發版的提交，用 `scripts/update.sh --main`：不驗簽章，也沒經過[品質關卡](#品質關卡)。
 
 ```mermaid
 ---
@@ -150,11 +199,51 @@ scripts/release.sh v1.0.0 <帳號>@<伺服器>
 
 不加伺服器就只發布，由伺服器在 04:30 部署。
 
+#### 品質關卡
+
+自上一版以來會影響讀法的程式或相依有改到時，`release.sh` 先用 `golden compare` 比較兩版，通過才簽標籤。分三組，只量有改到的那組：
+
+| 有改到（測試、範例、`*.md` 除外，`uv.lock` 算在內） | 用什麼量 | 哪些題組（只算 `dev`、`open`） |
+| :--- | :--- | :--- |
+| `services/ocr/`、`lib/` | `pp-ocr`、`hybrid-ocr` | `redact` 以外全部 |
+| `services/redact/`、`services/ocr/`、`lib/` | `pp-ocr` 讀頁面的去識別化 | `redact` |
+| `services/mlx-ocr/`、`lib/aigw/images.py` | `paddleocr-vl`、`uzhi-ocr` | 整頁計分的（`cjk`、`mdpbench`） |
+
+需要旁邊的題庫倉庫 `ocr-golden`（私有；別的位置用 `GOLDEN_DIR` 指定）。上一版與新版都要有該組題組的全部讀法，缺一個或有一項變差就停。讀法的版本名稱是提交編號；該組程式相同的提交可以互相代用，所以 squash 合併前在分支上量的、或沒改到讀法的版本，都不用重量。
+
+量一個提交（上一版沒量過時，用同樣方式量它的標籤）。先建一份那個提交的 checkout：
+
+```bash
+git worktree add --detach ../gate <提交>
+```
+
+```bash
+(cd ../gate && uv sync --locked --project services/ocr && scripts/build-native.sh)
+```
+
+OCR 組不用啟動服務：
+
+```bash
+(cd ../ocr-golden && uv run golden run --tree ../gate --engines pp-ocr,hybrid-ocr)
+```
+
+去識別化與 MLX 組要對執行中的服務量：讓相關服務跑那個提交（見[前景執行](development.md#前景執行)），`--version` 填 `git rev-parse --short=7 <提交>` 的結果：
+
+```bash
+(cd ../ocr-golden && uv run golden run --service http://127.0.0.1:8002 --version <提交編號> --suites redact)
+```
+
+```bash
+(cd ../ocr-golden && uv run golden run --service http://127.0.0.1:8004 --version <提交編號> --engines paddleocr-vl,uzhi-ocr --suites cjk,mdpbench --at-once 1)
+```
+
+讀法提交進 `ocr-golden`。設了 `allowed_signers` 的伺服器，`update.sh` 只部署簽過的版本，所以受這道關卡保護；`update.sh --main` 與沒有 `allowed_signers` 的伺服器部署 `main` 上 CI 通過的提交，不驗簽章，也沒經過它。
+
 伺服器只看版本號最大的那個標籤；`v1.0.0-rc1`、`client-v0.1.0` 這類名稱不算。`v*` 標籤推上去後不能改也不能刪，弄錯就用下一個版本號重發。
 
 ### 看結果
 
-`scripts/service.sh status` 的 `last automatic update` 是最近一次的結果，完整過程在 `~/Library/Logs/macos-ai-gateway/update.log`。失敗時沒有通知，要自己看。
+`scripts/service.sh status` 的 `last automatic update` 是最近一次的結果，完整過程在 `~/Library/Logs/macos-ai-gateway/update.log`。開了[告警](#告警)，失敗會通知；沒開就要自己看。
 
 | 訊息 | 意思 | 怎麼辦 |
 | :--- | :--- | :--- |
@@ -276,6 +365,23 @@ cloudflared service uninstall
 ## 升級相依
 
 在開發端做，見[開發](development.md#升級-litellm)；推送後伺服器只執行 `scripts/update.sh`。
+
+## 修補期限
+
+伺服器關掉了 macOS 自動安裝，Homebrew 裝的元件 Dependabot 也看不到，要自己排。
+
+| 嚴重程度 | 期限 |
+| :--- | :--- |
+| 已被利用；或公開入口（LiteLLM、`cloudflared`）的重大、高風險漏洞 | 3 天。修不了就先關掉公開入口 |
+| 其他重大、高風險漏洞 | 14 天 |
+| 其餘更新 | 每月一次的維護時段 |
+
+| 元件 | 看哪裡 | 另有的限制（查證於 2026-12） | 在伺服器更新 |
+| :--- | :--- | :--- | :--- |
+| LiteLLM 與 Python 相依 | [安全公告](https://github.com/BerriAI/litellm/security/advisories)、Dependabot | [1.120 LTS](https://docs.litellm.ai/docs/enterprise/version_support) 預計 2027-01-26 前後推出，屆時改跟 LTS 線 | 開發端[升級](development.md#升級-litellm)後 `scripts/update.sh --release` |
+| `cloudflared` | [發布頁](https://github.com/cloudflare/cloudflared/releases) | 只[支援](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/)最新版一年內的版本 | `brew upgrade cloudflared`，再 `launchctl kickstart -k gui/$(id -u)/com.cloudflare.cloudflared` |
+| PostgreSQL | [版本政策](https://www.postgresql.org/support/versioning/) | 第 18 版支援到 2030-11-14 | `brew upgrade postgresql@18`，再 `brew services restart postgresql@18` |
+| macOS | [Apple 安全性發布](https://support.apple.com/100100) | | `softwareupdate -l`、`sudo softwareupdate -i -a -R`（會重開機，要有人能解鎖登入） |
 
 ## 移除
 

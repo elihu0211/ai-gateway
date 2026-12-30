@@ -192,7 +192,7 @@ def extract_lanes(ocr_health: dict[str, Any] | None) -> dict[str, LaneSnapshot]:
     for name, info in raw_lanes.items():
         if not isinstance(info, dict):
             continue
-        avg_val = info.get("avg_s")
+        avg_val = info.get("seconds")  # lib/aigw/queueing.py, Lane.stats
         avg_s = float(avg_val) if isinstance(avg_val, (int, float)) else None
         lanes[str(name)] = LaneSnapshot(
             pending=int(info.get("pending", 0) or 0),

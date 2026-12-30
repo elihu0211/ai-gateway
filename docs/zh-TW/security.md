@@ -151,12 +151,12 @@ LiteLLM 有兩個環境變數會讓內容開始被記錄，所以 `settings.env`
 
 | 擋什麼 | 預設 | 設定 |
 | :--- | :--- | :--- |
-| 閘道同時處理的請求 | 64 件，另外 64 件等待且不讀內文 | `GATEWAY_MAX_REQUESTS` |
+| 閘道同時處理的請求 | 128 件，另外 128 件等待且不讀內文 | `GATEWAY_MAX_REQUESTS` |
 | 請求內文／上傳文件 | 32 MB／50 MB | `OCR_MAX_BODY_MB`、`DOCUMENTS_MAX_MB` |
-| 同一個服務的請求內文合計 | 2 GB，超過回 429 | `OCR_BODY_BUDGET_MB`、`REDACT_BODY_BUDGET_MB` |
+| 同一個服務的請求內文合計 | OCR 4 GB、去識別化 2 GB，超過回 429 | `OCR_BODY_BUDGET_MB`、`REDACT_BODY_BUDGET_MB` |
 | 影像 | 5,000 萬像素 | `OCR_MAX_MEGAPIXELS`、`REDACT_MAX_MEGAPIXELS` |
 | PDF 頁數 | OCR 200 頁、去識別化 20 頁 | `DOCUMENTS_MAX_PAGES`、`REDACT_MAX_PAGES` |
-| 等待的工作 | fast 64、dual 32、full 16 | `OCR_QUEUE_FAST` 等 |
+| 等待的工作 | fast 128、dual 64、full 32 | `OCR_QUEUE_FAST` 等 |
 | 未完成的文件 | 每人 20 件、全部 100 件 | `DOCUMENTS_MAX_ACTIVE_JOBS`、`DOCUMENTS_MAX_QUEUED_JOBS` |
 | 單件工作的時間 | OCR 300 秒、去識別化 900 秒 | `OCR_JOB_TIMEOUT`、`REDACT_JOB_TIMEOUT` |
 | 單一工作行程的記憶體 | fast 與去識別化 4 GB、dual 5 GB、完整版模型 14 GB | `OCR_FAST_MAX_MEMORY_MB` 等 |

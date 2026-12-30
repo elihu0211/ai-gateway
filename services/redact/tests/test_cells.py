@@ -48,7 +48,8 @@ class Cells(unittest.TestCase):
         cell = (222, 102, 520, 160)
         for value in ([], [text("Λ12З45", 240, 118)], [text("看不清楚", 240, 118)]):
             with self.subTest(value=value and value[0]["text"]):
-                [(kind, box)] = found(table(), LABEL, *value)
+                # what was read there may be listed as well; the cell is listed last
+                *_, (kind, box) = found(table(), LABEL, *value)
                 self.assertEqual(kind, "tw_id")
                 self.assert_fills(box, cell)
                 self.assert_inside(box, (220, 100, 521, 161))
@@ -130,6 +131,21 @@ class Cells(unittest.TestCase):
         [(kind, box)] = found(table(columns=columns, rows=(40, 100)), text("身分證字號", 30, 58))
         self.assertEqual(kind, "tw_id")
         self.assert_fills(box, (222, 42, 700, 100))
+
+    def test_a_column_is_followed_down_a_page_that_is_not_straight(self):
+        # the walls of the last row stand 10 pixels to the side of those of the first
+        image = Image.new("RGB", (1000, 1100), "white")
+        draw = ImageDraw.Draw(image)
+        rows = range(40, 1041, 80)
+        for x in (20, 220, 520, 900):
+            draw.line((x, 40, x - 10, 1000), fill="black", width=3)
+        for y in rows:
+            draw.line((10, y, 900, y), fill="black", width=2)
+        lines = [text("姓名", 60, 70), text("身分證字號", 240, 70), text("地址", 560, 70)]
+        lines += [text("I190991542", 236, y + 30) for y in list(rows)[1:-2]]
+        boxes = [f.box for f in analyze(image, reading(*lines, width=1000, height=1100), IDS)]
+        for y in list(rows)[1:-2]:
+            self.assertTrue(any(b[0] <= 236 and b[2] >= 416 and b[1] <= y + 30 and b[3] >= y + 54 for b in boxes), y)
 
     def test_a_seal_across_the_row_does_not_make_the_cell_taller(self):
         seal = line("試專", x0=400, y0=20, step=60, height=170)

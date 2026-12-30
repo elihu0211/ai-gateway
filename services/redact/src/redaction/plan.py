@@ -238,45 +238,67 @@ def text_findings(reading: Reading, options: Options, lines: Rulings | None = No
 def misread(kind: str, text: str) -> Hit | None:
     """The whole of a line that is a number, though not one the rule for `kind` knows, because a digit of it was
     misread or missed: beside the label of the number it is that number all the same."""
-    if kind == "name" or not re.fullmatch(r"[A-Za-z0-9+↑|() -]{6,30}", text) or sum(map(str.isdigit, text)) < 4:
+    if kind == "name" or not re.fullmatch(r"[^\u3040-\u9fff]{6,30}", text) or sum(map(str.isdigit, text)) < 4:
         return None
     return Hit(kind, 0, len(text))
+
+
+def under(heading: Line, lines: Sequence[Line]) -> list[Line]:
+    """The lines of the column under a heading, one row after another, down to the next label or to a gap."""
+    column: list[Line] = []
+    last = heading
+    while True:
+        x0, _, x1, y1 = last.bbox
+        tall = heading.bbox[3] - heading.bbox[1]
+        below = [other for other in lines if not runs_up_or_down(other) and other is not last
+                 and -0.3 * tall <= other.bbox[1] - y1 <= 2.5 * tall and other.bbox[1] > last.bbox[1]
+                 and min(x1, other.bbox[2]) - max(x0, other.bbox[0]) >= 0.5 * min(x1 - x0, other.bbox[2] - other.bbox[0])]
+        following = min(below, key=lambda other: other.bbox[1], default=None)
+        if following is None or is_label(following.text):
+            return column
+        column.append(following)
+        last = following
 
 
 def cell_values(reading: Reading, options: Options) -> list[tuple[Line, Hit]]:
     """(line, hit) for each value that a form keeps in a cell of its own: the line is only 姓名： and the name is
     the line to its right on the same row. When that neighbour is another label, as in a row of column headings,
-    the value is the line right below the label, if there is one. A line that is itself a label is never a value,
-    and a label with nothing beside it takes nothing: the next field is not its value."""
+    the value is the line right below the label, if there is one, and for a number all of the column. A line that is
+    itself a label is never a value, and a label with nothing beside it or under it takes nothing: the next field is
+    not its value."""
     if not options.entities:
         return []
+
+    def value_of(kind: str, line: Line) -> tuple[Line, Hit] | None:
+        span = value_span(kind, line.text)
+        hit = Hit(kind, *span) if span else misread(kind, line.text)
+        return (line, hit) if hit else None
+
     found: list[tuple[Line, Hit]] = []
     for label in reading.lines:
         kinds = label_kinds(label.text, options.entities)
         if not kinds or runs_up_or_down(label):
             continue
-        x0, y0, x1, y1 = label.bbox
-        tall = y1 - y0
+        x0, _, x1, y1 = label.bbox
+        tall = y1 - label.bbox[1]
         beside = [other for other in reading.lines if other is not label and not runs_up_or_down(other)
                   and same_row(label, other) and other.bbox[0] >= x1 - tall]
-        if not beside:
-            continue
-        nearest = min(beside, key=lambda other: other.bbox[0])
-        value = nearest
-        if is_label(nearest.text):  # a row of headings: the values are under them
+        value = min(beside, key=lambda other: other.bbox[0], default=None)
+        if value is not None and is_label(value.text):  # a row of headings: the values are under them
             below = [other for other in reading.lines if other is not label and not runs_up_or_down(other)
                      and 0 <= other.bbox[1] - y1 <= 2.5 * tall
                      and min(x1, other.bbox[2]) - max(x0, other.bbox[0]) >= 0.3 * (x1 - x0)]
-            if not below:
-                continue
-            value = min(below, key=lambda other: other.bbox[1])
-        if is_label(value.text):
-            continue
+            value = min(below, key=lambda other: other.bbox[1], default=None)
         for kind in kinds:
-            span = value_span(kind, value.text)
-            hit = Hit(kind, *span) if span else misread(kind, value.text)
-            if hit:
-                found.append((value, hit))
+            pair = value_of(kind, value) if value is not None and not is_label(value.text) else None
+            if pair:
+                found.append(pair)
+            if kind == "name" or (pair and value in beside):
+                continue
+            # a heading, also one whose neighbour was misread and is not known for a label: all the numbers under it,
+            # because a misread digit hides one from the rules. Names in a column are left to the model
+            found += [pair for other in under(label, reading.lines) if other is not value
+                      and (pair := value_of(kind, other))]
     return found
 
 

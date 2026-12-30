@@ -253,8 +253,10 @@ def _labelled_rule(table: Table, where: str, separators: str, english: str) -> R
     value = _need(table, "value", str, where)
     gap = rf"[\s{re.escape(separators)}]*"
     found = _regex(rf"(?:{labels}){gap}({value})", where)
-    label = _regex(rf"\s*(?:{labels})\s*[{re.escape(separators)}]?\s*", where)
     only = _regex(rf"\s*({value})\s*", where)
+    # a line of a label and words that cannot be its value is the label, though a word was misread: 健保卡號 NIII Card
+    words = r"[A-Za-z][A-Za-z ./()]*" if not only.fullmatch("ABCDEFGH") and not only.fullmatch("王小明") else ""
+    label = _regex(rf"\s*(?:{labels})\s*(?:{words})?\s*[{re.escape(separators)}]?\s*", where)
     cell = table.get("cell", False)
     if not isinstance(cell, bool):
         raise RuleError(f"{where}: `cell` must be true or false")

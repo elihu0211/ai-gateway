@@ -343,6 +343,33 @@ Synthetic A4 forms (fictional data), the same pages read before and after, back 
 
 A low-resolution page takes about 1 second instead of about 2 (Apple silicon, CoreML); the other samples take about the same. Pages both very faint and low in resolution are about as before (recall 88–90%). All of these are synthetic pages; no real documents have confirmed it.
 
+## Two documents on one image
+
+Two pages on a scanner, a spread or two receipts used to be read by row, across both. They are now read [one after the other](api.md#reading-order). Character error rates of `pp-ocr` (M4 Pro, 2026-12-30); a "pair" is one image made of two of the public pages of MDPBench, or of two drawn receipts:
+
+| Images | Before | After |
+| :--- | ---: | ---: |
+| 68 pairs of pages, scaled to one height, edge to edge | 76.9% | **34.7%** |
+| 67 pairs on a grey ground, one lower, both 0.6 degrees askew | 74.9% | **36.8%** |
+| 48 pairs of receipts | 74.9% | **3.9%** |
+| 8 pairs of a page in vertical writing and one in rows | 70.3% | **27.9%** |
+| 24 spreads in vertical writing, right page first | 21.3% | 21.3% (already right) |
+| 152 single pages and photos | 37.4% | 37.4% (no text changed) |
+| 120 drawn forms and tables with a wide gap | read by row | read by row (none changed) |
+
+The 34 pages of the first row, read alone, have 34.7%: what is left is what the pages cost by themselves. The limits were chosen on these images. On images made afterwards from other pairs, 68 pairs of pages went from 70.6% to 35.0% and 40 pairs of receipts from 75.1% to 10.9%.
+
+- **What still goes wrong**: 7 of all 88 receipt pairs and 8 of all 203 pairs of pages stay mixed, most of them where rows happen to stand level, or where the search for sheets takes part of a page for a sheet. Of drawn receipts with the same type size and line pitch, as from one till, about 3 in 10 pairs stay mixed.
+- **What the wrong way costs**: of 400 drawn tables without ruling lines, whose cells of one to three lines are set to the middle, 2 were taken for two documents. A ruled table never is.
+- **Photographs [made flat](ocr-models.md#photographed-pages) first**: the figures above are without that model. With it, on the Mac Studio (M5 Max, the same day), the pairs came out the same, and 1 of the 152 single pages, a bent photo, was read in another order, at the same error rate (35.4% over all of them).
+- **Not measured**: real scans and spreads. `apple-vision` is as it was: its lines have no angle, and without one the rows of a form that lies aslant cannot be told from those of two documents.
+
+Your own pages, set side by side in the same two ways and compared with the same pages alone:
+
+```bash
+uv run --project services/ocr python services/ocr/comparison/side_by_side.py labels.jsonl
+```
+
 ## Reading order of tables
 
 `pp-ocr` used to order a whole page by row: a heading wrapped in its cell and the single-line cells centred beside it fell into the same rows. A table drawn with ruling lines is now [read cell by cell](api.md#reading-order). The figures are the longest common subsequence with the truth as a share of the truth (higher is better), spaces and full or half width aside, on 14 fictional pages of a scanned disposal plan in a clean and a blurred version; the whole file sent to `/v1/ocr` and the pages sent one by one to Chat Completions gave the same (M4 Pro, checked 2026-12).

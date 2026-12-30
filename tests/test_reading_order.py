@@ -1,5 +1,5 @@
 """The order detected lines are given back in (services/ocr/src/pipeline/layout.py): rows, or one column of text
-after the other where a page is set in columns.
+after the other where a page is set in columns, and one document after the other where two lie side by side.
 
     uv run --locked --project services/ocr python -m unittest discover -s tests
 """
@@ -10,7 +10,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "services" / "ocr" / "src"))
 
-from pipeline.layout import reading_order  # noqa: E402
+from pipeline.layout import page_order, reading_order  # noqa: E402
 
 PROSE = "a line of running text"
 
@@ -106,6 +106,119 @@ class Rows(unittest.TestCase):
     def test_a_note_down_the_margin_does_not_turn_rows_into_columns(self):
         note = {"name": "note", "text": "write nothing here", "bbox": [900, 100, 920, 500]}
         self.assertEqual(names([*column("L", 0), note]), "L0 L1 L2 L3 note")
+
+
+def receipt(name, x0, top, pitch, items, width=380):
+    """A shop's name in the middle, items on the left with their amounts on the right, a total."""
+    return [line(f"{name}shop", x0 + width / 2 - 60, top, 120, "a shop"),
+            *(part for i in range(1, items + 1) for part in (
+                line(f"{name}{i}", x0, top + pitch * i, 130, "an item"),
+                line(f"{name}{i}$", x0 + width - 50, top + pitch * i, 50, "120"))),
+            line(f"{name}thanks", x0 + 100, top + pitch * (items + 1), 180, "thank you")]
+
+
+def page(name, x0, top=100, pitch=30, count=20, width=600):
+    """Running text with a heading, the short ends of its paragraphs and a page number."""
+    return [line(f"{name}head", x0, top, 150, "a heading"),
+            *(line(f"{name}{i}", x0, top + pitch * i, width if i % 7 else 200) for i in range(1, count)),
+            line(f"{name}no", x0 + width / 2, top + pitch * (count + 2), 20, "12")]
+
+
+def columns_of(name, x0, count=8):
+    """Vertical writing, its first line on the right."""
+    return [{"name": f"{name}{count - 1 - i}", "text": "答人生為什麼這問題", "bbox": [x0 + 60 * i, 100, x0 + 60 * i + 40, 900]}
+            for i in range(count)]
+
+
+def whole(lines, tables=()):
+    return [line["name"] for line in page_order(lines, tables)]
+
+
+class SideBySide(unittest.TestCase):
+    """Two documents on one image are read as each would be alone, one after the other."""
+
+    def assert_apart(self, *documents, tables=()):
+        together = [line for document in documents for line in document]
+        self.assertEqual(whole(together[::-1], tables), [name for document in documents for name in whole(document)])
+
+    def assert_one(self, lines):
+        self.assertEqual(whole(lines), names(lines).split())
+
+    def test_two_receipts(self):
+        self.assert_apart(receipt("a", 0, 100, 34, 9), receipt("b", 470, 131, 41, 7))
+
+    def test_three_receipts(self):
+        self.assert_apart(receipt("a", 0, 100, 34, 9), receipt("b", 470, 131, 41, 8), receipt("c", 940, 90, 37, 8))
+
+    def test_two_pages_on_a_scanner(self):
+        self.assert_apart(page("a", 0), page("b", 750, top=117, pitch=37, count=16))
+
+    def test_a_spread_whose_rows_match(self):
+        self.assert_apart(page("a", 0), page("b", 750))
+
+    def test_a_spread_in_vertical_writing_goes_from_the_right_page_to_the_left_one(self):
+        self.assert_apart(columns_of("right", 700), columns_of("left", 0))
+
+    def test_a_page_in_vertical_writing_beside_one_in_rows(self):
+        self.assert_apart(columns_of("a", 0), page("b", 700))
+
+    def test_a_ruled_table_on_one_of_them_is_read_cell_by_cell(self):
+        table = [(x0, 90 + 70 * i, x1, 160 + 70 * i) for i in range(6) for x0, x1 in ((0, 200), (200, 420))]
+        left = [line(f"{name}{i}", x0, y + 70 * i, width, "a label") for i in range(6)
+                for name, x0, y, width in (("k", 10, 100, 100), ("l", 10, 130, 100), ("v", 210, 115, 180))]
+        right = page("b", 600, top=93, pitch=37, count=12)
+        self.assertEqual(whole([*left, *right], [table]),
+                         [*(f"{name}{i}" for i in range(6) for name in "klv"), *whole(right)])
+
+    def test_the_left_one_is_read_first_when_it_is_taken_for_a_sheet_on_the_other(self):
+        left = [{**part, "sheet": 2} for part in receipt("a", 0, 100, 34, 9)]
+        right = [{**part, "sheet": 1} for part in receipt("b", 470, 131, 41, 7)]
+        self.assert_apart(left, right)
+
+    def test_a_receipt_on_a_bill_does_not_part_the_bill(self):
+        bill = [{**part, "sheet": 1} for i in range(12) for part in (
+            line(f"item{i}", 0, 100 + 40 * i, 300), line(f"sum{i}", 1000, 100 + 40 * i, 80, "1,200"))]
+        above = [{**part, "sheet": 2} for part in receipt("r", 450, 113, 33, 10)]
+        self.assertEqual(whole([*above, *bill]), [*names(bill).split(), *names(above).split()])
+
+    def test_a_form_with_a_wide_gap(self):
+        self.assert_one([part for i in range(12) for part in (
+            line(f"k{i}", 0, 100 + 40 * i, 120, "a label"), line(f"v{i}", 1200, 101 + 40 * i, 90 + 30 * (i % 5), "a value"))])
+
+    def test_a_form_with_empty_places(self):
+        self.assert_one([part for i in range(14) for part in (
+            line(f"k{i}", 0, 100 + 40 * i, 400), line(f"v{i}", 900, 100 + 40 * i, 380)) if part["name"][0] == "k" or i % 3])
+
+    def test_a_table_with_single_lines_centred_beside_cells_of_two(self):
+        self.assert_one([part for i in range(8) for part in (
+            line(f"k{i}", 0, 113 + 80 * i, 300, "a label"), line(f"v{i}", 900, 100 + 80 * i, 400), line(f"w{i}", 900, 127 + 80 * i, 250))])
+
+    def test_a_form_photographed_aslant(self):
+        """Its rows run 2 degrees down to the right: beyond the gap they are more than a line lower."""
+        lines = []
+        for i in range(12):
+            for name, x, width in ((f"k{i}", 0, 200), (f"v{i}", 1200, 300)):
+                y, lean = 100 + 40 * i, 0.035
+                corners = [(x, y + lean * x), (x + width, y + lean * (x + width)), (x + width, y + 20 + lean * (x + width)),
+                           (x, y + 20 + lean * x)]
+                lines.append({"name": name, "text": PROSE, "polygon": corners,
+                              "bbox": [x, corners[0][1], x + width, corners[2][1]]})
+        self.assertEqual(whole(lines), names(lines).split())
+
+    def test_a_line_across_both_or_a_table_makes_one_page_of_them(self):
+        lines = [*receipt("a", 0, 100, 34, 9), *receipt("b", 470, 131, 41, 7)]
+        self.assert_one([line("title", 200, 20, 450), *lines])
+        across = [(0, 0, 425, 90), (425, 0, 850, 90)]
+        self.assertEqual(whole(lines, [across]), names(lines).split())
+
+    def test_a_narrow_strip_beside_a_column_of_running_text_parts_columns_not_pages(self):
+        other = [line(f"b{i}", 650, 111 + 41 * i, 600 if i % 2 else 100) for i in range(14)]
+        self.assert_one([*page("a", 0), *other])
+        self.assert_apart(page("a", 0), [{**part, "bbox": [part["bbox"][0] + 60, part["bbox"][1], part["bbox"][2] + 60,
+                                                           part["bbox"][3]]} for part in other])
+
+    def test_a_margin_note_beside_a_page(self):
+        self.assert_one([*page("a", 0), *(line(f"note{i}", 700, 111 + 37 * i, 120, "a remark") for i in range(6))])
 
 
 if __name__ == "__main__":

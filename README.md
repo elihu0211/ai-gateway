@@ -117,8 +117,8 @@ Then sign in at <http://127.0.0.1:4000/ui>. [Getting started](docs/en/getting-st
 | [Architecture](docs/en/architecture.md) | Explanation | Understand the parts, queueing and design choices |
 | [Language architecture](docs/en/language-architecture.md) | Explanation | Optimal placement of Go, Rust, Swift, C++ and Python and the refactoring roadmap |
 | [Server deployment](docs/en/deploy-server.md) | How-to | Take a Mac from empty to serving |
-| [Operations manual](docs/en/admin-manual.md) | How-to | Screen by screen: administrator accounts, tenants, keys, blocking, logs and daily work |
-| [Administrator accounts and tenants](docs/en/tenants.md) | How-to | From your own admin account to tenants with their own keys |
+| [Administrator guide](docs/en/admin-manual.md) | How-to | Issue keys: accounts, tenants, keys, limits, usage, rotation, blocking and leaks, in the UI and through the API |
+| [Tenant guide](docs/en/tenant-guide.md) | How-to | Use a key you were given: first call, Postman, OCR, documents, de-identification, errors and limits |
 | [Security and stability answers](docs/en/security.md) | Explanation | Transport, retention, keys, memory and hostile files: what is covered and what is not |
 | [Operations](docs/en/operations.md) | How-to | Update, tune, back up, restore, manage accounts |
 | [Troubleshooting](docs/en/troubleshooting.md) | How-to | Fix what you see |

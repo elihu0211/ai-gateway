@@ -6,9 +6,12 @@ For running a server set up with [Server deployment](deploy-server.md). Run comm
 
 ## Daily checks
 
-```bash
-scripts/service.sh status
-```
+| When | What | Command |
+| :--- | :--- | :--- |
+| Daily | Are the services up, is a queue stuck | `scripts/service.sh status` |
+| Weekly | Is there a new backup (made daily at 03:30) | `ls -lt "$HOME/Library/Application Support/macos-ai-gateway/backups" \| head -3` |
+| After a change or a fault | A real recognition with every engine | `scripts/healthcheck.sh` |
+| A new version | [Update](#update) (services stop briefly; pick a quiet time) | `scripts/update.sh` |
 
 In a service's health, `pending` staying near `slots + queue` or a growing `rejected` means the server cannot keep up. Logs are in `~/Library/Logs/macos-ai-gateway/`.
 
@@ -210,7 +213,7 @@ Every process holds its own copy of its engine, so watch the total. Requests bey
 
 ## Switch to a personal admin account
 
-`admin` is the shared bootstrap account. [Administrator accounts and tenants](tenants.md#2-create-your-own-administrator-account) has the steps to create your own and retire it.
+`admin` is the shared bootstrap account. The [administrator guide](admin-manual.md#2-switch-to-a-personal-administrator-account) has the steps to create your own and retire it.
 
 ## Backups
 

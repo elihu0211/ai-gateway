@@ -131,7 +131,8 @@ class Detect(unittest.TestCase):
         self.assertFalse(redaction.valid_tw_id("A123456788"))
         self.assertFalse(redaction.valid_tw_id("A323456789"))  # the second character is 1 or 2
         self.assertEqual(spans("身分證字號：A123456789"), [("tw_id", "A123456789")])
-        self.assertEqual(spans("身分證字號：A123456788"), [])
+        self.assertEqual(spans("訂單 A123456788"), [])
+        self.assertEqual(spans("身分證字號：A123456788"), [("tw_id", "A123456788")])  # misread, and the label says so
 
     def test_every_letter_value_agrees_with_the_official_table(self):
         # the table is data (rules.toml); this is the official one, and the check digit it gives for each letter

@@ -6,9 +6,12 @@
 
 ## 日常檢查
 
-```bash
-scripts/service.sh status
-```
+| 什麼時候 | 做什麼 | 指令 |
+| :--- | :--- | :--- |
+| 每天 | 服務是否都在、佇列是否塞住 | `scripts/service.sh status` |
+| 每週 | 有沒有新備份（每天 03:30 自動做） | `ls -lt "$HOME/Library/Application Support/macos-ai-gateway/backups" \| head -3` |
+| 改設定或異常後 | 每個引擎實際辨識一次 | `scripts/healthcheck.sh` |
+| 有新版本 | [更新](#更新)（服務會中斷，挑離峰） | `scripts/update.sh` |
 
 服務健康狀態裡 `pending` 長時間貼近 `slots + queue`，或 `rejected` 一直增加，代表處理不完。日誌在 `~/Library/Logs/macos-ai-gateway/`。
 
@@ -210,7 +213,7 @@ footprint $(pgrep -f spawn_main) | grep phys_footprint
 
 ## 改用個人管理員帳號
 
-`admin` 是共用的啟動帳號。建立個人帳號再停用它的步驟見[管理員帳號與租戶](tenants.md#2-建立個人管理員帳號)。
+`admin` 是共用的啟動帳號。建立個人帳號再停用它的步驟見[管理員手冊](admin-manual.md#2-換成個人管理員帳號)。
 
 ## 備份
 

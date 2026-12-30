@@ -89,6 +89,7 @@ scripts/documents-key.sh new my-app alice
 scripts/documents-key.sh grant
 ```
 
+- 給租戶的金鑰不要用 `new`，它建的金鑰不屬於任何 Team；做法見[管理員手冊](admin-manual.md#5-開通文件-api)。
 - 腳本設定的清單是 `llm_api_routes`、`info_routes`、`/v1/documents`、`/v1/documents/*`。自己用 `/key/generate` 建金鑰時給同樣的值。
 - 原本沒有路由清單的金鑰，授權後會**只能**用清單內的路徑。
 - 主金鑰一律可用。

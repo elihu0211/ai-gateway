@@ -89,6 +89,7 @@ Or add the access to an existing key (paste it when asked; it is not echoed):
 scripts/documents-key.sh grant
 ```
 
+- Do not use `new` for a tenant's key: its keys belong to no team. See the [administrator guide](admin-manual.md#5-open-the-documents-api).
 - The list is `llm_api_routes`, `info_routes`, `/v1/documents`, `/v1/documents/*`. Give the same when you call `/key/generate` yourself.
 - A key that had no route list is **limited** to these paths afterwards.
 - The master key may always use it.

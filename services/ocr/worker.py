@@ -36,7 +36,7 @@ from pydantic_core import PydanticCustomError
 
 import jobs
 import mistral
-from aigw import completions, document, errors, upload
+from aigw import completions, document, errors, options, upload
 from aigw.images import media_type
 from aigw.memory import MB, memory_pressure_level
 from aigw.queueing import (
@@ -756,7 +756,8 @@ def as_json(content) -> bytes:
 
 def error_response(status, message, headers=None):
     """OpenAI error shape: it is the only part of an error the gateway passes on."""
-    return JSONResponse(errors.body(status, message, headers), status_code=status, headers=headers)
+    body, headers = errors.answer(status, message, headers)
+    return JSONResponse(body, status_code=status, headers=headers)
 
 
 @app.exception_handler(HTTPException)
@@ -782,7 +783,7 @@ def overloaded(_: Request, error: Overloaded):
 
 @app.exception_handler(WorkerFailed)
 def worker_failed(_: Request, error: WorkerFailed):
-    return error_response(503, str(error), {"Retry-After": "5"})
+    return error_response(503, str(error))
 
 
 @app.exception_handler(JobFailed)
@@ -857,7 +858,7 @@ async def ocr_document(request: Request):
             if model_of(chat) not in ("pp-ocr", "hybrid-ocr") or needs_full(model_of(chat), chat.task):
                 raise HTTPException(400, "redact_entities works with pp-ocr and hybrid-ocr on the text, markdown and json tasks")
             await run_fast(jobs.unknown_entities, body.redact_entities, request)
-        ignored = mistral.without_effect(body.model_extra or {}) if body.document else []
+        ignored = options.without_effect(body.model_extra or {}, mistral.KEPT) if body.document else []
         results, numbers, count = await ocr_pages(body, chat, data, kind, request)
 
         def answered() -> bytes:

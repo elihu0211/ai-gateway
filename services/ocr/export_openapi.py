@@ -65,7 +65,9 @@ OCR_ERRORS = {400: "The request or the file has a problem, or an option is not s
 
 
 def ocr_spec(worker) -> dict:
-    """POST /v1/ocr. The gateway passes on Mistral's fields and what is in `extra_body`, and drops any other."""
+    """POST /v1/ocr. An option may be at the top level or in `extra_body` (gateway/api_contract.py)."""
+    from documents.api import Error
+
     request = worker.OcrRequest.model_json_schema(ref_template="#/components/schemas/{model}")
     fields = request["properties"]
     result = json.loads((ROOT / "docs" / "document.v1.schema.json").read_text())
@@ -78,7 +80,9 @@ def ocr_spec(worker) -> dict:
     wanted = thing({"type": {"const": "json_schema"}, "json_schema": thing({"name": text, "schema": {"type": "object"}},
                                                                              "schema")},
                    "type", "json_schema", description=fields["document_annotation_format"]["description"])
-    shared = {"pages": fields["pages"], "document_annotation_format": wanted,
+    options = {name: fields[name] for name in ("task", "dpi", "banned_chars", "char_boxes", "dewarp", "stamp_fields",
+                                               "redact_entities")}
+    shared = {"pages": fields["pages"], "document_annotation_format": wanted, **options,
               "extra_body": {"$ref": "#/components/schemas/ExtraBody"}}
     corners = {name: whole for name in ("top_left_x", "top_left_y", "bottom_right_x", "bottom_right_y")}
     page = thing({
@@ -91,9 +95,8 @@ def ocr_spec(worker) -> dict:
             **text, "description": "The text of its lines, or the HTML of a table"}})}}, "index", "markdown")
     schemas = {
         "Source": request["$defs"]["Source"],
-        "ExtraBody": thing({name: fields[name] for name in ("task", "dpi", "banned_chars", "char_boxes", "dewarp", "stamp_fields",
-                                                      "redact_entities")},
-                           description="What Mistral's API has no field for. At the top level the gateway drops it"),
+        "ExtraBody": thing(options, description="The same options as at the top level, where older versions of the "
+                                                "gateway dropped them. What is given here wins"),
         "OcrRequest": thing({"model": model, "document": {"$ref": "#/components/schemas/Source"}, **shared},
                             "model", "document"),
         "OcrUpload": thing({"model": model, "file": {"type": "string", "format": "binary",
@@ -105,21 +108,20 @@ def ocr_spec(worker) -> dict:
             "document_annotation": {"anyOf": [text, {"type": "null"}], "description": (
                 "The object that `document_annotation_format` asked for, as a JSON string; a field not found is null")},
             "usage_info": thing({"pages_processed": whole, "doc_size_bytes": whole})}, "usage_info")]},
-        "GatewayError": thing({"error": thing({
-            "message": {**text, "description": "Carries the service's own error, with its stable code, as text"},
-            "type": text, "param": {"anyOf": [text, {"type": "null"}]},
-            "code": {**text, "description": "The HTTP status"}}, "message", "type", "code")}, "error"),
     }
+    error = Error.model_json_schema(ref_template="#/components/schemas/{model}")
+    schemas |= {**error.pop("$defs"), "Error": error}
     failures = {str(code): {"description": meaning, "content": {
-        "application/json": {"schema": {"$ref": "#/components/schemas/GatewayError"}}}} for code, meaning in OCR_ERRORS.items()}
+        "application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}} for code, meaning in OCR_ERRORS.items()}
     uri = {"type": "document_url", "document_url": "data:application/pdf;base64,JVBERi0xLjQK..."}
     operation = {
         "tags": ["ocr"], "summary": "Read an image or a short PDF", "operationId": "ocr", "security": [{"HTTPBearer": []}],
-        "description": "Up to 5 pages a request, unless the server sets OCR_SYNC_MAX_PAGES.",
+        "description": "Up to 5 pages a request, unless the server sets OCR_SYNC_MAX_PAGES. An option that had no "
+                       "effect, a misspelt one included, is in `warnings` as `ignored_<name>`.",
         "requestBody": {"required": True, "content": {
             "application/json": {"schema": {"$ref": "#/components/schemas/OcrRequest"},
                                  "example": {"model": "pp-ocr", "document": uri, "pages": [0, 1],
-                                             "extra_body": {"task": "markdown"}}},
+                                             "task": "markdown"}},
             "multipart/form-data": {"schema": {"$ref": "#/components/schemas/OcrUpload"},
                                     "encoding": {name: {"contentType": "application/json"}
                                                  for name in ("document_annotation_format", "extra_body")}}}},

@@ -19,7 +19,7 @@
 | 文件 API 權限 | 金鑰預設沒有，要開通 | |
 | Webhook | 提供你的 `https://` 接收網址，取得簽章密鑰 | |
 | 淘汰通知期 | 建議至少 6 個月，見[版本與相容性](#版本與相容性) | |
-| 聯絡窗口 | 問題回報附上 `x-litellm-call-id` | |
+| 聯絡窗口 | 問題回報附上 `x-request-id` | |
 
 ## 選哪個端點
 
@@ -66,7 +66,7 @@ sequenceDiagram
 | 內容型別 | `application/json`，或上傳檔案用 `multipart/form-data`。回應是 UTF-8 |
 | 檔案 | 只收請求裡的內容（上傳，或 `data:...;base64,` URI）。**不接受網址**，服務不會替你下載 |
 | 逾時 | 含排隊可能要數分鐘，客戶端逾時設 600 秒。經 Cloudflare 時單一請求超過 125 秒會回 524，長文件改用文件 API |
-| 請求編號 | 回應標頭 `x-litellm-call-id`，回報問題時附上 |
+| 請求編號 | 回應標頭 `x-request-id`，回報問題時附上；`x-litellm-call-id` 是同一個值。被金鑰或上限擋下的 401、403、429 與 `/v1/models` 沒有 |
 | 用量上限標頭 | `x-ratelimit-api_key-limit-requests`、`-remaining-requests`，以及 `team` 版本（`/v1/ocr` 與不串流的 Chat Completions；串流回應沒有） |
 | 多餘的欄位 | 忽略回應裡不認得的欄位 |
 
@@ -108,15 +108,17 @@ curl -s https://ai.example.com/v1/ocr -H "Authorization: Bearer $API_KEY" -F mod
 | :--- | :--- |
 | `model` | 必填 |
 | `file` | multipart 上傳：PNG、JPEG、TIFF、WebP、BMP、HEIC（單張）或 PDF |
-| `document` | JSON 用：`{"type": "document_url", "document_url": "data:application/pdf;base64,…"}`，影像用 `image_url` |
+| `document` | JSON 用：`{"type": "document_url", "document_url": "data:application/pdf;base64,…"}`，影像用 `image_url`，值是字串或 `{"url": "…"}` |
 | `pages` | 要讀的頁，**從 0 起算**，`[0, 1]` 或 `"0-2,4"` |
 | `document_annotation_format` | 要取回的表單欄位（JSON Schema），結果在 `document_annotation`，是 JSON 字串 |
-| `extra_body` | `task`（`markdown`、`text`、`json`、`kv`）、`dpi`（72 到 300）、`banned_chars`、`char_boxes`、`dewarp`、`stamp_fields`、`redact_entities` |
+| `task` | `markdown`、`text`、`json`、`kv` |
+| `dpi` | 72 到 300 |
+| `stamp_fields`、`redact_entities` | 陣列；上傳時用逗號分開，或重複這個欄位 |
+| `banned_chars`、`char_boxes`、`dewarp` | 見 [API](api.md#請求) |
 
-> [!IMPORTANT]
-> `task`、`dpi` 等選項一定要放在 `extra_body` 裡；放在最外層會被丟掉，也不報錯。
+所有欄位都放在最外層；原本包在 `extra_body` 裡的寫法繼續有效，兩處都給時以 `extra_body` 為準。這裡沒有的選項與打錯字的欄位不會讓請求失敗，而是列在 `warnings`：`ignored_<名稱>`。例外是 `bbox_annotation_format`，回 400。
 
-一次最多 5 頁，超過回 413。任一頁讀不成，整個請求回錯誤。回應是 [`document.v1`](document-format.md#結構) 加上 Mistral 的欄位（`pages[].index`、`markdown`、`dimensions`、`usage_info`）；`review` 不是空的時，那些行要由人看過。`paddleocr-vl` 與 `uzhi-ocr` 的回應只有 `pages`、`model`、`seconds`。
+一次最多 5 頁，超過回 413。任一頁讀不成，整個請求回錯誤。回應是 [`document.v1`](document-format.md#結構) 加上 Mistral 的欄位（`pages[].index`、`markdown`、`dimensions`、`usage_info`）；`review` 不是空的時，那些行要由人看過。`paddleocr-vl` 與 `uzhi-ocr` 的回應只有 Mistral 的欄位、`warnings` 與 `seconds`，選項也只有 `task`（`markdown`、`text`、`table`）與 `max_tokens`。
 
 欄位、警告代碼與檢查漏蓋章的完整規則見 [API](api.md#ocr-端點)。
 
@@ -259,21 +261,13 @@ def verify(secret: str, headers, body: bytes) -> dict:
 
 ## 錯誤與重試
 
-有兩種格式：
+每個端點都是同一種格式：
 
 ```json
-{"error": {"message": "…", "type": "…", "param": null, "code": "403"}}
+{"error": {"message": "…", "type": "rate_limit_error", "param": null, "code": "queue_full", "retryable": true, "retry_after": 7}}
 ```
 
-閘道回的（金鑰、模型權限、速率上限，以及 Chat Completions 與 `/v1/ocr` 的所有錯誤）：`code` 是 HTTP 狀態，服務的訊息被包在 `message` 裡。
-
-```json
-{"error": {"message": "…", "type": "invalid_request_error", "code": "not_found", "retryable": false, "retry_after": null}}
-```
-
-文件服務回的：`code` 是各版本固定的字串，依它分支。
-
-**一律先看 HTTP 狀態，不要比對 `message`。**
+**先看 HTTP 狀態，要細分就依 `code` 分支，不要比對 `message`。** `code` 是各版本固定的字串，全部列在[代碼表](document-format.md#錯誤)。`retryable` 是 `true` 時一定有 `Retry-After` 標頭，值與 `retry_after` 相同；OpenAI 的 SDK 會照它等待，Mistral 的 SDK 要先設定 `retry_config`。Cloudflare 自己回的 52x 與 530 不是這個格式。
 
 | 狀態 | 意義 | 重試 |
 | :--- | :--- | :--- |
@@ -281,9 +275,10 @@ def verify(secret: str, headers, body: bytes) -> dict:
 | 401 | 金鑰無效、停用、過期；以 ID 查文件時也可能是沒有文件權限 | 否 |
 | 403 | 不准用該模型，或沒有文件權限 | 否 |
 | 404 | 沒有這份文件（含別人的） | 否 |
+| 408 | 閘道等服務等到逾時 | 否，縮小、分批，或改用文件 API |
 | 409 | 還沒完成、整份讀不了，或還沒刪所以沒有紀錄 | 完成後再取 |
-| 429 | 速率或併發上限、佇列滿、未完成文件太多 | 是：有 `retry-after` 就照它，沒有就指數退避（1、2、4、8 秒…加隨機抖動） |
-| 500 | 服務錯誤 | 重試一兩次，持續就回報 |
+| 429 | 速率或併發上限、佇列滿、未完成文件太多 | 是：照 `Retry-After` 等，再次失敗就逐次加長並加隨機抖動 |
+| 500 | 服務出錯；`code` 是 `unavailable` 時，是閘道暫時連不到服務 | `retryable` 是 `true` 就重送；否則試一兩次，持續就回報 |
 | 502、503、520 至 523、530 | 暫時不可用 | 是，退避後重送 |
 | 524 | 請求超過 125 秒 | 否，改用文件 API |
 
@@ -325,7 +320,7 @@ def verify(secret: str, headers, body: bytes) -> dict:
 - [ ] Webhook 有驗章、檢查時間戳、用 `webhook-id` 去重
 - [ ] `review`、`warnings`、`finish_reason: length` 有人工覆核流程
 - [ ] 需要的結果在 24 小時內取回並自行保存
-- [ ] 回報問題時附 `x-litellm-call-id`、時間、端點與狀態碼，**不要附檔案內容或金鑰**
+- [ ] 回報問題時附 `x-request-id`、時間、端點與狀態碼，**不要附檔案內容或金鑰**
 
 ## 尚未提供
 

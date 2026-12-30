@@ -3,7 +3,7 @@ counts its pages from 0, and wants `index`, `markdown` and `usage_info` back. Th
 with those fields added, so callers of either API read the same lines, boxes and doubts.
 
 An option this service does not have is refused when the answer would lack a whole part, and otherwise named in
-`warnings`; none is dropped in silence.
+`warnings` (lib/aigw/options.py).
 """
 from __future__ import annotations
 
@@ -18,8 +18,6 @@ from pydantic import BaseModel, Field
 from annotation import Annotation
 
 _INDEXES = re.compile(r"\s*\d{1,9}(\s*-\s*\d{1,9})?\s*(,\s*\d{1,9}(\s*-\s*\d{1,9})?\s*)*")
-# what a language model would write about a picture; nothing here makes up text
-DESCRIPTIONS = "bbox_annotation_format"
 # `blocks` are in every answer that has a layout, and `id` only names the request
 KEPT = ("include_blocks", "id")
 
@@ -49,15 +47,6 @@ def one_based(pages: str | int | list[int] | None) -> str | None:
     if not _INDEXES.fullmatch(spec):
         raise HTTPException(400, 'with `document`, pages are indexes and ranges from 0, such as "0-2,4" or [0, 1]')
     return re.sub(r"\d+", lambda index: str(int(index[0]) + 1), re.sub(r"\s", "", spec))
-
-
-def without_effect(options: Mapping[str, Any]) -> list[str]:
-    """The options of a request this service does not have. A default counts as not given."""
-    asked = [name for name, value in options.items() if value and name not in KEPT and value != {"type": "text"}]
-    if DESCRIPTIONS in asked:
-        raise HTTPException(400, f"{DESCRIPTIONS} is not supported: pictures are not described; "
-                                 "document_annotation_format returns the fields of a form")
-    return asked
 
 
 def _block(block: Mapping[str, Any], texts: Mapping[str, str]) -> dict[str, Any]:

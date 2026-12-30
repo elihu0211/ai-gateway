@@ -53,7 +53,7 @@ class MemoryLimits(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(worker, "bodies", bodies):
             async with bodies.admit(Large()):
                 status, headers, body, left = await post(ASKED[:9], ASKED[9:])
-            self.assertEqual((status, body["error"]["type"], left), (429, "invalid_request_error", 0))
+            self.assertEqual((status, body["error"]["type"], left), (429, "rate_limit_error", 0))
             self.assertGreaterEqual(int(headers["retry-after"]), 1)
             self.assertIn("request bodies", body["error"]["message"])
             self.assertEqual((await post(ASKED))[0], 404)  # there is room again: the model name is looked at

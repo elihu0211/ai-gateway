@@ -208,11 +208,15 @@ class Pages(unittest.TestCase):
 
 class Errors(unittest.TestCase):
     def test_code_and_whether_to_try_again(self):
-        self.assertEqual(errors.body(429, "busy", {"Retry-After": "7"})["error"],
-                         {"message": "busy", "type": "invalid_request_error", "code": "queue_full",
-                          "retryable": True, "retry_after": 7})
-        self.assertEqual(errors.body(500, "x")["error"]["code"], "internal")
-        self.assertFalse(errors.body(415, "x")["error"]["retryable"])
+        self.assertEqual(errors.answer(429, "busy", {"Retry-After": "7"}),
+                         ({"error": {"message": "busy", "type": "rate_limit_error", "param": None, "code": "queue_full",
+                                     "retryable": True, "retry_after": 7}}, {"Retry-After": "7"}))
+        for status, code, passes in ((500, "internal", False), (415, "unsupported_media", False),
+                                     (408, "timeout", False), (502, "unavailable", True), (503, "unavailable", True)):
+            body, headers = errors.answer(status, "x")
+            self.assertEqual((body["error"]["code"], body["error"]["retryable"]), (code, passes))
+            self.assertEqual(headers, {"Retry-After": "5"} if passes else {})  # one that passes always says when
+            self.assertEqual(body["error"]["retry_after"], 5 if passes else None)
 
 
 if __name__ == "__main__":

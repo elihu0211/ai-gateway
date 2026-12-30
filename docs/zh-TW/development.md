@@ -176,6 +176,8 @@ scripts/backup.sh && scripts/setup.sh
 
 第二個掛鉤 `gateway/record_caller.py` 把來源 IP 補進 OCR 與文件請求的用量紀錄，接不上時閘道同樣不啟動。升級後各送一次 `/v1/ocr` 與 `/v1/documents`，在 **Logs** 確認兩筆都有來源 IP。
 
+第三個掛鉤 `gateway/api_contract.py` 讓第三方只看到一種 API：把 `/v1/ocr` 最外層的選項送到服務，並把每個公開端點的錯誤改成[同一種格式](document-format.md#錯誤)。它包住 LiteLLM 的私有函式 `_parse_ocr_request`，因為公開的 hook 拿到的表單已經解析過，重複的欄位與 `1e5` 這類文字救不回來。函式不見或參數變了，閘道就不啟動。升級後送一次 `-F task=json -F dpi=300`，確認 `warnings` 沒有 `ignored_task`、內容是 JSON；再用錯的金鑰打一次，`error.code` 應是 `unauthenticated`。
+
 ## 升級 OCR 模型
 
 函式庫版本是 `services/ocr/pyproject.toml` 裡兩個 `rev`；OCR 服務模型的權重版本和雜湊在 `services/ocr/fetch.sh`（完整版的 `full_rev` 與它的 `SHA256SUMS` 的雜湊）。`services/mlx-ocr/fetch.sh` 下載 PaddleOCR-VL 與 Uzhi-OCR，固定 revision 並核對雜湊。完整版權重 repo 的 `barbet/` 含載入時會執行的程式，換版前先看差異。改完重產鎖檔：

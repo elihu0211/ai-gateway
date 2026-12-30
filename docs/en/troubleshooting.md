@@ -48,7 +48,7 @@ Start from what you see. Logs are in `~/Library/Logs/macos-ai-gateway/`: `ocr.lo
 | 401 | Wrong or expired key | Check the virtual key in the Admin UI |
 | 403 `not available for this API key` | The key may not use that model, or `model` is misspelled | Change the key's model list; the names are `apple-vision`, `pp-ocr`, `hybrid-ocr`, `sikadeer-ocr`, `auto-ocr`, `paddleocr-vl`, `uzhi-ocr`, `redact` |
 | 400 `Invalid model name passed in` | Misspelled `model` with a key that is not limited to certain models, the master key included | Fix the name |
-| `task`, `dpi` or `char_boxes` of `/v1/ocr` has no effect and gives no error | It is at the top level of the request, where the gateway drops it | Put it inside [`extra_body`](api.md#what-to-send) |
+| An option of `/v1/ocr` has no effect and gives no error | Its name is misspelt, or the model does not have it; `warnings` has `ignored_<name>`. Gateways up to v2.0.3 drop options at the top level instead | Correct the name; update an old gateway, or put the option inside [`extra_body`](api.md#what-to-send) |
 | `/v1/ocr` read the page after the one you wanted | `pages` counts from 0 through the gateway | Subtract 1; only the [Documents API](documents-api.md) counts from 1 |
 | 400 `invalid provider: openai` | `/v1/ocr` was called with `redact` | De-identify through [Chat Completions](redact-api.md) |
 | 413 `… pages; this endpoint reads up to …` | More pages than `/v1/ocr` reads at once | Send batches with `pages`, or use the Documents API |
@@ -63,6 +63,7 @@ Start from what you see. Logs are in `~/Library/Logs/macos-ai-gateway/`: `ocr.lo
 | 503 `worker process exited and was restarted` | Usually out of memory | Retry; if it repeats lower `OCR_DUAL_WORKERS` and `OCR_FAST_WORKERS` |
 | 503 `worker process timed out and was restarted` | A job ran past `OCR_JOB_TIMEOUT` | Look for the page that caused it in your client; raise the timeout if it is legitimate |
 | 503 `worker process took too much memory and was restarted` | The page needed more than [one process may take](configuration.md#ocr-service); a small file can be made to unfold into gigabytes | Look for the page that caused it in your client. `worker process takes … MB` in the log has the amount: raise the limit if the page is legitimate, or if every page fails, because the models count too |
+| 500 `could not reach the provider`, `Connection error.` or `The gateway could not complete this request.`, with the `code` `unavailable` | The gateway cannot reach the service behind it, most often because it is restarting | Send it again after a few seconds; if it lasts, look at the [state of the services](operations.md) |
 | 500 `the job failed (…)` | A job met an error nobody expected | `job failed:` in the log has the kind of error and the place in the code; the message is left out because it may quote the page |
 | The log says `the file of document … could not be deleted` or `half an upload, …, could not be deleted` | The disk refuses to delete an upload; the service tries again every minute | Check the owner, permissions and flags (`ls -lO`) of that file or folder, in `files` or `incoming` in `DOCUMENTS_DIR` |
 | Every request is 503 and so is `/health/readiness` | The database is down | Start PostgreSQL; it recovers within seconds |

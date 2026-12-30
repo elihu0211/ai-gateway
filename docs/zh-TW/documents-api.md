@@ -152,7 +152,7 @@ curl -sN http://127.0.0.1:4000/v1/documents/$ID/events -H "Authorization: Bearer
 
 斷線後直接重連，已完成的頁會先重播一次。沒有事件時每 15 秒送一行 `: keepalive`。
 
-也可以輪詢 `GET /v1/documents/{id}`。工作還沒結束時回應帶 `Retry-After`（秒，目前是 2），照它的間隔再問；結束後不帶。這個標頭經閘道原樣到達（以本專案鎖定的 LiteLLM 1.113.7 接替身服務實測，2026-12）。工作狀態是 `queued`、`processing`、`completed`、`failed`；任一頁失敗整份就是 `failed`，其他頁的結果仍可取。金鑰有 RPM 上限時，輪詢會計入並回 `429`，用 SSE 只算一次。
+也可以輪詢 `GET /v1/documents/{id}`。工作還沒結束時回應帶 `Retry-After`（秒，目前是 2），照它的間隔再問；結束後不帶。這個標頭經閘道原樣到達（以本專案鎖定的 LiteLLM 1.114.3 接替身服務實測，2026-12）。工作狀態是 `queued`、`processing`、`completed`、`failed`；任一頁失敗整份就是 `failed`，其他頁的結果仍可取。金鑰有 RPM 上限時，輪詢會計入並回 `429`，用 SSE 只算一次。
 
 ## 4. 取結果
 
@@ -309,7 +309,7 @@ OCR_API_KEY=sk-... python3 services/ocr/examples/documents.py scan.pdf --format 
 
 ## 錯誤
 
-格式是 `{"error": {"message": "...", "type": "...", "code": "...", "retryable": false, "retry_after": null}}`，依 `code` 分支（[代碼表](document-format.md#錯誤)）。
+格式是 `{"error": {"message": "...", "type": "...", "param": null, "code": "...", "retryable": false, "retry_after": null}}`，依 `code` 分支（[代碼表](document-format.md#錯誤)）。
 
 | 狀態 | 意義 |
 | :--- | :--- |

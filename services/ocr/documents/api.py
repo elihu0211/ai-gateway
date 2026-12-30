@@ -131,12 +131,13 @@ class Deleted(BaseModel):
     record: DeletionRecord | None = Field(description="Null when it could not be signed now; fetch it later")
 
 
-class ErrorDetail(BaseModel):
+class ErrorDetail(BaseModel):  # what lib/aigw/errors.py writes
     message: str
-    type: str
+    type: str = Field(description="rate_limit_error for 429, else invalid_request_error or, from 500 on, server_error")
+    param: str | None = Field(description="The field at fault, when the gateway names one")
     code: str = Field(description="Does not change between releases; branch on it, not on the message")
-    retryable: bool
-    retry_after: int | None = Field(description="Seconds, when the answer also has Retry-After")
+    retryable: bool = Field(description="Whether the same request can work later")
+    retry_after: int | None = Field(description="Seconds, the same as Retry-After, which every retryable error has")
 
 
 class Error(BaseModel):

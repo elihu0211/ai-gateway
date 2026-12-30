@@ -360,7 +360,7 @@ class Client(unittest.TestCase):
         (path, headers, pdf), (_, _, image) = Gateway.seen
         self.assertEqual(path, "/v1/ocr")
         self.assertEqual((headers["authorization"], headers["cf-access-client-id"]), ("Bearer key", "id"))
-        # an option outside of extra_body is dropped by the gateway without a word: docs/en/api.md
+        # older gateways drop an option outside of extra_body without a word
         self.assertEqual(pdf, {"model": "pp-ocr", "extra_body": {"task": "markdown", "dpi": 300}, "document": {
             "type": "document_url",
             "document_url": "data:application/pdf;base64," + base64.b64encode(b"%PDF-").decode()}})

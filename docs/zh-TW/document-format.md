@@ -16,11 +16,11 @@
 | :--- | :--- | :--- |
 | `POST /v1/ocr` | 閘道 `:4000`，要金鑰；用法見 [API](api.md#ocr-端點) | 已實作 |
 | `POST /v1/ocr` | 直連 OCR 服務 `127.0.0.1:8001` | 已實作 |
-| `POST /v1/ocr` | 直連 MLX OCR 服務 `127.0.0.1:8004`（`paddleocr-vl`、`uzhi-ocr`） | 已實作，但回應是 `{pages:[{index, markdown}], model, seconds}`，不是 `document.v1` |
+| `POST /v1/ocr` | 直連 MLX OCR 服務 `127.0.0.1:8004`（`paddleocr-vl`、`uzhi-ocr`） | 已實作，但回應只有 Mistral 格式的欄位，不是 `document.v1` |
 | `POST /v1/redact` | 直連去識別化服務 `127.0.0.1:8002` | 已實作；經閘道用 [`redact` 模型](redact-api.md) |
 | `GET /v1/documents/{id}/result?format=document.v1` | [文件 API](documents-api.md)，經閘道 | 已實作 |
 
-經閘道的 `/v1/ocr` 收的是另一種寫法（`document`、`extra_body`、頁碼從 0 起算），回應多出 Mistral 格式的欄位，見 [API](api.md#ocr-端點)。
+經閘道的 `/v1/ocr` 收的是另一種寫法（`document`、頁碼從 0 起算），回應多出 Mistral 格式的欄位，見 [API](api.md#ocr-端點)。
 
 **直連服務**時，請求是一個 JSON 物件，檔案放 `file`（base64 data URI），其餘欄位和 [OCR](api.md#請求) 與[去識別化](redact-api.md#請求)的請求相同，都放在最外層；`task` 預設 `text`。未知模型回 404，格式錯誤回 422。
 
@@ -205,21 +205,23 @@ curl -s http://127.0.0.1:8002/v1/redact -F file=@scan.png -F entities=tw_id,phon
 ### 錯誤
 
 ```json
-{"error": {"type": "rate_limit_error", "code": "queue_full", "message": "…",
+{"error": {"message": "…", "type": "rate_limit_error", "param": null, "code": "queue_full",
            "retryable": true, "retry_after": 2}}
 ```
 
-`code` 是不變的字串，呼叫端依它分支，不比對 `message`。兩個服務的所有錯誤都是這個格式，`type` 是 `invalid_request_error`（4xx）或 `server_error`（5xx）。間隔同時放在內容與 `Retry-After` 標頭。經閘道的 `/v1/ocr` 與 Chat Completions 用閘道自己的[錯誤格式](api.md#錯誤)，這個 `code` 只出現在 `message` 的文字裡；文件 API 原樣到達。
+`code` 是不變的字串，呼叫端依它分支，不比對 `message`。每個服務與閘道對外的每個端點，錯誤都是這個格式。`type` 是 `rate_limit_error`（429）、`invalid_request_error`（其他 4xx）或 `server_error`（5xx）；`param` 是有問題的欄位，只有閘道檢查得出來時才有值。`retryable` 是 `true` 時，間隔同時放在 `retry_after` 與 `Retry-After` 標頭。
 
 | `code` | 狀態 | `retryable` |
 | :--- | :--- | :--- |
 | `invalid_request` | 400、422 | 否 |
 | `unauthenticated`、`permission_denied`、`not_found`、`conflict` | 401、403、404、409 | 否 |
+| `timeout` | 408，只有閘道回：等服務等到逾時 | 否 |
 | `too_large` | 413 | 否 |
 | `unsupported_media` | 415 | 否 |
-| `queue_full` | 429 | 是 |
+| `queue_full` | 429，服務忙不過來 | 是 |
+| `rate_limited` | 429，金鑰或團隊到了上限 | 是 |
 | `internal` | 500 | 否 |
-| `unavailable` | 502、503 | 是 |
+| `unavailable` | 502、503，以及閘道連不到服務時的 500 | 是 |
 | `page_failed` | 文件結果裡讀不成的頁 | 否 |
 
 ## 相容性

@@ -16,9 +16,8 @@ Completions, Mistral's OCR API and Standard Webhooks. Every request needs a virt
 `Authorization: Bearer <key>`; only `/health/liveliness` needs none. Files are sent inline or uploaded: no request
 names a URL the server would fetch.
 
-Errors come in two shapes. The gateway's own (GatewayError: a bad key, a model the key may not use, a rate limit, and
-every error of Chat Completions and `/v1/ocr`) has the HTTP status as `code`. The documents service's (Error) has a
-`code` that does not change between releases. Branch on the HTTP status first.
+Every error has one shape (Error), whether the gateway or a service behind it answers: a `code` that does not change
+between releases, whether the same request can work later, and after how many seconds.
 
 Guide: docs/en/integration-spec.md and docs/zh-TW/integration-spec.md."""
 
@@ -45,15 +44,19 @@ def header(name: str) -> dict:
 
 
 HEADERS = {
-    "RequestId": {"description": "Quote it when you report a problem", "schema": {"type": "string"}},
+    "RequestId": {"description": "Quote it when you report a problem. An error has it too, unless the key was refused",
+                  "schema": {"type": "string"}},
     "RetryAfter": {"description": "Seconds to wait before trying again", "schema": {"type": "integer"}},
     "Limit": {"description": "Requests a minute of the key; also `x-ratelimit-team-limit-requests` for the team. Not on a streamed reply",
               "schema": {"type": "integer"}},
     "Remaining": {"description": "What is left this minute; also `x-ratelimit-team-remaining-requests`. Not on a streamed reply",
                   "schema": {"type": "integer"}},
 }
-RATE_HEADERS = {"x-litellm-call-id": header("RequestId"), "x-ratelimit-api_key-limit-requests": header("Limit"),
+RATE_HEADERS = {"x-request-id": header("RequestId"), "x-ratelimit-api_key-limit-requests": header("Limit"),
                 "x-ratelimit-api_key-remaining-requests": header("Remaining")}
+
+
+PASSING = (429, 503)
 
 
 def chat_schemas(worker) -> dict:
@@ -125,7 +128,7 @@ def chat_schemas(worker) -> dict:
 
 
 def gateway_errors(codes: dict) -> dict:
-    return {str(code): answer("GatewayError", meaning, **({"Retry-After": header("RetryAfter")} if code == 429 else {}))
+    return {str(code): answer("Error", meaning, **({"Retry-After": header("RetryAfter")} if code in PASSING else {}))
             for code, meaning in codes.items()}
 
 
@@ -197,25 +200,27 @@ def gateway_spec(documents: dict, ocr: dict, worker, backoff: tuple) -> dict:
                       description="No file name and no recognised text: fetch the result with your key")},
         "id", "object", "type", "created_at", "data")
 
-    # POST /v1/ocr takes the MLX models too, and answers for them with `pages`, `model` and `seconds` only
+    # POST /v1/ocr takes the MLX models too, and answers for them with the fields of Mistral's API only
     for name in ("OcrRequest", "OcrUpload"):
-        schemas[name]["properties"]["model"] = text("paddleocr-vl and uzhi-ocr take one image and answer with "
-                                                    "`pages`, `model` and `seconds` only",
+        schemas[name]["properties"]["model"] = text("paddleocr-vl and uzhi-ocr take one image, with `task` "
+                                                    "text, markdown or table and `max_tokens` as the only options, "
+                                                    "and answer without lines, boxes and `review`",
                                                     enum=[*worker.MODELS, *MLX_MODELS])
     read = ocr["paths"]["/v1/ocr"]["post"]["responses"]
     read["200"]["headers"] = RATE_HEADERS
-    read["429"]["headers"] = {"Retry-After": header("RetryAfter")}
+    for code in PASSING:
+        read[str(code)]["headers"] = {"Retry-After": header("RetryAfter")}
 
     for path, item in documents["paths"].items():
         for operation in item.values():
             responses = operation["responses"]
             # the gateway checks the key itself on every path with an id, and counts it against the rate limit
             if "{document_id}" in path:
-                limited = "A rate limit of the key or team"
-                responses["429"] = answer("GatewayError", limited, **{"Retry-After": header("RetryAfter")})
-                responses["401"] = {"description": "Invalid API key, or one that may not use documents",
-                                    "content": {"application/json": {
-                                        "schema": {"anyOf": [ref("GatewayError"), ref("Error")]}}}}
+                responses.update(gateway_errors({401: "Invalid API key, or one that may not use documents",
+                                                 429: "A rate limit of the key or team"}))
+            for code in PASSING:
+                if str(code) in responses:
+                    responses[str(code)]["headers"] = {"Retry-After": header("RetryAfter")}
             operation["responses"] = dict(sorted(responses.items()))
 
     spec = {

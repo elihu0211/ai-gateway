@@ -176,6 +176,8 @@ The gateway uses a startup hook of LiteLLM to keep internal addresses and the ve
 
 The second hook, `gateway/record_caller.py`, puts the source IP address in the usage records of OCR and documents requests, and the gateway does not start either when it cannot attach. After an upgrade, send one `/v1/ocr` and one `/v1/documents` request and check in **Logs** that both have a source IP address.
 
+The third hook, `gateway/api_contract.py`, shows third parties one API: it passes options at the top level of `/v1/ocr` on to the service, and gives the errors of every public endpoint [the same shape](document-format.md#errors). It wraps `_parse_ocr_request`, a private function of LiteLLM, because the public hooks get a form that is parsed already, where a repeated field or a text such as `1e5` is lost. When the function is gone or takes other parameters, the gateway does not start. After an upgrade, send `-F task=json -F dpi=300` once and check that `warnings` has no `ignored_task` and the content is JSON; then call once with a wrong key, where `error.code` should be `unauthenticated`.
+
 ## Upgrade the OCR models
 
 The library versions are the two `rev` values in `services/ocr/pyproject.toml`; the revisions and hashes of the OCR service models are in `services/ocr/fetch.sh` (for the full model `full_rev` and the hash of its `SHA256SUMS`). `services/mlx-ocr/fetch.sh` downloads PaddleOCR-VL and Uzhi-OCR pinned to a revision and checked by hash. `barbet/` in the full weights repository contains code that runs on load, so read the diff before changing it. Then relock:

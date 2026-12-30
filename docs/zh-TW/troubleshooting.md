@@ -48,7 +48,7 @@
 | 401 | 金鑰錯或過期 | 在管理介面查虛擬金鑰 |
 | 403 `not available for this API key` | 金鑰沒有該模型權限，或 `model` 拼錯 | 改金鑰的模型清單；名稱是 `apple-vision`、`pp-ocr`、`hybrid-ocr`、`sikadeer-ocr`、`auto-ocr`、`paddleocr-vl`、`uzhi-ocr`、`redact` |
 | 400 `Invalid model name passed in` | `model` 拼錯，而金鑰沒有限定模型（含 master key） | 修正名稱 |
-| `/v1/ocr` 的 `task`、`dpi`、`char_boxes` 沒有作用，也沒有報錯 | 放在請求最外層，被閘道丟掉 | 放進 [`extra_body`](api.md#送什麼) |
+| `/v1/ocr` 的選項沒有作用，也沒有報錯 | 名稱打錯，或那個模型沒有這個選項；`warnings` 有 `ignored_<名稱>`。v2.0.3 以前的閘道則會丟掉最外層的選項 | 改名稱；舊閘道更新，或放進 [`extra_body`](api.md#送什麼) |
 | `/v1/ocr` 讀到的是下一頁 | 經閘道的 `pages` 從 0 起算 | 頁碼減 1；[文件 API](documents-api.md) 才從 1 起算 |
 | 400 `invalid provider: openai` | 用 `redact` 呼叫 `/v1/ocr` | 去識別化用 [Chat Completions](redact-api.md) |
 | 413 `… pages; this endpoint reads up to …` | 超過 `/v1/ocr` 一次的頁數 | 用 `pages` 分批，或改用文件 API |
@@ -63,6 +63,7 @@
 | 503 `worker process exited and was restarted` | 多半是記憶體不足 | 重送；一再發生就降低 `OCR_DUAL_WORKERS`、`OCR_FAST_WORKERS` |
 | 503 `worker process timed out and was restarted` | 工作超過 `OCR_JOB_TIMEOUT` | 找出呼叫端是哪一頁造成；確屬正常就調高逾時 |
 | 503 `worker process took too much memory and was restarted` | 那一頁需要的記憶體超過[每個程序的上限](configuration.md#ocr-服務)；很小的檔案也能做成展開後有好幾 GB | 找出呼叫端是哪一頁造成。日誌的 `worker process takes … MB` 有用量：確屬正常就調高上限；每一頁都失敗也要調高，因為模型也算在內 |
+| 500 `could not reach the provider`、`Connection error.` 或 `The gateway could not complete this request.`，`code` 是 `unavailable` | 閘道連不到後面的服務，多半是正在重啟 | 等幾秒重送；持續就看[服務狀態](operations.md) |
 | 500 `the job failed (…)` | 工作遇到沒預料到的錯誤 | 日誌的 `job failed:` 有錯誤類型與程式位置；訊息可能引用頁面內容，所以不記 |
 | 日誌出現 `the file of document … could not be deleted` 或 `half an upload, …, could not be deleted` | 磁碟拒絕刪除上傳檔，服務每分鐘再試 | 檢查 `DOCUMENTS_DIR` 裡 `files` 或 `incoming` 中該檔案或資料夾的擁有者、權限與旗標（`ls -lO`） |
 | 所有請求 503，`/health/readiness` 也是 503 | 資料庫中斷 | 啟動 PostgreSQL，幾秒內自己恢復 |

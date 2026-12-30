@@ -299,7 +299,7 @@
         "ocr"
        ]
       },
-      "description": "圖片、PDF 或多頁 TIFF，不用自己轉 base64。`pages` 與 `extra_body` 是選填，勾選後才會送。",
+      "description": "圖片、PDF 或多頁 TIFF，不用自己轉 base64。`pages`、`task` 與 `dpi` 是選填，勾選後才會送。",
       "body": {
        "mode": "formdata",
        "formdata": [
@@ -323,10 +323,17 @@
          "disabled": true
         },
         {
-         "key": "extra_body",
+         "key": "task",
          "type": "text",
-         "value": "{\"task\": \"text\", \"dpi\": 200}",
-         "description": "JSON：task、dpi、banned_chars、char_boxes、dewarp",
+         "value": "text",
+         "description": "text、markdown、json 或 kv",
+         "disabled": true
+        },
+        {
+         "key": "dpi",
+         "type": "text",
+         "value": "200",
+         "description": "PDF 頁面轉成影像的解析度，72 到 300",
          "disabled": true
         }
        ]
@@ -371,10 +378,17 @@
            "disabled": true
           },
           {
-           "key": "extra_body",
+           "key": "task",
            "type": "text",
-           "value": "{\"task\": \"text\", \"dpi\": 200}",
-           "description": "JSON：task、dpi、banned_chars、char_boxes、dewarp",
+           "value": "text",
+           "description": "text、markdown、json 或 kv",
+           "disabled": true
+          },
+          {
+           "key": "dpi",
+           "type": "text",
+           "value": "200",
+           "description": "PDF 頁面轉成影像的解析度，72 到 300",
            "disabled": true
           }
          ]
@@ -649,7 +663,7 @@
          "});",
          "const doc = pm.response.json();",
          "pm.test(\"每個要檢查的欄位都有一筆結果\", () => {",
-         "    const asked = JSON.parse(pm.request.body.formdata.get('extra_body')).stamp_fields;",
+         "    const asked = pm.request.body.formdata.get('stamp_fields').split(',');",
          "    pm.expect(doc.stamp_checks.map(entry => entry.field)).to.eql(asked);",
          "});",
          "// 「Visualize」分頁：每一欄有沒有章",
@@ -692,10 +706,10 @@
          "description": "要送的檔案；第一次使用請按右側選檔"
         },
         {
-         "key": "extra_body",
+         "key": "stamp_fields",
          "type": "text",
-         "value": "{\n  \"stamp_fields\": [\n    \"姓名\",\n    \"收受單位確認章\"\n  ]\n}",
-         "description": "stamp_fields 放在這裡面；放在最外層會被閘道丟掉"
+         "value": "姓名,收受單位確認章",
+         "description": "要檢查的標籤，用逗號分開"
         }
        ]
       }
@@ -732,10 +746,10 @@
            "description": "要送的檔案；第一次使用請按右側選檔"
           },
           {
-           "key": "extra_body",
+           "key": "stamp_fields",
            "type": "text",
-           "value": "{\n  \"stamp_fields\": [\n    \"姓名\",\n    \"收受單位確認章\"\n  ]\n}",
-           "description": "stamp_fields 放在這裡面；放在最外層會被閘道丟掉"
+           "value": "姓名,收受單位確認章",
+           "description": "要檢查的標籤，用逗號分開"
           }
          ]
         }
@@ -767,7 +781,7 @@
          "});",
          "const doc = pm.response.json();",
          "pm.test(\"要求的種類都找過\", () => {",
-         "    const asked = JSON.parse(pm.request.body.formdata.get('extra_body')).redact_entities;",
+         "    const asked = pm.request.body.formdata.get('redact_entities').split(',');",
          "    pm.expect(doc.redact_entities).to.eql(asked);",
          "});"
         ]
@@ -804,10 +818,10 @@
          "description": "要送的檔案；第一次使用請按右側選檔"
         },
         {
-         "key": "extra_body",
+         "key": "redact_entities",
          "type": "text",
-         "value": "{\n  \"redact_entities\": [\n    \"tw_id\",\n    \"arc\",\n    \"passport\"\n  ]\n}",
-         "description": "redact_entities 放在這裡面；放在最外層會被閘道丟掉"
+         "value": "tw_id,arc,passport",
+         "description": "要找的種類，用逗號分開"
         }
        ]
       }
@@ -844,10 +858,10 @@
            "description": "要送的檔案；第一次使用請按右側選檔"
           },
           {
-           "key": "extra_body",
+           "key": "redact_entities",
            "type": "text",
-           "value": "{\n  \"redact_entities\": [\n    \"tw_id\",\n    \"arc\",\n    \"passport\"\n  ]\n}",
-           "description": "redact_entities 放在這裡面；放在最外層會被閘道丟掉"
+           "value": "tw_id,arc,passport",
+           "description": "要找的種類，用逗號分開"
           }
          ]
         }
@@ -911,10 +925,10 @@
         "ocr"
        ]
       },
-      "description": "`pages: [0]` 是第一頁。`extra_body.task` 可以是 `text`、`markdown`、`json`、`kv`；`kv` 只限 `hybrid-ocr` 與 `sikadeer-ocr`。`apple-vision` 在 macOS 26+ 且已編譯 `vision-docs-native` 時可做 `markdown` 與 `json`，否則只有 `text`。`auto-ocr` 只有 `text`。",
+      "description": "`pages: [0]` 是第一頁。`task` 可以是 `text`、`markdown`、`json`、`kv`；`kv` 只限 `hybrid-ocr` 與 `sikadeer-ocr`。`apple-vision` 在 macOS 26+ 且已編譯 `vision-docs-native` 時可做 `markdown` 與 `json`，否則只有 `text`。`auto-ocr` 只有 `text`。",
       "body": {
        "mode": "raw",
-       "raw": "{\n  \"model\": \"{{ocr_model}}\",\n  \"document\": {\n    \"type\": \"image_url\",\n    \"image_url\": \"{{sample_image}}\"\n  },\n  \"pages\": [\n    0\n  ],\n  \"extra_body\": {\n    \"task\": \"text\"\n  }\n}",
+       "raw": "{\n  \"model\": \"{{ocr_model}}\",\n  \"document\": {\n    \"type\": \"image_url\",\n    \"image_url\": \"{{sample_image}}\"\n  },\n  \"pages\": [\n    0\n  ],\n  \"task\": \"text\"\n}",
        "options": {
         "raw": {
          "language": "json"
@@ -945,7 +959,7 @@
         },
         "body": {
          "mode": "raw",
-         "raw": "{\n  \"model\": \"{{ocr_model}}\",\n  \"document\": {\n    \"type\": \"image_url\",\n    \"image_url\": \"{{sample_image}}\"\n  },\n  \"pages\": [\n    0\n  ],\n  \"extra_body\": {\n    \"task\": \"text\"\n  }\n}",
+         "raw": "{\n  \"model\": \"{{ocr_model}}\",\n  \"document\": {\n    \"type\": \"image_url\",\n    \"image_url\": \"{{sample_image}}\"\n  },\n  \"pages\": [\n    0\n  ],\n  \"task\": \"text\"\n}",
          "options": {
           "raw": {
            "language": "json"
@@ -1015,10 +1029,10 @@
         "ocr"
        ]
       },
-      "description": "Mistral 有、這裡沒有的選項不會讓請求失敗，而是列在 `warnings`：`ignored_<選項>`。",
+      "description": "Mistral 有、這裡沒有的選項不會讓請求失敗，而是列在 `warnings`：`ignored_<選項>`。打錯字的欄位也一樣。",
       "body": {
        "mode": "raw",
-       "raw": "{\n  \"model\": \"{{ocr_model}}\",\n  \"document\": {\n    \"type\": \"image_url\",\n    \"image_url\": \"{{sample_image}}\"\n  },\n  \"include_image_base64\": true,\n  \"extra_body\": {\n    \"task\": \"text\"\n  }\n}",
+       "raw": "{\n  \"model\": \"{{ocr_model}}\",\n  \"document\": {\n    \"type\": \"image_url\",\n    \"image_url\": \"{{sample_image}}\"\n  },\n  \"include_image_base64\": true,\n  \"task\": \"text\"\n}",
        "options": {
         "raw": {
          "language": "json"
@@ -1049,7 +1063,7 @@
         },
         "body": {
          "mode": "raw",
-         "raw": "{\n  \"model\": \"{{ocr_model}}\",\n  \"document\": {\n    \"type\": \"image_url\",\n    \"image_url\": \"{{sample_image}}\"\n  },\n  \"include_image_base64\": true,\n  \"extra_body\": {\n    \"task\": \"text\"\n  }\n}",
+         "raw": "{\n  \"model\": \"{{ocr_model}}\",\n  \"document\": {\n    \"type\": \"image_url\",\n    \"image_url\": \"{{sample_image}}\"\n  },\n  \"include_image_base64\": true,\n  \"task\": \"text\"\n}",
          "options": {
           "raw": {
            "language": "json"
@@ -2698,7 +2712,7 @@
          "    pm.response.to.have.status(401);",
          "});",
          "pm.test(\"錯誤格式\", () => {",
-         "    pm.expect(pm.response.json().error).to.include.keys('message', 'type', 'code');",
+         "    pm.expect(pm.response.json().error).to.include.keys('message', 'type', 'param', 'code', 'retryable', 'retry_after');",
          "});"
         ]
        }
@@ -2780,7 +2794,7 @@
         }
        ],
        "cookie": [],
-       "body": "{\n  \"error\": {\n    \"message\": \"Authentication Error, No api key passed in.\",\n    \"type\": \"auth_error\",\n    \"param\": null,\n    \"code\": \"401\"\n  }\n}"
+       "body": "{\n  \"error\": {\n    \"message\": \"Authentication Error, No api key passed in.\",\n    \"type\": \"invalid_request_error\",\n    \"param\": null,\n    \"code\": \"unauthenticated\",\n    \"retryable\": false,\n    \"retry_after\": null\n  }\n}"
       }
      ]
     },
@@ -2796,7 +2810,7 @@
          "    pm.expect(pm.response.code).to.be.oneOf([400, 403]);",
          "});",
          "pm.test(\"錯誤格式\", () => {",
-         "    pm.expect(pm.response.json().error).to.include.keys('message', 'type', 'code');",
+         "    pm.expect(pm.response.json().error).to.include.keys('message', 'type', 'param', 'code', 'retryable', 'retry_after');",
          "});"
         ]
        }
@@ -2872,7 +2886,7 @@
         }
        ],
        "cookie": [],
-       "body": "{\n  \"error\": {\n    \"message\": \"/ocr: Invalid model name passed in model=no-such-model. Call `/v1/models` to view available models for your key.\",\n    \"type\": \"invalid_request_error\",\n    \"param\": null,\n    \"code\": \"400\",\n    \"provider_specific_fields\": {\n      \"error\": \"/ocr: Invalid model name passed in model=no-such-model. Call `/v1/models` to view available models for your key.\"\n    }\n  }\n}"
+       "body": "{\n  \"error\": {\n    \"message\": \"/ocr: Invalid model name passed in model=no-such-model. Call `/v1/models` to view available models for your key.\",\n    \"type\": \"invalid_request_error\",\n    \"param\": null,\n    \"code\": \"invalid_request\",\n    \"retryable\": false,\n    \"retry_after\": null\n  }\n}"
       }
      ]
     },
@@ -2888,7 +2902,7 @@
          "    pm.response.to.have.status(400);",
          "});",
          "pm.test(\"錯誤格式\", () => {",
-         "    pm.expect(pm.response.json().error).to.include.keys('message', 'type', 'code');",
+         "    pm.expect(pm.response.json().error).to.include.keys('message', 'type', 'param', 'code', 'retryable', 'retry_after');",
          "});"
         ]
        }
@@ -2964,7 +2978,7 @@
         }
        ],
        "cookie": [],
-       "body": "{\n  \"error\": {\n    \"message\": \"litellm.BadRequestError: MistralException - (400, '{\\\"error\\\":{\\\"message\\\":\\\"file must be an inline data:...;base64, URI, or a multipart upload\\\",\\\"type\\\":\\\"invalid_request_error\\\",\\\"code\\\":\\\"invalid_request\\\",\\\"retryable\\\":false,\\\"retry_after\\\":null}}')\\n\\nLiteLLM: model group 'apple-vision' failed with the error above. No fallback was attempted.\",\n    \"type\": \"invalid_request_error\",\n    \"param\": null,\n    \"code\": \"400\"\n  }\n}"
+       "body": "{\n  \"error\": {\n    \"message\": \"file must be an inline data:...;base64, URI, or a multipart upload\",\n    \"type\": \"invalid_request_error\",\n    \"param\": null,\n    \"code\": \"invalid_request\",\n    \"retryable\": false,\n    \"retry_after\": null\n  }\n}"
       }
      ]
     },
@@ -2980,7 +2994,7 @@
          "    pm.response.to.have.status(404);",
          "});",
          "pm.test(\"錯誤格式\", () => {",
-         "    pm.expect(pm.response.json().error).to.include.keys('message', 'type', 'code');",
+         "    pm.expect(pm.response.json().error).to.include.keys('message', 'type', 'param', 'code', 'retryable', 'retry_after');",
          "});",
          "pm.test(\"有固定代碼\", () => {",
          "    pm.expect(pm.response.json().error.code).to.eql('not_found');",
@@ -3033,7 +3047,7 @@
         }
        ],
        "cookie": [],
-       "body": "{\n  \"error\": {\n    \"message\": \"no such document\",\n    \"type\": \"invalid_request_error\",\n    \"code\": \"not_found\",\n    \"retryable\": false,\n    \"retry_after\": null\n  }\n}"
+       "body": "{\n  \"error\": {\n    \"message\": \"no such document\",\n    \"type\": \"invalid_request_error\",\n    \"param\": null,\n    \"code\": \"not_found\",\n    \"retryable\": false,\n    \"retry_after\": null\n  }\n}"
       }
      ]
     }

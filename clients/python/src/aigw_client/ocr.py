@@ -478,7 +478,7 @@ class OcrClient:
         `redactions`. The text and the lines still hold them: leaving them out is up to the caller."""
         kind = "image_url" if media_type.startswith("image/") else "document_url"
         uri = f"data:{media_type};base64," + base64.b64encode(file).decode("ascii")
-        # the gateway drops an option outside of extra_body without a word
+        # inside extra_body, because older gateways drop an option anywhere else without a word
         options: dict[str, Any] = {"task": task, "dpi": dpi, **({"redact_entities": list(redact)} if redact else {})}
         body = {"model": self.model, "document": {"type": kind, kind: uri}, "extra_body": options}
         return parse_document(self._send(self.file_url, json.dumps(body).encode("utf-8")), redact)

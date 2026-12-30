@@ -16,11 +16,11 @@ For whoever decides on or builds the response format: one result structure for O
 | :--- | :--- | :--- |
 | `POST /v1/ocr` | The gateway, `:4000`, with a key; see the [API](api.md#the-ocr-endpoint) | Built |
 | `POST /v1/ocr` | The OCR service directly, `127.0.0.1:8001` | Built |
-| `POST /v1/ocr` | The MLX OCR service directly, `127.0.0.1:8004` (`paddleocr-vl`, `uzhi-ocr`) | Built, but the answer is `{pages:[{index, markdown}], model, seconds}`, not `document.v1` |
+| `POST /v1/ocr` | The MLX OCR service directly, `127.0.0.1:8004` (`paddleocr-vl`, `uzhi-ocr`) | Built, but the answer has the fields of Mistral's format only and is not `document.v1` |
 | `POST /v1/redact` | The redact service directly, `127.0.0.1:8002` | Built; through the gateway use the [`redact` model](redact-api.md) |
 | `GET /v1/documents/{id}/result?format=document.v1` | [Documents API](documents-api.md), through the gateway | Built |
 
-`/v1/ocr` through the gateway takes a request written another way (`document`, `extra_body`, pages counted from 0) and adds fields in Mistral's format to the answer: see the [API](api.md#the-ocr-endpoint).
+`/v1/ocr` through the gateway takes a request written another way (`document`, pages counted from 0) and adds fields in Mistral's format to the answer: see the [API](api.md#the-ocr-endpoint).
 
 **Calling a service directly**, the request is one JSON object with the file in `file` (a base64 data URI). The other fields are those of the [OCR](api.md#request) and [de-identification](redact-api.md#request) requests, all at the top level; `task` is `text` by default. An unknown model gets a 404 and a malformed body a 422.
 
@@ -205,21 +205,23 @@ Where one sheet lies on another, `lines[]`, `blocks[]` and `fields[]` also have 
 ### Errors
 
 ```json
-{"error": {"type": "rate_limit_error", "code": "queue_full", "message": "…",
+{"error": {"message": "…", "type": "rate_limit_error", "param": null, "code": "queue_full",
            "retryable": true, "retry_after": 2}}
 ```
 
-`code` is a string that does not change; callers branch on it, not on `message`. Every error of the two services has this shape, `type` being `invalid_request_error` (4xx) or `server_error` (5xx). The interval is both in the body and in the `Retry-After` header. `/v1/ocr` and Chat Completions through the gateway use the gateway's own [error shape](api.md#errors), where this `code` appears only inside the text of `message`; the Documents API passes it on unchanged.
+`code` is a string that does not change; callers branch on it, not on `message`. Every error of a service and of every public endpoint of the gateway has this shape. `type` is `rate_limit_error` (429), `invalid_request_error` (any other 4xx) or `server_error` (5xx); `param` is the field at fault, given only when the gateway itself finds it. When `retryable` is `true`, the interval is both in `retry_after` and in the `Retry-After` header.
 
 | `code` | Status | `retryable` |
 | :--- | :--- | :--- |
 | `invalid_request` | 400, 422 | No |
 | `unauthenticated`, `permission_denied`, `not_found`, `conflict` | 401, 403, 404, 409 | No |
+| `timeout` | 408, from the gateway only: it waited too long for the service | No |
 | `too_large` | 413 | No |
 | `unsupported_media` | 415 | No |
-| `queue_full` | 429 | Yes |
+| `queue_full` | 429, the service has too much to do | Yes |
+| `rate_limited` | 429, the key or the team reached a limit | Yes |
 | `internal` | 500 | No |
-| `unavailable` | 502, 503 | Yes |
+| `unavailable` | 502, 503, and a 500 when the gateway cannot reach the service | Yes |
 | `page_failed` | A page of a document result that was not read | No |
 
 ## Compatibility

@@ -56,7 +56,7 @@ flowchart TB
   style read fill:transparent,stroke:#f59e0b,stroke-width:1.5px
 ```
 
-每一行由兩個不生成文字的讀取器各讀一次，語言模型只看中文爭議行與整頁欄位抽取。`pp-ocr` 只有 PP-OCRv6 一讀，不仲裁，只有被印章壓到、被另一張紙蓋住，或數字對不上的行標示覆核。前處理的步驟每次都跑，沒有開關。`auto-ocr` 照 `pp-ocr` 讀，模糊傳真頁與讀不好的頁另把整頁交給 `paddleocr-vl`，條件與退回方式見[雙階段路由](#可插拔前處理c17-gcd-加速與多租戶公平佇列)。模組對照與仲裁規則見[雙讀架構](../../services/ocr/docs/ARCHITECTURE.md)。
+每一行由兩個不生成文字的讀取器各讀一次，語言模型只看中文爭議行與整頁欄位抽取。`pp-ocr` 只有 PP-OCRv6 一讀，不仲裁，只有被印章壓到、被另一張紙蓋住，或數字對不上的行標示覆核。前處理的步驟每次都跑，沒有開關。`auto-ocr` 照 `pp-ocr` 讀，模糊傳真頁與讀不好的頁另把整頁交給 `paddleocr-vl`，條件與退回方式見[雙階段路由](#分層前處理編譯過的運算與多租戶公平佇列)。模組對照與仲裁規則見[雙讀架構](../../services/ocr/docs/ARCHITECTURE.md)。
 
 ## 元件
 

@@ -226,6 +226,14 @@ components:
           description: 'Pages to read, counted from 0: `[0, 2]` or `"0-2,4"`, up to 1000 numbers or characters.
             Omitted: all'
           title: Pages
+        page_range:
+          anyOf:
+          - maxLength: 1000
+            type: string
+          - type: 'null'
+          default: null
+          description: Pages to read, counted from 1, such as "1-3,5", as /v1/documents takes them; instead of `pages`
+          title: Page Range
         document_annotation_format:
           type: object
           required:
@@ -336,6 +344,14 @@ components:
           description: 'Pages to read, counted from 0: `[0, 2]` or `"0-2,4"`, up to 1000 numbers or characters.
             Omitted: all'
           title: Pages
+        page_range:
+          anyOf:
+          - maxLength: 1000
+            type: string
+          - type: 'null'
+          default: null
+          description: Pages to read, counted from 1, such as "1-3,5", as /v1/documents takes them; instead of `pages`
+          title: Page Range
         document_annotation_format:
           type: object
           required:

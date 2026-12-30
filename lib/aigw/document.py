@@ -109,19 +109,26 @@ def ocr(results: Sequence[Mapping[str, Any]], kind: str, data: bytes, task: str,
     `redactions` means none were found."""
     numbers = numbers or range(1, len(results) + 1)
     read = [_read_page(at, result, task) for at, result in zip(numbers, results)]
-    stamps = _stamps(numbers, results, stamp_fields) if stamp_fields else {}
     warnings = [entry for _, _, noted in read for entry in noted]
-    asked: dict[str, Any] = {}
-    if redact_entities:
-        asked = {"redact_entities": list(dict.fromkeys(redact_entities)),
-                 "redactions": [{"page": at, **found} for at, result in zip(numbers, results)
-                                for found in result["redactions"]]}
-        for kind, code in (("name", "names_unchecked"), ("address", "addresses_unchecked")):
-            if kind in redact_entities:  # by the rules only: the model that knows the others is not asked here
-                warnings += [{"page": at, "code": code} for at in numbers]
+    extra = _asked_for(numbers, results, stamp_fields, redact_entities)
+    warnings += extra.pop("warnings", [])
     return _document(results[0]["engine"], _source(kind, data, count or len(read)), [page for page, _, _ in read],
-                     review=[entry for _, review, _ in read for entry in review],
-                     warnings=warnings, **stamps, **asked)
+                     review=[entry for _, review, _ in read for entry in review], warnings=warnings, **extra)
+
+
+def _asked_for(numbers: Sequence[int], results: Sequence[Mapping[str, Any]], stamp_fields: Sequence[str],
+               redact_entities: Sequence[str]) -> dict[str, Any]:
+    """What a document has for the stamps and the personal data that were looked for, warnings among it."""
+    found: dict[str, Any] = _stamps(numbers, results, stamp_fields) if stamp_fields else {}
+    if redact_entities:
+        found["redact_entities"] = list(dict.fromkeys(redact_entities))
+        found["redactions"] = [{"page": at, **place} for at, result in zip(numbers, results)
+                               for place in result["redactions"]]
+        # by the rules only: the model that knows the other names and addresses is not asked here
+        found["warnings"] = [{"page": at, "code": code}
+                             for kind, code in (("name", "names_unchecked"), ("address", "addresses_unchecked"))
+                             if kind in redact_entities for at in numbers]
+    return found
 
 
 def _stamps(numbers: Sequence[int], results: Sequence[Mapping[str, Any]], fields: Sequence[str]) -> dict[str, Any]:
@@ -226,7 +233,15 @@ def of_job(job: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> dict[st
             page = {**_page(row["number"], 0, 0), "status": "failed", "width": None, "height": None, "error": error}
         pages.append(page)
     source = {"media_type": job["media_type"], "sha256": job["sha256"], "page_count": job["pages"]}
-    return {**_document(job["model"], source, pages, review=review, warnings=warnings),
+    asked: Mapping[str, Any] = json.loads(job["options"]) if job.get("options") else {}
+    done = [(row["number"], json.loads(row["result"])) for row in rows
+            if row["status"] == "completed" and row["result"]]
+    extra = _asked_for([at for at, _ in done], [result for _, result in done], asked.get("stamp_fields", ()),
+                       asked.get("redact_entities", ()))
+    warnings += extra.pop("warnings", [])
+    if rows:
+        warnings += [{"page": rows[0]["number"], "code": f"ignored_{name}"} for name in asked.get("ignored", ())]
+    return {**_document(job["model"], source, pages, review=review, warnings=warnings, **extra),
             "id": job["id"], "status": job["status"]}
 
 

@@ -189,7 +189,8 @@ curl -s https://ai.example.com/v1/documents -H "Authorization: Bearer $API_KEY" 
 | `model` | `hybrid-ocr`, `pp-ocr`, `sikadeer-ocr`, `apple-vision`, `auto-ocr` | `hybrid-ocr` |
 | `task` | `text`, `markdown`, `json`, `kv` | `text` |
 | `dpi` | 72 to 300 | 200 |
-| `pages` | **Counted from 1**, such as `1-3,5` | all |
+| `page_range` (or `pages`) | **Counted from 1**, such as `1-3,5` | all |
+| `document_annotation_format`, `stamp_fields`, `redact_entities`, `banned_chars`, `char_boxes`, `dewarp` | Written and limited as on `/v1/ocr`; the fields, stamp checks and places of personal data are in the result of `format=document.v1` | none |
 | `metadata` | Up to 16 strings (names of 64 characters, values of 512), given back with the document and its webhooks | none |
 
 The answer is `202`, `Location` points at the job and `Retry-After` says when to ask again. **Sending again** with the same `Idempotency-Key`, file and fields returns the same job with `Idempotent-Replayed: true`; a different content gets `422`. When you cannot tell whether an upload arrived, send it again with the same key.

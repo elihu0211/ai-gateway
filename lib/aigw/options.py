@@ -1,13 +1,23 @@
 """The options of Mistral's OCR API that a service does not have, and misspelt ones: none is dropped in silence."""
 from __future__ import annotations
 
+import json
 from collections.abc import Collection, Mapping
-from typing import Any
+from typing import Any, cast
 
 from fastapi import HTTPException
 
 # what a language model would write about a picture; nothing here makes up text
 DESCRIPTIONS = "bbox_annotation_format"
+
+
+def listed(value: str) -> list[Any]:
+    """A field of a form that holds several values: `a,b` or `["a", "b"]`."""
+    try:
+        found: Any = json.loads(value)
+    except ValueError:
+        found = None
+    return cast("list[Any]", found) if isinstance(found, list) else [part.strip() for part in value.split(",") if part.strip()]
 
 
 def without_effect(options: Mapping[str, Any], kept: Collection[str] = ()) -> list[str]:

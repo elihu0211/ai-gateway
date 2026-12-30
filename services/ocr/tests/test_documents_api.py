@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from email.message import Message
 from typing import Any
 import urllib.error
@@ -176,6 +177,72 @@ class Api(unittest.IsolatedAsyncioTestCase):
         _, headers, markdown = await self.call("GET", path + "?format=markdown")
         self.assertEqual(headers.get_content_type(), "text/markdown")
         self.assertIn("## 第 2 頁", markdown)
+
+    async def test_an_upload_takes_the_options_of_v1_ocr(self):
+        self.documents.prepare = worker.prepare_document
+        read_page = self.reader.read_page
+
+        async def with_fields(job, number):
+            field = {"label": "姓名", "key": "姓名", "value": "王小明", "text": "王小明", "confidence": None,
+                     "bbox": [1, 2, 3, 4], "review": False}
+            return {**await read_page(job, number), "fields": [field],
+                    "stamp_places": [{"field": "章", "way": 0, "label": "章", "status": "missing", "stamps": [],
+                                      "bbox": [0, 0, 9, 9]}]}
+
+        self.reader.read_page = with_fields
+        schema = {"type": "json_schema", "json_schema": {"name": "f", "schema": {
+            "type": "object", "properties": {"姓名": {"type": "string"}}}}}
+        status, _, job = await self.upload(document_annotation_format=json.dumps(schema), stamp_fields="章,簽名",
+                                           page_range="2", tsk="x", model="pp-ocr")
+        self.assertEqual((status, job["task"]), (202, "markdown"), job)
+        await self.finished(job["id"])
+        _, _, out = await self.call("GET", f"/v1/documents/{job['id']}/result?format=document.v1")
+        self.assertEqual([page["page"] for page in out["pages"]], [2])
+        self.assertEqual(json.loads(out["document_annotation"]), {"姓名": "王小明"})
+        self.assertEqual([(c["field"], c["status"]) for c in out["stamp_checks"]],
+                         [("章", "missing"), ("簽名", "unknown")])
+        self.assertIn({"page": 2, "code": "ignored_tsk"}, out["warnings"])
+
+    async def test_what_an_upload_cannot_do_is_refused_as_on_v1_ocr(self):
+        self.documents.prepare = worker.prepare_document
+        schema = json.dumps({"type": "json_schema", "json_schema": {"schema": {
+            "type": "object", "properties": {"a": {"type": "string"}}}}})
+        refusals: list[tuple[int, dict[str, Any]]] = [(400, {"pages": "1", "page_range": "1"}),
+                               (400, {"model": "apple-vision", "document_annotation_format": schema}),
+                               (400, {"model": "pp-ocr", "task": "text", "stamp_fields": "章"}),
+                               (400, {"model": "sikadeer-ocr", "banned_chars": "1"}),
+                               (400, {"bbox_annotation_format": "{}"}),
+                               (422, {"document_annotation_format": "{oops"}),
+                               (422, {"char_boxes": "perhaps"})]
+        for status, fields in refusals:
+            got, _, body = await self.upload(**fields)
+            self.assertEqual(got, status, (fields, body))
+        self.assertEqual(self.store.active(), 0)
+
+    async def test_an_option_makes_it_another_request(self):
+        self.documents.prepare = worker.prepare_document
+        first, _, _ = await self.upload(headers={"Idempotency-Key": "k"})
+        second, _, _ = await self.upload(headers={"Idempotency-Key": "k"}, dewarp="false", model="pp-ocr")
+        self.assertEqual((first, second), (202, 422))
+
+    async def test_a_stored_page_is_read_as_its_options_say(self):
+        asked = []
+
+        async def run(pool, function, payload, batch=False, tenant="default", priority=0):
+            asked.append((function.__name__, payload))
+            if function is worker.jobs.personal_data:
+                return [{"type": "tw_id", "source": "text", "bbox": [1, 2, 3, 4]}]
+            return (100, 50), {"text": "甲", "lines": [{"text": "甲", "chars": [], "bbox": [0, 0, 1, 1]}]}
+
+        reader = worker.PoolReader(self.store)
+        job = {"id": "doc_x", "media_type": "image/png", "dpi": 200, "lane": "fast", "model": "pp-ocr",
+               "task": "text", "options": json.dumps({"banned_chars": "1", "redact_entities": ["tw_id"]})}
+        with mock.patch.object(reader, "run", run), mock.patch.object(worker, "unavailable", lambda *a: None):
+            result = await reader.read_page(job, 1)
+        self.assertEqual([name for name, _ in asked], ["pp_ocr", "personal_data"])
+        self.assertEqual((asked[0][1].options.banned, asked[0][1].options.char_boxes), ("1", True))
+        self.assertEqual(result["redactions"][0]["type"], "tw_id")
+        self.assertNotIn("chars", result["lines"][0])
 
     async def test_retry_after_only_while_unfinished(self):
         self.reader.release.clear()

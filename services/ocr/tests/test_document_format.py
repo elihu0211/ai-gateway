@@ -206,6 +206,17 @@ class Pages(unittest.TestCase):
                 select_pages(spec, 3)
 
 
+class PageRange(unittest.TestCase):
+    def test_page_range_counts_from_one_wherever_the_file_is(self):
+        import worker  # here: the tests above need no service
+
+        for given in ({"file": "x"}, {"document": {"type": "image_url", "image_url": "x"}}):
+            self.assertEqual(worker.OcrRequest.model_validate({**given, "page_range": "1-2"}).page_numbers(), "1-2")
+            with self.assertRaises(worker.HTTPException) as refused:
+                worker.OcrRequest.model_validate({**given, "page_range": "1", "pages": "0"}).page_numbers()
+            self.assertEqual(refused.exception.status_code, 400)
+
+
 class Errors(unittest.TestCase):
     def test_code_and_whether_to_try_again(self):
         self.assertEqual(errors.answer(429, "busy", {"Retry-After": "7"}),

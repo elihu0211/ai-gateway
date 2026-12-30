@@ -189,7 +189,8 @@ curl -s https://ai.example.com/v1/documents -H "Authorization: Bearer $API_KEY" 
 | `model` | `hybrid-ocr`、`pp-ocr`、`sikadeer-ocr`、`apple-vision`、`auto-ocr` | `hybrid-ocr` |
 | `task` | `text`、`markdown`、`json`、`kv` | `text` |
 | `dpi` | 72 到 300 | 200 |
-| `pages` | **從 1 起算**，例如 `1-3,5` | 全部 |
+| `page_range`（或 `pages`） | **從 1 起算**，例如 `1-3,5` | 全部 |
+| `document_annotation_format`、`stamp_fields`、`redact_entities`、`banned_chars`、`char_boxes`、`dewarp` | 寫法與限制同 `/v1/ocr`；欄位、蓋章檢查與個資位置在 `format=document.v1` 的結果 | 無 |
 | `metadata` | 最多 16 組字串（鍵 64 字、值 512 字），原樣回在文件與 webhook | 無 |
 
 回應 `202`，`Location` 指向工作，`Retry-After` 是多久後再問。**重送**同一個 `Idempotency-Key` 配同樣的檔案與欄位，回原來的工作並帶 `Idempotent-Replayed: true`；配不同內容回 `422`。網路不確定有沒有送到時，用同一個鍵重送。

@@ -21,6 +21,7 @@ from collections.abc import Awaitable, Callable, Collection, Mapping, MutableMap
 from typing import Any
 
 from aigw import errors
+from aigw.options import listed
 from hide_internals import OF_THE_BODY, App, Message, Send, plain
 
 # the documented routes; the Admin UI and the other APIs of LiteLLM keep the answers their clients expect
@@ -33,7 +34,7 @@ AFTER = "\n\nLiteLLM: model group "
 OWN = {429: errors.RATE_LIMITED, 500: "unavailable"}
 
 # LiteLLM reads every field of a form as JSON and keeps the last of a repeated one
-TEXTS = ("banned_chars",)
+TEXTS = ("banned_chars", "page_range")
 LISTS = ("stamp_fields", "redact_entities")
 # the fields of a request LiteLLM uses itself, besides those in its own list (`all_litellm_params`)
 READ = frozenset({"model", "document", "extra_body", "extra_headers", "req_format", "timeout", "user"})
@@ -124,15 +125,6 @@ def under_contract(app: App) -> App:
         await app(scope, receive, rewritten)
 
     return call
-
-
-def listed(value: str) -> list[Any]:
-    """`a,b` or `["a", "b"]`"""
-    try:
-        found = json.loads(value)
-    except ValueError:
-        found = None
-    return found if isinstance(found, list) else [part.strip() for part in value.split(",") if part.strip()]
 
 
 def with_options(data: Mapping[str, Any], form: Any, known: Collection[str]) -> dict[str, Any]:

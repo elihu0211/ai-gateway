@@ -82,7 +82,7 @@ def ocr_spec(worker) -> dict:
                    "type", "json_schema", description=fields["document_annotation_format"]["description"])
     options = {name: fields[name] for name in ("task", "dpi", "banned_chars", "char_boxes", "dewarp", "stamp_fields",
                                                "redact_entities")}
-    shared = {"pages": fields["pages"], "document_annotation_format": wanted, **options,
+    shared = {"pages": fields["pages"], "page_range": fields["page_range"], "document_annotation_format": wanted, **options,
               "extra_body": {"$ref": "#/components/schemas/ExtraBody"}}
     corners = {name: whole for name in ("top_left_x", "top_left_y", "bottom_right_x", "bottom_right_y")}
     page = thing({

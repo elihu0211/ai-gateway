@@ -7,7 +7,7 @@ import json
 import logging
 import os
 import tempfile
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Literal
@@ -20,7 +20,9 @@ from starlette.datastructures import Headers
 
 from aigw import document as document_v1
 from aigw.images import DOCUMENT_TYPES, media_type
+from aigw.options import listed
 from aigw.queueing import Rejected
+from annotation import Annotation
 from documents.identity import Caller, Gateway
 from documents.records import Signer, SigningError
 from documents.render import MAX_SELECTION, parse_pages
@@ -35,6 +37,10 @@ Status = Literal["queued", "processing", "completed", "failed"]
 HEARTBEAT = 15.0
 # the limits of OpenAI's `metadata`
 MAX_PAIRS, MAX_KEY, MAX_VALUE, MAX_METADATA = 16, 64, 512, 16_384
+# the form fields of an upload that are not options of the reading
+JOB_FIELDS = frozenset({"file", "model", "task", "dpi", "pages", "page_range", "metadata"})
+LISTS = ("stamp_fields", "redact_entities")
+MAX_SCHEMA = 65_536  # characters of document_annotation_format
 POLL_AFTER = 2  # seconds a caller waits before asking about an unfinished document again
 log = logging.getLogger("uvicorn.error")
 
@@ -53,6 +59,10 @@ class Documents:
     signer: Signer  # signs the records of deletions
     # (model, task) -> the full model reads the page itself, so the job waits in its lane
     full_model: Callable[[str, str], bool] = lambda model, task: model == "sikadeer-ocr" or task != "text"
+    # (request, model, task or None, the other fields) -> (the task, the reading options to keep); refuses what the
+    # model cannot do
+    prepare: Callable[[Request, str, str | None, dict[str, object]],
+                      Awaitable[tuple[str, dict[str, object]]]] | None = None
 
 
 class PageCount(BaseModel):
@@ -231,13 +241,28 @@ def parse_metadata(given: str | None) -> str | None:
                  "description": "Seconds to wait before asking how far it is", "schema": {"type": "integer"}}}},
                  **errors(400, 401, 403, 413, 415, 422, 429, 503)})
 async def create_document(
+    request: Request,
     response: Response,
     file: UploadFile = File(description="PDF, PNG, JPEG, TIFF, WebP or BMP"),
     model: Model = Form("hybrid-ocr"),
-    task: Task = Form("text", description="apple-vision and auto-ocr read text only; kv needs hybrid-ocr or sikadeer-ocr"),
+    task: Task | None = Form(None, description=(
+        "Omitted: text, or markdown when fields or stamps are asked for. apple-vision and auto-ocr read text only; "
+        "kv needs hybrid-ocr or sikadeer-ocr")),
     dpi: int = Form(200, ge=72, le=300, description="Resolution PDF pages are rendered at"),
     pages: str | None = Form(None, max_length=MAX_SELECTION,
-                             description='Pages to read, such as "1-3,5"; omitted: all'),
+                             description='Pages to read, such as "1-3,5"; omitted: all. The same as page_range'),
+    page_range: str | None = Form(None, max_length=MAX_SELECTION, description=(
+        'Pages to read, counted from 1, such as "1-3,5"; the same field as on /v1/ocr')),
+    document_annotation_format: str | None = Form(None, max_length=MAX_SCHEMA, description=(
+        "A JSON Schema of the fields wanted, as on /v1/ocr; the result in format document.v1 has them in "
+        "document_annotation")),
+    stamp_fields: list[str] | None = Form(None, description=(
+        "Labels of places that should carry a red or blue stamp; repeated, or with commas between them")),
+    redact_entities: list[str] | None = Form(None, description=(
+        "Kinds of personal data to find; repeated, or with commas between them")),
+    banned_chars: str | None = Form(None, description="Characters no reader may write; pp-ocr and hybrid-ocr only"),
+    char_boxes: bool | None = Form(None, description="Add lines[].chars; pp-ocr and hybrid-ocr only"),
+    dewarp: bool | None = Form(None, description="false reads a photographed page as it was sent"),
     metadata: str | None = Form(None, max_length=MAX_METADATA, description=(
         f"A JSON object of up to {MAX_PAIRS} strings, given back with the document and its webhooks")),
     idempotency_key: str | None = Header(None, alias="Idempotency-Key", min_length=1, max_length=255),
@@ -245,23 +270,39 @@ async def create_document(
     documents: Documents = Depends(service),
 ):
     """Store the file and return at once. Pages are then read in the background, several at a time."""
-    if task != "text" and model not in ("hybrid-ocr", "sikadeer-ocr") and (model != "pp-ocr" or task == "kv"):
-        raise HTTPException(400, f"{model} cannot do task {task}; use hybrid-ocr or sikadeer-ocr")
     if not caller.may_use(model):
         raise HTTPException(403, f"this key may not use {model}")
+    if page_range is not None:
+        if pages is not None:
+            raise HTTPException(400, "give pages or page_range, not both")
+        pages = page_range
+    # the other fields as the form has them, misspelt ones too, so that none is dropped without a word
+    form = await request.form()
+    given: dict[str, object] = {name: value for name, value in form.items() if name not in JOB_FIELDS}
+    for name in LISTS:
+        if name in form:
+            given[name] = [part for value in form.getlist(name) if isinstance(value, str) for part in listed(value)]
+    asked_options: dict[str, object] = {}
+    reading: str = task or "text"
+    if documents.prepare:
+        reading, asked_options = await documents.prepare(request, model, task, given)
+    if reading != "text" and model not in ("hybrid-ocr", "sikadeer-ocr") and (model != "pp-ocr" or reading == "kv"):
+        raise HTTPException(400, f"{model} cannot do task {reading}; use hybrid-ocr or sikadeer-ocr")
     if pages is not None:
         try:
             parse_pages(pages)  # whether the file has these pages is known once it has been opened
         except Rejected as error:
             raise HTTPException(error.status, error.message) from error
     labels = parse_metadata(metadata)
-    reason = documents.unavailable(model, task)
+    reason = documents.unavailable(model, reading)
     if reason:
         raise HTTPException(503, reason)
     store = documents.store
     upload, size, sha, kind = await asyncio.to_thread(save, file.file, store.incoming, documents.max_bytes)
-    asked = f"{sha}:{model}:{task}:{dpi}" + ("" if pages is None else f":{pages}")
+    asked = f"{sha}:{model}:{reading}:{dpi}" + ("" if pages is None else f":{pages}")
     asked += "" if labels is None else f"\nmetadata={labels}"
+    kept = json.dumps(asked_options, ensure_ascii=False, sort_keys=True) if asked_options else None
+    asked += "" if kept is None else f"\noptions={kept}"
     fingerprint = hashlib.sha256(asked.encode()).hexdigest()
     try:
         # a replay is answered even when the caller is at the limit: it adds no work
@@ -270,11 +311,11 @@ async def create_document(
         if not job:
             if store.active(caller.owner) >= documents.max_active or store.active() >= documents.max_queued:
                 raise HTTPException(429, "too many unfinished documents, retry later", {"Retry-After": "30"})
-            lane = "full" if documents.full_model(model, task) else "dual" if model == "hybrid-ocr" else "fast"
+            lane = "full" if documents.full_model(model, reading) else "dual" if model == "hybrid-ocr" else "fast"
             name = "".join(c for c in os.path.basename(file.filename or "") if c.isprintable())[:255] or "upload"
-            job, created = store.create(caller.owner, upload, lane=lane, model=model, task=task, dpi=dpi,
+            job, created = store.create(caller.owner, upload, lane=lane, model=model, task=reading, dpi=dpi,
                                         filename=name, media_type=kind, size=size, sha256=sha,
-                                        fingerprint=fingerprint, metadata=labels,
+                                        fingerprint=fingerprint, metadata=labels, options=kept,
                                         idempotency_key=idempotency_key, page_selection=pages)
     except IdempotencyConflict:
         raise HTTPException(422, "this Idempotency-Key was used for a different request") from None
@@ -317,6 +358,15 @@ async def get_document(document_id: str, response: Response, caller: Caller = De
     if job["status"] not in (COMPLETED, FAILED):
         response.headers["Retry-After"] = str(POLL_AFTER)
     return view(documents, job)
+
+
+def with_fields(job: dict, out: dict) -> dict:
+    """The result with the form fields that were asked for, filled from the fields that were read."""
+    wanted = json.loads(job["options"]).get("document_annotation_format") if job.get("options") else None
+    if not wanted:
+        return out
+    found, warnings = Annotation(wanted).fill(out["pages"])
+    return {**out, "warnings": out["warnings"] + warnings, "document_annotation": json.dumps(found, ensure_ascii=False)}
 
 
 def event(name: str, data: dict, number: int | None = None) -> str:
@@ -383,7 +433,7 @@ async def document_result(document_id: str, format: Literal["json", "text", "mar
     if format == "markdown":
         return PlainTextResponse(as_markdown(job, pages), media_type="text/markdown; charset=utf-8")
     if format == "document.v1":
-        return JSONResponse(document_v1.of_job(job, pages))
+        return JSONResponse(with_fields(job, document_v1.of_job(job, pages)))
     return JSONResponse(as_json(job, pages))
 
 

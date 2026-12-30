@@ -162,10 +162,13 @@ class Options(unittest.TestCase):
                          {"document": {"type": "image_url", "image_url": "data:image/png;base64,AA"}})
 
     def test_the_fields_of_an_upload_keep_what_was_written(self):
-        form = Form(banned_chars=["1e5"], stamp_fields=["姓名, 電話", "地址"], redact_entities=['["tw_id", "arc"]'], dpi=["300"])
-        read = {"banned_chars": 100000.0, "stamp_fields": "地址", "redact_entities": ["tw_id", "arc"], "dpi": 300}
+        form = Form(banned_chars=["1e5"], stamp_fields=["姓名, 電話", "地址"], redact_entities=['["tw_id", "arc"]'], dpi=["300"],
+                    page_range=["3"])
+        read = {"banned_chars": 100000.0, "stamp_fields": "地址", "redact_entities": ["tw_id", "arc"], "dpi": 300,
+                "page_range": 3}
         self.assertEqual(api_contract.with_options(read, form, self.KNOWN)["extra_body"], {
-            "banned_chars": "1e5", "stamp_fields": ["姓名", "電話", "地址"], "redact_entities": ["tw_id", "arc"], "dpi": 300})
+            "banned_chars": "1e5", "stamp_fields": ["姓名", "電話", "地址"], "redact_entities": ["tw_id", "arc"], "dpi": 300,
+            "page_range": "3"})
 
 
 class Install(unittest.TestCase):

@@ -59,15 +59,10 @@ done
 **5. 取結果**：
 
 ```bash
-curl -sS "http://127.0.0.1:4000/v1/documents/$ID/result?format=text" -H "Authorization: Bearer $OCR_API_KEY"
+curl -sS "http://127.0.0.1:4000/v1/documents/$ID/result?format=document.v1" -H "Authorization: Bearer $OCR_API_KEY"
 ```
 
-`format=json`（不加 `format` 時的預設）的形狀如下，內容是示意、只列部分欄位：
-
-```json
-{"id": "doc_…", "object": "document.result", "status": "completed", "model": "pp-ocr", "task": "text",
- "metadata": {}, "error": null, "pages": [{"page": 1, "status": "completed", "text": "Delivery note No.2026-1219\n…"}], "review": []}
-```
+印出的是 [`document.v1`](document-format.md#結構)，和 `/v1/ocr` 同一結構：文字在 `pages[].text`，要人看的地方在 `review`。
 
 **6. 刪除**。不刪的話，結果在 24 小時後自動刪除：
 
@@ -106,10 +101,17 @@ curl -s http://127.0.0.1:4000/v1/documents -H "Authorization: Bearer $OCR_API_KE
 | :--- | :--- | :--- |
 | `file` | PDF（不可加密碼）、PNG、JPEG、TIFF（可多頁）、WebP、BMP | 必填 |
 | `model` | `hybrid-ocr`、`pp-ocr`、`sikadeer-ocr`、`apple-vision`、`auto-ocr`（[怎麼選](ocr-models.md)） | `hybrid-ocr` |
-| `task` | `text`、`markdown`、`json`、`kv`；`apple-vision` 與 `auto-ocr` 只有 `text`，`pp-ocr` 不做 `kv`。`markdown`、`json` 在 `pp-ocr` 與 `hybrid-ocr` 是版面與表格模型組合辨識出的行 | `text` |
+| `task` | `text`、`markdown`、`json`、`kv`；`apple-vision` 與 `auto-ocr` 只有 `text`，`pp-ocr` 不做 `kv`。`markdown`、`json` 在 `pp-ocr` 與 `hybrid-ocr` 是版面與表格模型組合辨識出的行 | `text`；有 `document_annotation_format` 或 `stamp_fields` 時是 `markdown`（該模型只有 `kv` 能取欄位時是 `kv`） |
 | `dpi` | PDF 頁面渲染解析度，72 到 300 | 200 |
 | `pages` | 只讀這些頁，例如 `1-3,5`；頁碼維持原檔的。超出檔案頁數時工作 `failed` | 全部 |
+| `page_range` | 和 `pages` 相同，從 1 起算，例如 `1-3,5`；`/v1/ocr` 也收這個欄位。兩個都給回 `400` | 全部 |
+| `document_annotation_format` | 要取回的表單欄位，JSON 字串，寫法同 [`/v1/ocr`](api.md#取回表單欄位) | 無 |
+| `stamp_fields` | 要[檢查漏蓋章](api.md#檢查漏蓋章)的欄位標籤；用逗號分開或重複這個欄位 | 無 |
+| `redact_entities` | 要找位置的[個資種類](redact-api.md#entities)，寫法同上 | 無 |
+| `banned_chars`、`char_boxes`、`dewarp` | 和 [Chat Completions](api.md#請求) 相同，只有 `pp-ocr` 與 `hybrid-ocr` 能做 | 無、`false`、`true` |
 | `metadata` | 字串的 JSON 物件，最多 16 組（鍵 64 字、值 512 字）；原樣回在文件、結果、清單與 webhook，用來對回你的資料 | 無 |
+
+`document_annotation`、`stamp_checks` 與 `redactions` 只在 `format=document.v1` 的結果裡。和 `/v1/ocr` 一樣，模型做不到的選項在上傳時回 `400`；沒有作用或打錯字的欄位不擋上傳，列在該結果的 `warnings`：`ignored_<名稱>`。
 
 回應是 `202`，`Location` 標頭指向工作，`Retry-After` 是多久後再問，內容是工作狀態：
 
@@ -157,15 +159,17 @@ curl -sN http://127.0.0.1:4000/v1/documents/$ID/events -H "Authorization: Bearer
 ## 4. 取結果
 
 ```bash
-curl -s "http://127.0.0.1:4000/v1/documents/$ID/result?format=markdown" -H "Authorization: Bearer $OCR_API_KEY"
+curl -s "http://127.0.0.1:4000/v1/documents/$ID/result?format=document.v1" -H "Authorization: Bearer $OCR_API_KEY"
 ```
 
 | `format` | 內容 |
 | :--- | :--- |
+| `document.v1`（建議） | [通用文件格式](document-format.md)，和 `/v1/ocr` 同一結構 |
 | `json`（預設） | `status`、`error`、逐頁結果 `pages[]`、待覆核清單 `review[]` |
 | `text` | 純文字，頁與頁之間是換頁字元 `\f`；失敗的頁留空 |
 | `markdown` | 每頁一節，附待覆核與失敗註記；`auto-ocr` 由模型寫出的頁另註明 |
-| `document.v1` | [通用文件格式](document-format.md)，和 `/v1/ocr` 同一結構 |
+
+新程式用 `document.v1`。下面的待覆核清單與逐頁欄位是 `format=json` 的；它是不加 `format` 時的預設，保留給既有程式。
 
 工作還沒結束回 `409`；整份讀不了（檔案損壞、超過頁數）也回 `409` 並附原因。
 

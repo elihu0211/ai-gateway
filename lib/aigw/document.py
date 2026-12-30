@@ -101,16 +101,26 @@ def _fields(text: str, width: int, height: int, turned: bool) -> list[dict[str, 
 
 def ocr(results: Sequence[Mapping[str, Any]], kind: str, data: bytes, task: str,
         numbers: Sequence[int] | None = None, count: int | None = None,
-        stamp_fields: Sequence[str] = ()) -> dict[str, Any]:
+        stamp_fields: Sequence[str] = (), redact_entities: Sequence[str] = ()) -> dict[str, Any]:
     """The readings of the pages of one file, each as the `json_object` content of the chat endpoint -> a document.
     `numbers` and `count`: which pages of the file they are, and how many it has; omitted: all of them.
-    `stamp_fields`: the places that were looked at for a stamp; with any, the document has `stamps` and `stamp_checks`."""
+    `stamp_fields`: the places that were looked at for a stamp; with any, the document has `stamps` and `stamp_checks`.
+    `redact_entities`: the kinds of personal data that were looked for; with any, the document names them, so that no
+    `redactions` means none were found."""
     numbers = numbers or range(1, len(results) + 1)
     read = [_read_page(at, result, task) for at, result in zip(numbers, results)]
     stamps = _stamps(numbers, results, stamp_fields) if stamp_fields else {}
+    warnings = [entry for _, _, noted in read for entry in noted]
+    asked: dict[str, Any] = {}
+    if redact_entities:
+        asked = {"redact_entities": list(dict.fromkeys(redact_entities)),
+                 "redactions": [{"page": at, **found} for at, result in zip(numbers, results)
+                                for found in result["redactions"]]}
+        if "name" in redact_entities:  # by their labels only: the model that knows the others is not asked here
+            warnings += [{"page": at, "code": "names_unchecked"} for at in numbers]
     return _document(results[0]["engine"], _source(kind, data, count or len(read)), [page for page, _, _ in read],
                      review=[entry for _, review, _ in read for entry in review],
-                     warnings=[entry for _, _, warnings in read for entry in warnings], **stamps)
+                     warnings=warnings, **stamps, **asked)
 
 
 def _stamps(numbers: Sequence[int], results: Sequence[Mapping[str, Any]], fields: Sequence[str]) -> dict[str, Any]:

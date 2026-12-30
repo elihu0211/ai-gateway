@@ -15,7 +15,8 @@ from typing import Any
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "services" / "ocr" / "src"), str(ROOT / "services" / "ocr")]
+sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "clients" / "python" / "src"), str(ROOT / "services" / "redact" / "src"),
+                str(ROOT / "services" / "ocr" / "src"), str(ROOT / "services" / "ocr")]
 
 from fastapi import HTTPException, Request  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
@@ -107,6 +108,45 @@ class Upload(Served):
                 await post(json.dumps({**gateway, **more}).encode(), "application/json")
             self.assertEqual(raised.exception.status_code, status)
 
+    async def test_where_personal_data_stands(self):
+        text = "A123456789"
+
+        def numbered(job):
+            self.assertTrue(job.options.char_boxes)  # without them the whole line would be the place
+            image = jobs.load(job.source)
+            chars = [{"text": c, "confidence": 1.0, "polygon": [[10 + 8 * i, 20], [18 + 8 * i, 20], [18 + 8 * i, 32],
+                                                                [10 + 8 * i, 32]]} for i, c in enumerate(text)]
+            return image.size, {"text": text, "model_versions": {}, "lines": [
+                {"text": text, "confidence": 1.0, "bbox": [10, 20, 90, 32], "chars": chars}]}
+
+        async def submit(pool, function, payload, request, batch=False):
+            return function(payload)
+
+        with mock.patch.object(jobs, "pp_ocr", numbered), mock.patch.object(worker, "submit", submit):
+            out = await post(*multipart(file_of("PDF", 2), redact_entities="tw_id,name", dpi="72"))
+            self.assertEqual([(found["page"], found["type"], found["source"]) for found in out["redactions"]],
+                             [(1, "tw_id", "text"), (2, "tw_id", "text")])
+            x0, y0, x1, y1 = out["redactions"][0]["bbox"]
+            self.assertTrue(x0 <= 10 and y0 <= 20 and x1 >= 90 and y1 >= 32)
+            self.assertNotIn(text, json.dumps(out["redactions"]))
+            self.assertEqual(out["redact_entities"], ["tw_id", "name"])
+            self.assertIn({"page": 1, "code": "names_unchecked"}, out["warnings"])
+            self.assertNotIn("chars", out["pages"][0]["lines"][0])  # not asked for
+            both = await post(*multipart(file_of("PNG"), redact_entities="phone", char_boxes="true"))
+            self.assertEqual((both["redactions"], both["redact_entities"]), ([], ["phone"]))
+            self.assertIn("chars", both["pages"][0]["lines"][0])
+        self.assertNotIn("redact_entities", await post(*multipart(file_of("PNG"))))
+
+    async def test_personal_data_that_cannot_be_looked_for_is_refused(self):
+        with self.assertRaises(Rejected) as unknown:
+            await post(*multipart(file_of("PNG"), redact_entities="tw_id,shoe_size"))
+        self.assertEqual(unknown.exception.status, 400)
+        for more in ({"model": "apple-vision"}, {"model": "auto-ocr"}, {"model": "sikadeer-ocr"},
+                     {"model": "hybrid-ocr", "task": "kv"}):
+            with self.subTest(more), self.assertRaises(HTTPException) as raised:
+                await post(*multipart(file_of("PNG"), redact_entities="tw_id", **more))
+            self.assertEqual(raised.exception.status_code, 400)
+
     async def test_every_page_of_a_pdf_at_the_resolution_asked_for(self):
         out = await post(*multipart(file_of("PDF", 2), dpi="144"))
         self.assertEqual(out["source"]["page_count"], 2)
@@ -178,7 +218,7 @@ class PagesAtOnce(Served):
     async def test_as_many_pages_at_a_time_as_there_are_processes_and_the_answer_in_page_order(self):
         under_way, most, order = 0, 0, []
 
-        async def read_one(body, source, request, stamp_fields=()):
+        async def read_one(body, source, request, stamp_fields=(), entities=()):
             nonlocal under_way, most
             under_way += 1
             most = max(most, under_way)
@@ -197,7 +237,7 @@ class PagesAtOnce(Served):
     async def test_a_page_that_cannot_be_read_ends_the_others(self):
         started, given_up = [], []
 
-        async def read_one(body, source, request, stamp_fields=()):
+        async def read_one(body, source, request, stamp_fields=(), entities=()):
             started.append(source.number)
             if source.number == 2:
                 raise HTTPException(429, "queue full")
@@ -215,7 +255,7 @@ class PagesAtOnce(Served):
     async def test_every_page_is_asked_for_the_places_to_be_stamped(self):
         asked = []
 
-        async def read_one(body, source, request, stamp_fields=()):
+        async def read_one(body, source, request, stamp_fields=(), entities=()):
             asked.append((source.number, list(stamp_fields)))
             return {"width": 9, "height": 9, "engine": "pp-ocr", "text": "", "lines": [], "stamps": [], "stamp_places": []}
 

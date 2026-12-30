@@ -110,7 +110,7 @@ class Api(unittest.TestCase):
             body = json.loads(raw)
             with self.subTest(name):
                 through_gateway = request["url"]["raw"].startswith("{{gateway}}")
-                own = {"task", "dpi", "banned_chars", "char_boxes", "stamp_fields"} & set(body)
+                own = {"task", "dpi", "banned_chars", "char_boxes", "stamp_fields", "redact_entities"} & set(body)
                 self.assertFalse(through_gateway and own, "the gateway drops these outside extra_body")
                 body.update(body.pop("extra_body", {}))  # what the gateway does with it
                 worker.OcrRequest.model_validate(body)

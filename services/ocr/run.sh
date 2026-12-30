@@ -14,5 +14,6 @@ no_backup "$DOCUMENTS_DIR" || tmutil addexclusion "$DOCUMENTS_DIR" ||
   echo "warning: could not exclude $DOCUMENTS_DIR from Time Machine" >&2
 
 # Process and thread counts: services/ocr/config/ocr_config.yaml
-export PYTHONPATH="$ROOT/lib:$ROOT/services/ocr/src:$ROOT/services/ocr"
+# the rules for personal data are those of the de-identification service: `redact_entities` of /v1/ocr
+export PYTHONPATH="$ROOT/lib:$ROOT/clients/python/src:$ROOT/services/redact/src:$ROOT/services/ocr/src:$ROOT/services/ocr"
 exec "$venv/bin/uvicorn" worker:app --host 127.0.0.1 --port "$PORT"

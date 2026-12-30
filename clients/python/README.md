@@ -41,10 +41,13 @@ for page in document.pages:
 
 | Type | Fields |
 | :--- | :--- |
-| `Document` | `model`, the engine that read it; `pages` |
+| `Document` | `model`, the engine that read it; `pages`; `redactions`, empty unless `redact` was given |
+| `Redaction` | `page`; `type`, such as `tw_id`; `bbox`, what to cover, in pixels of the page as sent |
 | `Page` | `page`, its number in the file from 1; `width`, `height`, `rotation`; `text`; `lines`; `review`, true when a doubt has no line to point at or the reading was cut off |
 | `DocumentLine` | `text`; `confidence`, `None` when the engine gives none; `bbox` in pixels of the page as sent, before it was turned; `review`; `alternatives`, what each reader read when they disagree; `status`, how the two readers of `hybrid-ocr` compare: `agreed`, `resolved` or `review`, and `None` with one reader or a gateway that does not send it yet |
 
+- `redact=("tw_id", "arc", "passport")` also says where such data stands, from the same reading. The text and the
+  lines still hold it. A gateway too old to look for it raises `InvalidResponse` instead of passing for a clean page.
 - `task` is `text` unless you say otherwise, and `dpi` (72 to 300, 200 by default) is what a PDF is rendered at.
 - A file with more pages than the gateway reads in one call (`OCR_SYNC_MAX_PAGES`, 5 by default) is `Rejected` with
   status 413. The client does not split it: send it in parts, or use the [Documents API](../../docs/en/documents-api.md).

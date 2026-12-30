@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from email.message import Message
 from typing import IO, Any
@@ -131,9 +131,17 @@ class Page:
 
 
 @dataclass(frozen=True)
+class Redaction:
+    page: int  # its number in the file as sent, from 1
+    type: str  # tw_id, arc, passport, phone, ...
+    bbox: tuple[int, int, int, int]  # what to cover, in pixels of the page as sent, before it was turned
+
+
+@dataclass(frozen=True)
 class Document:
     model: str  # the engine that read it
     pages: tuple[Page, ...]
+    redactions: tuple[Redaction, ...] = ()  # where the personal data asked for stands; nothing is covered or left out
 
 
 # what the service sends is JSON: the values below are checked as they are read, and a wrong shape is an InvalidResponse
@@ -168,6 +176,15 @@ def parse(body: Mapping[str, Any], char_boxes: bool = False) -> Reading:
     try:
         choice = body["choices"][0]
         result = json.loads(choice["message"]["content"])
+        truncated = choice.get("finish_reason") == "length"
+    except (KeyError, IndexError, TypeError, ValueError) as error:
+        raise InvalidResponse(f"not the documented result: {error!r}") from error
+    return parse_result(result, char_boxes, truncated)
+
+
+def parse_result(result: Mapping[str, Any], char_boxes: bool = False, truncated: bool = False) -> Reading:
+    """The result itself, as the content of that chat completion holds it -> a Reading."""
+    try:
         lines = tuple(_line(raw) for raw in result["lines"])
         if char_boxes:
             for line in lines:
@@ -177,7 +194,7 @@ def parse(body: Mapping[str, Any], char_boxes: bool = False) -> Reading:
             text=result["text"], lines=lines, width=int(result["width"]),
             height=int(result["height"]), engine=result["engine"], seconds=float(result["seconds"]),
             review=int(result.get("review", 0)), decoder=result.get("decoder"),
-            truncated=choice.get("finish_reason") == "length",
+            truncated=truncated,
             regions=tuple(_region(raw) for raw in result.get("regions", ())),
             dewarped="dewarp" in result.get("model_versions", {}))
     except (KeyError, IndexError, TypeError, ValueError) as error:
@@ -218,9 +235,19 @@ def _page(raw: Mapping[str, Any], review: Iterable[Mapping[str, Any]], truncated
                 lines=tuple(_document_line(line, alternatives) for line in _get(raw, "lines", list)), review=truncated)
 
 
-def parse_document(body: Mapping[str, Any]) -> Document:
-    """The answer of POST /v1/ocr, a document.v1 object -> a Document."""
+def _redaction(raw: Mapping[str, Any]) -> Redaction:
+    x0, y0, x1, y1 = (round(at) for at in _get(raw, "bbox", list))
+    return Redaction(page=_get(raw, "page", int), type=_get(raw, "type", str), bbox=(x0, y0, x1, y1))
+
+
+def parse_document(body: Mapping[str, Any], redact: Collection[str] = ()) -> Document:
+    """The answer of POST /v1/ocr, a document.v1 object -> a Document.
+
+    redact: the kinds of personal data that were asked for. A gateway from before the option ignores it, and its
+    empty list would pass for a page without any: that is a broken answer."""
     try:
+        if redact and set(_get(body, "redact_entities", list)) != set(redact):
+            raise ValueError("the personal data asked for was not looked for")
         if body["schema"] != "document.v1":
             raise ValueError("schema is not document.v1")
         review = [(_get(entry, "page", int), entry) for entry in _get(body, "review", list)]
@@ -229,7 +256,8 @@ def parse_document(body: Mapping[str, Any]) -> Document:
                       for raw in _get(body, "pages", list))
         if not pages:
             raise ValueError("no pages")
-        return Document(model=_get(body, "model", str), pages=pages)
+        return Document(model=_get(body, "model", str), pages=pages,
+                        redactions=tuple(map(_redaction, _get(body, "redactions", list))) if redact else ())
     except (KeyError, TypeError, ValueError, OverflowError) as error:
         raise InvalidResponse(f"not the documented result: {error!r}") from error
 
@@ -440,14 +468,17 @@ class OcrClient:
         return parse(self._send(self.url, payload), char_boxes)
 
     def read_file(self, file: bytes, media_type: str = "application/pdf", *, task: str = "text",
-                  dpi: int = 200) -> Document:
+                  dpi: int = 200, redact: Collection[str] = ()) -> Document:
         """A whole PDF or image -> its pages, rendered and read by the gateway.
 
         dpi: what the pages of a PDF are rendered at, 72 to 300. A file with more pages than the gateway reads in one
         call is Rejected (413): it is not split here. One page that cannot be read fails the call. Retries like
-        read()."""
+        read().
+        redact: kinds of personal data to look for, such as ("tw_id", "arc", "passport"); where they stand is in
+        `redactions`. The text and the lines still hold them: leaving them out is up to the caller."""
         kind = "image_url" if media_type.startswith("image/") else "document_url"
         uri = f"data:{media_type};base64," + base64.b64encode(file).decode("ascii")
         # the gateway drops an option outside of extra_body without a word
-        body = {"model": self.model, "document": {"type": kind, kind: uri}, "extra_body": {"task": task, "dpi": dpi}}
-        return parse_document(self._send(self.file_url, json.dumps(body).encode("utf-8")))
+        options: dict[str, Any] = {"task": task, "dpi": dpi, **({"redact_entities": list(redact)} if redact else {})}
+        body = {"model": self.model, "document": {"type": kind, kind: uri}, "extra_body": options}
+        return parse_document(self._send(self.file_url, json.dumps(body).encode("utf-8")), redact)

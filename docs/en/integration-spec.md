@@ -111,7 +111,7 @@ curl -s https://ai.example.com/v1/ocr -H "Authorization: Bearer $API_KEY" -F mod
 | `document` | For JSON: `{"type": "document_url", "document_url": "data:application/pdf;base64,…"}`; `image_url` for an image |
 | `pages` | Pages to read, **counted from 0**: `[0, 1]` or `"0-2,4"` |
 | `document_annotation_format` | Form fields wanted (JSON Schema); the answer is in `document_annotation`, a JSON string |
-| `extra_body` | `task` (`markdown`, `text`, `json`, `kv`), `dpi` (72 to 300), `banned_chars`, `char_boxes`, `dewarp`, `stamp_fields` |
+| `extra_body` | `task` (`markdown`, `text`, `json`, `kv`), `dpi` (72 to 300), `banned_chars`, `char_boxes`, `dewarp`, `stamp_fields`, `redact_entities` |
 
 > [!IMPORTANT]
 > `task`, `dpi` and the other options go inside `extra_body`. At the top level they are dropped without an error.

@@ -174,6 +174,8 @@ scripts/backup.sh && scripts/setup.sh
 
 The gateway uses a startup hook of LiteLLM to keep internal addresses and the version from ordinary callers ([security](security.md#9-how-is-inference-kept-apart-from-the-network)). With a version that has no such hooks, or one it cannot attach to, `gateway/run.sh` does not start instead of sending them; change `gateway/hide_internals.py` then. After an upgrade, call `/model/info` once with an ordinary key and once with the master key: `api_base` should read `http://hidden/…` for the first and the real address for the second. Also call `/health` with an ordinary key: it should answer `403`.
 
+The second hook, `gateway/record_caller.py`, puts the source IP address in the usage records of OCR and documents requests, and the gateway does not start either when it cannot attach. After an upgrade, send one `/v1/ocr` and one `/v1/documents` request and check in **Logs** that both have a source IP address.
+
 ## Upgrade the OCR models
 
 The library versions are the two `rev` values in `services/ocr/pyproject.toml`; the revisions and hashes of the OCR service models are in `services/ocr/fetch.sh` (for the full model `full_rev` and the hash of its `SHA256SUMS`). `services/mlx-ocr/fetch.sh` downloads PaddleOCR-VL and Uzhi-OCR pinned to a revision and checked by hash. `barbet/` in the full weights repository contains code that runs on load, so read the diff before changing it. Then relock:

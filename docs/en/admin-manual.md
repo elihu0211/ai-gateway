@@ -432,7 +432,7 @@ Block first, investigate afterwards.
 
 1. **Block it at once**, in the UI or through the API, as in the [previous section](#9-block-and-delete). The key's name is enough; you do not need the key itself.
 2. **Issue a new one** to the tenant, as in [Issue a key](#4-issue-a-key). Do not unblock the old one.
-3. **See what it was used for.** In **Logs**, choose the key under **Filters** and look for times, models and amounts that are not the tenant's. Successful OCR and documents requests have no source IP address on record, so do not rely on that alone.
+3. **See what it was used for.** In **Logs**, choose the key under **Filters** and look for times, models, amounts and source IP addresses that are not the tenant's. Up to and including version 2.0.0, successful OCR and documents requests had no source IP address on record, so do not rely on it for that time.
 4. **Judge the damage.**
 
    | Access of the key | What its finder can do |

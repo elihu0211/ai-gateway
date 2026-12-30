@@ -43,8 +43,9 @@ export LITELLM_TELEMETRY_DISABLED=true
 # A LiteLLM that ran no startup hooks would leave the variable unread and tell, so it is not started at all.
 grep -qs LITELLM_WORKER_STARTUP_HOOKS gateway/.venv/lib/python*/site-packages/litellm/proxy/proxy_server.py ||
   die "this LiteLLM version runs no startup hooks, which gateway/hide_internals.py needs"
+# The second hook puts the caller's address in every usage record: see gateway/record_caller.py
 export PYTHONPATH="$ROOT/gateway"
-export LITELLM_WORKER_STARTUP_HOOKS=hide_internals:install
+export LITELLM_WORKER_STARTUP_HOOKS=hide_internals:install,record_caller:install
 # the API reference and OpenAPI schema need no login, so they stay off unless asked for
 [ "${API_DOCS:-}" = true ] || export NO_DOCS=True NO_OPENAPI=True
 

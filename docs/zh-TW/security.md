@@ -113,6 +113,11 @@ openssl s_client -connect ai.example.com:443 -servername ai.example.com </dev/nu
 
 會留下的是用量紀錄，保存 90 天：時間、模型、金鑰代號、來源 IP、狀態，以及呼叫端自己填的 `user` 與標籤。所以不要在那些欄位放姓名或案號。
 
+來源 IP 是連到閘道的位址，請求內文裡寫的不採用。LiteLLM 本身會漏記成功的 `/v1/ocr` 與 `/v1/documents`，由 `gateway/record_caller.py` 補上。查外洩時要看請求從哪裡進來：
+
+- **經 Cloudflare Tunnel：** 記到的是 Cloudflare 看到的呼叫端位址，呼叫端自己加的 `X-Forwarded-For` 不會取代它。
+- **經 WireGuard 或 SSH tunnel：** 記到 `127.0.0.1`；對端也可以用 `X-Forwarded-For` 自己填一個，所以不能當證據。
+
 LiteLLM 有兩個環境變數會讓內容開始被記錄，所以 `settings.env` 打不開它們：閘道一律以 `STORE_PROMPTS_IN_SPEND_LOGS=false` 啟動，設了 `LITELLM_LOG=DEBUG` 則不啟動。
 
 剩下的缺口：

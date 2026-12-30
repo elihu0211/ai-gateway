@@ -1,5 +1,4 @@
 """The compiled image operations (services/ocr/native): what they find, and that a wrong call or library is refused."""
-import os
 import pathlib
 import subprocess
 import sys
@@ -116,34 +115,11 @@ class Operations(unittest.TestCase):
                 call()
 
 
-SANITIZED = """
-import pathlib, sys
-import numpy as np
-from pipeline.native import Native, source_id
-library, r = Native(pathlib.Path(sys.argv[1]), source_id()), np.random.default_rng(0)
-for _ in range(300):
-    height, width = (int(side) for side in r.integers(1, 90, 2))
-    page = r.integers(0, 256, (height + 1, width + 1, 3), np.uint8)
-    ink = (r.random((height + 1, width + 1)) < r.choice([0.02, 0.3, 1])).astype(np.uint8)
-    for at in (np.s_[:], np.s_[:height, :width]):  # with rows that touch, and as a part of a larger image
-        library.illumination(page[at], r.integers(0, 256, tuple(r.integers(1, 20, 2)), np.uint8), float(r.uniform(1, 255)))
-        library.skew(ink[at], float(r.uniform(0.1, 45)))
-        library.upright_lines(ink[at], angle_step=float(r.uniform(0.001, 0.1)), max_slant=float(r.uniform(0.01, 0.5)),
-                              votes=int(r.integers(1, 20)), min_length=int(r.integers(1, 40)), max_gap=int(r.integers(0, 200)))
-print("done")
-"""
-
-
 class Sanitized(unittest.TestCase):
     def test_images_of_any_size_are_read_and_written_within_their_bounds(self) -> None:
         run = subprocess.run([ROOT / "scripts" / "build-native.sh", "--check"], capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
-        folder = subprocess.run(["xcrun", "clang++", "-print-resource-dir"], capture_output=True, text=True, check=True).stdout.strip()
-        env = os.environ | {"DYLD_INSERT_LIBRARIES": f"{folder}/lib/darwin/libclang_rt.asan_osx_dynamic.dylib",
-                            "ASAN_OPTIONS": "detect_leaks=0", "PYTHONPATH": os.pathsep.join(sys.path)}
-        # not the link in .venv: the variable has to reach the interpreter itself
-        done = subprocess.run([os.path.realpath(sys.executable), "-c", SANITIZED, run.stdout.split()[-1]], env=env,
-                              capture_output=True, text=True, timeout=120)
+        done = subprocess.run([run.stdout.split()[-1]], capture_output=True, text=True, timeout=120)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "done"), done.stderr[-3000:])
 
 

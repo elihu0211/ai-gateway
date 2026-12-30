@@ -2,7 +2,8 @@
 # Compile the image operations of the OCR service (services/ocr/native) into the library its processes load. The
 # service does not start without it, so a failure here is one of setup.sh too. Safe to repeat: a library that was
 # built from the sources beside it stays.
-# Usage: scripts/build-native.sh [--check]    --check builds it with the sanitizers, into var/, and prints its path
+# Usage: scripts/build-native.sh [--check]    --check builds tests/native_check.cpp with the operations and the
+#        sanitizers, into var/, and prints its path
 source "$(dirname "$0")/env.sh"
 cd "$ROOT/services/ocr/native"
 
@@ -15,13 +16,13 @@ if [ $# = 0 ] && [ -f "$library" ] && grep -q "$build_id" "$library"; then exit;
 # the Command Line Tools leave a clang++ behind that only asks to install them
 xcrun --find clang++ >/dev/null 2>&1 || die "no C++ compiler: run xcode-select --install, then this again"
 mkdir -p "$ROOT/var"
-flags=(-shared -fPIC @compile_flags.txt "-DOCR_BUILD_ID=\"$build_id\"")
+flags=(@compile_flags.txt "-DOCR_BUILD_ID=\"$build_id\"")
 
 case "${1:-}" in
   "") ;;
   --check)
-    clang++ -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all "${flags[@]}" ./*.cpp -o "$ROOT/var/ocr-native-check.dylib"
-    echo "$ROOT/var/ocr-native-check.dylib"
+    clang++ -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all "${flags[@]}" ./*.cpp "$ROOT/tests/native_check.cpp" -o "$ROOT/var/ocr-native-check"
+    echo "$ROOT/var/ocr-native-check"
     exit
     ;;
   *) die "usage: scripts/build-native.sh [--check]" ;;
@@ -29,5 +30,5 @@ esac
 
 echo "== building the image operations (${library#"$ROOT/"})"
 # into place in one step: a process that starts meanwhile finds the old library or the new one, never half of one
-clang++ -O3 "${flags[@]}" ./*.cpp -o "$library.new"
+clang++ -O3 -shared -fPIC "${flags[@]}" ./*.cpp -o "$library.new"
 mv "$library.new" "$library"

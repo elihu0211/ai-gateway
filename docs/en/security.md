@@ -113,6 +113,11 @@ Ask your legal department whether a contract requires it, how long records must 
 
 What stays is a usage record for 90 days: time, model, key alias, source IP, status, and the `user` and tags the caller fills in. Do not put names or case numbers there.
 
+The source IP is the address that connected to the gateway, never one written in the body of a request. LiteLLM by itself leaves it out for a successful `/v1/ocr` and for `/v1/documents`; `gateway/record_caller.py` puts it in. When you look into a leak, consider how the request came in:
+
+- **Through Cloudflare Tunnel:** the address of the caller as Cloudflare saw it. An `X-Forwarded-For` the caller adds does not replace it.
+- **Through WireGuard or an SSH tunnel:** `127.0.0.1`. The other side can also fill in an address of its own with `X-Forwarded-For`, so it is no evidence.
+
 Two environment variables of LiteLLM would start recording content, so `settings.env` cannot turn them on: the gateway always starts with `STORE_PROMPTS_IN_SPEND_LOGS=false`, and it does not start with `LITELLM_LOG=DEBUG`.
 
 Gaps that remain:

@@ -324,12 +324,14 @@ dependencies = [
     { name = "numpy" },
     { name = "onnxruntime" },
     { name = "opencv-python-headless" },
+    { name = "phonenumberslite" },
     { name = "pillow" },
     { name = "pydantic" },
     { name = "pyobjc-framework-quartz" },
     { name = "pyobjc-framework-vision" },
     { name = "pypdfium2" },
     { name = "python-multipart" },
+    { name = "python-stdnum" },
     { name = "pyyaml" },
     { name = "safetensors" },
     { name = "sikadeer-flash-ocr" },
@@ -350,12 +352,14 @@ requires-dist = [
     { name = "numpy", specifier = ">=2" },
     { name = "onnxruntime", specifier = ">=1.30" },
     { name = "opencv-python-headless", specifier = ">=4.10" },
+    { name = "phonenumberslite", specifier = ">=9" },
     { name = "pillow", specifier = ">=13" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pyobjc-framework-quartz", specifier = ">=13.1" },
     { name = "pyobjc-framework-vision", specifier = ">=13.1" },
     { name = "pypdfium2", specifier = ">=5" },
     { name = "python-multipart", specifier = ">=0.0.37" },
+    { name = "python-stdnum", specifier = ">=2" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "safetensors", specifier = ">=0.5" },
     { name = "sikadeer-flash-ocr", git = "https://github.com/OpenFormosa/sikadeer-flash-ocr?rev=e69fd16c0961c2b3d1bbde709b887b003ebf7565" },
@@ -429,6 +433,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/c3/75/ffb1dc0ed12352139fb4ca0e3fde4325a23e3d0f3f40efe89717bc4f557b/packaging-26.4.tar.gz", hash = "sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a", size = 355877, upload-time = "2026-11-23T21:44:11.152Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl", hash = "sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2", size = 140049, upload-time = "2026-11-23T21:44:09.531Z" },
+]
+
+[[package]]
+name = "phonenumberslite"
+version = "9.0.46"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/09/9e/4f37c61b6553f4022d4f82d3f3e894856ff14b1a5d220506f5253d8f6e9b/phonenumberslite-9.0.46.tar.gz", hash = "sha256:94f56d6cef6d523fe595352e13b65654a5e61674312b053da3f089eb912b7bad", size = 297435, upload-time = "2026-12-21T11:41:52.599Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/34/00/98763f321f5541b3d75ba66dfbffdd872ef43d5c527486e5b41d92487f6b/phonenumberslite-9.0.46-py2.py3-none-any.whl", hash = "sha256:cce019b783dadabbb0f4dd30b8eb21197648291e310e8fbcd534cdc7a5f1a30c", size = 473985, upload-time = "2026-12-21T11:41:51.333Z" },
 ]
 
 [[package]]
@@ -573,6 +586,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/fa/17/7e96d50b03f937bdd5702269da3c680d4fcd483f29d7caa6a38696332743/python_multipart-0.0.37.tar.gz", hash = "sha256:fb853e2f2e160cd6139a296c638bb656ab78c5fd37ae07b73e50801b7d936808", size = 57044, upload-time = "2026-12-18T14:58:26.201Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ba/0c/7cac656d268ae5b1c7626759d5481e1235656c6dfd21db32d0c8cdd9f066/python_multipart-0.0.37-py3-none-any.whl", hash = "sha256:d5b93904aa435d764f9fe8136daf870671aeaba51655be8c1112131bfe8369cd", size = 33830, upload-time = "2026-12-18T14:58:25Z" },
+]
+
+[[package]]
+name = "python-stdnum"
+version = "2.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/15/7f/96c2b9de6024353177dc6139c33730d5ac25877bc33215515d6b95b84555/python_stdnum-2.2.tar.gz", hash = "sha256:e95fcfa858a703d4a40130cb3eaac133c60d8808a7f3c98efeedac968c2479b9", size = 1311813, upload-time = "2026-01-04T19:36:16.753Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2f/61/aa32d9c79f83a2fae033cd6496fb2a24aba918d31c73704271dfcfb48375/python_stdnum-2.2-py3-none-any.whl", hash = "sha256:bdf98fd117a0ca152e4047aa8ad254bae63853d4e915ddd4e0effb33ba0e9260", size = 1193213, upload-time = "2026-01-04T19:36:14.812Z" },
 ]
 
 [[package]]

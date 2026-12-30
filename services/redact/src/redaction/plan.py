@@ -16,9 +16,11 @@ import numpy as np
 from PIL import Image
 
 from redaction.color import red_boxes
+from redaction.cells import has_open_label, open_cells
 from redaction.detect import ENTITIES, Hit, find, is_label, label_kinds, normalise, value_span
+from redaction.layout import runs_up_or_down, same_row, size_of
 from redaction.rulings import Rulings, fence, rulings
-from redaction.shapes import Box, Detector, Gray, Mask, Polygon
+from redaction.shapes import Box, Detector, Gray, Mask
 
 if TYPE_CHECKING:  # the reading is the OCR client's; this package only needs its shape
     from aigw_client import Line, Reading
@@ -66,26 +68,6 @@ def grow(box: Box, pad: int, width: int, height: int, pad_y: int | None = None) 
     x0, y0, x1, y1 = box
     pad_y = pad if pad_y is None else pad_y
     return max(0, x0 - pad), max(0, y0 - pad_y), min(width, x1 + pad), min(height, y1 + pad_y)
-
-
-def size_of(polygon: Polygon) -> float:
-    """The longer side of a character's box: its height, whichever way it is turned."""
-    return max(math.dist(polygon[0], polygon[1]), math.dist(polygon[1], polygon[2]))
-
-
-def runs_up_or_down(line: Line) -> bool:
-    """Does the text of this line run along the y axis of the image? From its first character to its last. A line
-    with no character boxes (apple-vision) is judged by its shape: a line of several characters that is taller
-    than it is wide."""
-    if not line.chars:
-        x0, y0, x1, y1 = line.bbox
-        return len(line.text) > 1 and y1 - y0 > x1 - x0
-
-    def centre(polygon: Polygon) -> tuple[float, float]:
-        return sum(p[0] for p in polygon) / len(polygon), sum(p[1] for p in polygon) / len(polygon)
-
-    (x0, y0), (x1, y1) = centre(line.chars[0].polygon), centre(line.chars[-1].polygon)
-    return abs(y1 - y0) > abs(x1 - x0)
 
 
 def named_hits(text: str, names: Sequence[str], others: Sequence[Hit]) -> list[Hit]:
@@ -152,13 +134,9 @@ def text_findings(reading: Reading, options: Options, lines: Rulings | None = No
     for line, hit in cells:
         if (id(line), hit.kind, hit.start, hit.end) not in seen:
             out.append(place(line, hit))
+    if lines is not None:
+        out += [Finding(kind, box, "text") for kind, box in open_cells(reading, options.entities, lines)]
     return out
-
-
-def same_row(a: Line, b: Line) -> bool:
-    """Whether two horizontal lines stand side by side: they share at least half of the height of the shorter."""
-    overlap = min(a.bbox[3], b.bbox[3]) - max(a.bbox[1], b.bbox[1])
-    return overlap >= 0.5 * min(a.bbox[3] - a.bbox[1], b.bbox[3] - b.bbox[1])
 
 
 def cell_values(reading: Reading, options: Options) -> list[tuple[Line, Hit]]:
@@ -335,7 +313,7 @@ def plan(image: Image.Image, reading: Reading, options: Options = Options(), det
     names found in that text by other means than the rules (redaction.names). `lines` are the
     table lines of the picture, found here if they are not given."""
     found = text_findings(reading, options, names=names)
-    if found:
+    if found or has_open_label(reading, options.entities):
         lines = rulings(image) if lines is None else lines
         found = text_findings(reading, options, lines, names)
         gray: Gray = np.asarray(image.convert("L"), dtype=np.int16)

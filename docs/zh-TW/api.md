@@ -61,6 +61,7 @@ curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F 
 | `dpi` | 72 到 300，預設 200 | PDF 渲染成影像的解析度 |
 | `banned_chars`、`char_boxes`、`dewarp` | | 和 [Chat Completions](#請求) 相同 |
 | `stamp_fields` | 1 至 50 個標籤的陣列 | 檢查這些欄位有沒有蓋紅章或藍章，見[檢查漏蓋章](#檢查漏蓋章) |
+| `redact_entities` | [個資種類](redact-api.md#entities)的陣列，例如 `["tw_id", "arc", "passport"]` | 同時回傳這些個資在頁面上的位置，見[個資的位置](#個資的位置) |
 
 > [!IMPORTANT]
 > 這些選項放在最外層會被閘道直接丟掉，不報錯也不會生效。一定要放進 `extra_body`。
@@ -162,6 +163,26 @@ curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F 
 | `annotation_repeated` | 沒列屬性時，同一標籤又出現一次；全部的值在 `pages[].fields` |
 
 用 `hybrid-ocr`：兩個辨識器互相核對，不一致就有 `annotation_review`。`pp-ocr` 較快但只讀一次，只有信心值低於 0.5 或被印章壓到的欄位會有提示，其他讀錯而信心值高的不會。沒有表格也沒有冒號的表單改用 `extra_body` 的 `task=kv`，由完整模型找欄位；`sikadeer-ocr` 固定用這種。`apple-vision` 不能取回欄位。
+
+### 個資的位置
+
+要文字、也要知道哪些地方該遮，就在 `extra_body` 加 `redact_entities`：頁面只讀一次，位置在 `redactions`。規則與 [`redact` 模型](redact-api.md)是同一套。適用 `pp-ocr` 與 `hybrid-ocr` 的 `text`、`markdown` 與 `json`，其他組合回 400。
+
+```bash
+curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@scan.pdf -F 'extra_body={"redact_entities": ["tw_id", "arc", "passport"]}' | jq '{redact_entities, redactions}'
+```
+
+```json
+{
+  "redact_entities": ["tw_id", "arc", "passport"],
+  "redactions": [{"page": 1, "type": "tw_id", "source": "text", "bbox": [863, 83, 1159, 147]}]
+}
+```
+
+- **只給位置，不遮也不刪。** `text`、`lines` 與 `markdown` 仍有原來的內容，要不要留由呼叫端決定。要直接拿到塗好的檔案，用 `redact` 模型。
+- **先看 `redact_entities` 在不在。** 回應列出找過的種類；沒有這個欄位表示服務版本太舊、根本沒找，不能當成「頁面上沒有個資」。
+- **姓名只靠標籤找**，不問 Apple 模型，所以要求 `name` 時每頁都有警告 `names_unchecked`。
+- **攤平過的翻拍頁只讀一次**，`redact` 模型會讀兩次，兩次找到的都塗。這種頁面用 `redact` 比較不會漏。
 
 ### 檢查漏蓋章
 

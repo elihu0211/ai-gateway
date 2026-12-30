@@ -7,12 +7,13 @@ import fcntl
 import json
 import os
 
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 from PIL import Image
 
 import vision
+from aigw.queueing import Rejected
 from config import load_config
 from documents.render import PageRef, count_pages as pages_in, render
 from pipeline.native import native
@@ -203,6 +204,28 @@ def describe(job):
     if task == "json":
         document["text"] = json.dumps(document["regions"], ensure_ascii=False)
     return document
+
+
+def unknown_entities(entities):
+    """Refuses a kind of personal data that there is no rule for, before a page is read for it."""
+    from redaction import ENTITIES
+
+    unknown = [kind for kind in entities if kind not in ENTITIES]
+    if unknown:
+        raise Rejected(400, f"unknown redact_entities {', '.join(unknown)}; available: {', '.join(ENTITIES)}")
+
+
+def personal_data(job):
+    """Where personal data stands on a page that was read with character boxes: the boxes the de-identification
+    service would paint, found by the same rules (services/redact/src/redaction). They never carry what was read."""
+    from aigw_client.ocr import parse_result
+    from redaction import Options, analyze
+
+    source, result, entities = job
+    image: Any = load(source)  # the type check sees the Pillow of each service's virtualenv as a class of its own
+    reading = parse_result({**result, "width": image.width, "height": image.height, "engine": "", "seconds": 0})
+    return [{"type": found.kind, "source": found.source, "bbox": list(found.box)}
+            for found in analyze(image, reading, Options(entities=tuple(entities)))]
 
 
 def read_disputed(crops):

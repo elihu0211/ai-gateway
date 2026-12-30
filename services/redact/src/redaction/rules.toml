@@ -14,6 +14,10 @@
 #   labelled      `value` is a regular expression for what follows one of `labels` (each a regular expression). On a
 #                 form the label and the value are often two cells, so a line that is only a label, and a line that
 #                 is only a value, are paired by where they stand on the page (plan.py).
+#                 With `cell = true` what stands beside the label is erased whatever was read there, or nothing at
+#                 all: a number that is misread fails its check, and handwriting is often not read. Only a number
+#                 whose check digit holds is taken as read whole and erased by itself. For labels that can only mean
+#                 the number, because everything beside one goes.
 #   address       A Taiwan street address, built from the words below: a road, a number ending in the number word,
 #                 and what is written around them. The road and the number carry it; the parts before are optional.
 
@@ -46,6 +50,15 @@ detector = "pattern"
 pattern = '(?<![A-Za-z0-9])([A-Za-z][12]\d{8})(?!\d)'
 check = "tw_id"
 second = "12"
+
+# and by its label, whose value may be misread or not read at all. The label may be longer (負責人身分證字號) and carry a
+# note in brackets. 統一編號 by itself is a company's number and is not here.
+[[rule]]
+kind = "tw_id"
+detector = "labelled"
+labels = ['[\u4e00-\u9fff]{0,8}?身[分份]證(?:統一編號|字號|號碼?)(?:\([^()]{1,20}\))?']
+value = '(?=(?:[^\d\n]{0,3}\d){4})[^\s:#](?:[ -]?[A-Za-z0-9]){5,13}(?![A-Za-z0-9])'
+cell = true
 
 # Phone numbers: libphonenumber knows the formats (brackets, 0800, an extension) and the numbers that exist...
 [[rule]]
@@ -97,6 +110,20 @@ kind = "passport"
 detector = "labelled"
 labels = ["護照(?:號碼|號)?"]
 value = '(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{6,12}(?![A-Za-z0-9])'
+
+[[rule]]
+kind = "arc"
+detector = "labelled"
+labels = ['[\u4e00-\u9fff]{0,8}?居留證(?:統一證號|號碼?)', "統一證號"]
+value = '(?=(?:[^\d\n]{0,3}\d){4})[^\s:#](?:[ -]?[A-Za-z0-9]){5,13}(?![A-Za-z0-9])'
+cell = true
+
+[[rule]]
+kind = "passport"
+detector = "labelled"
+labels = ['[\u4e00-\u9fff]{0,8}?護照號碼?', '[Pp](?:assport|ASSPORT)\s*[Nn](?:[Oo]\.?|umber|UMBER)(?![A-Za-z])']
+value = '(?=(?:[^\d\n]{0,3}\d){4})[^\s:#](?:[ -]?[A-Za-z0-9]){5,13}(?![A-Za-z0-9])'
+cell = true
 
 [[rule]]
 kind = "health_card"

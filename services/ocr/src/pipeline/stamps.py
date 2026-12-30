@@ -116,7 +116,8 @@ def coloured_ink(page: np.ndarray, paper: np.ndarray, colour: Colour,
     image = page[at]
     (y0, y1), (x0, x1) = ((round((side.start or 0) * small / full), int(np.ceil((side.stop or full) * small / full)))
                           for side, small, full in zip(at, paper.shape, page.shape))
-    paper = paper[min(y0, paper.shape[0] - 1):y1, min(x0, paper.shape[1] - 1):x1]
+    # a line can be lower than one pixel of the small copy: at least one is taken
+    paper = paper[min(y0, y1 - 1, paper.shape[0] - 1):y1, min(x0, x1 - 1, paper.shape[1] - 1):x1]
     paper = cv2.resize(paper, image.shape[1::-1], interpolation=cv2.INTER_LINEAR)
     white = cv2.cvtColor(cv2.divide(image, paper, scale=255), cv2.COLOR_RGB2HSV)
     found = np.zeros(image.shape[:2], bool)

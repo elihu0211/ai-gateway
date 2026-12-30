@@ -185,6 +185,17 @@ components:
           maxItems: 50
           title: Stamp Fields
           type: array
+        redact_entities:
+          default: []
+          description: Kinds of personal data to look for, such as `tw_id`, `arc` and `passport`; the names are
+            those of the `redact` model. Where they stand is in `redactions`; the text and the lines still hold
+            them. pp-ocr and hybrid-ocr with text, markdown or json
+          items:
+            maxLength: 40
+            type: string
+          maxItems: 50
+          title: Redact Entities
+          type: array
       description: What Mistral's API has no field for. At the top level the gateway drops it
     OcrRequest:
       type: object
@@ -655,6 +666,11 @@ components:
                 type: array
                 items:
                   type: string
+        redact_entities:
+          description: 'Only when the request has redact_entities: the kinds that were looked for'
+          type: array
+          items:
+            type: string
         stamps:
           description: Only when the request has stamp_fields
           type: array

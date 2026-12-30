@@ -35,18 +35,20 @@ PNG, JPEG, TIFF, WebP or BMP. A request may be up to 32 MB, an image or a PDF pa
 
 | Name | Finds | Checked by |
 | :--- | :--- | :--- |
-| `tw_id` | Taiwan national ID numbers, such as `A123456789` | The check digit |
+| `tw_id` | Taiwan national ID numbers, such as `A123456789`; and the cell beside a label such as 身分證字號, whatever was read there | The check digit, or the label |
 | `phone` | Mobile (`0912-345-678`, `+886 912 345 678`), landline (`02-2345-6789`, `(02) 2345 6789`) and toll-free (`0800-123-456`) numbers | libphonenumber, and the shape of a number |
 | `email` | E-mail addresses | The format |
 | `card` | Card numbers of 13 to 19 digits | Luhn |
-| `arc` | Resident certificate numbers: the new kind (`A800000014`) by its check digit, the old kind (two letters and eight digits) after a label such as 居留證號 | The check digit, or the label |
-| `passport` | The 6 to 12 letters and digits after a label such as 護照號碼 | The label |
+| `arc` | Resident certificate numbers: the new kind (`A800000014`) by its check digit, the old kind (two letters and eight digits) after a label such as 居留證號; the cell beside the label is painted whatever was read there | The check digit, or the label |
+| `passport` | The 6 to 12 letters and digits after a label such as 護照號碼 or Passport No.; the cell beside the label is painted whatever was read there | The label |
 | `health_card` | The 12 digits after a label such as 健保卡號 | The label |
 | `account` | The digits after a label such as 銀行帳號, 匯款帳號 or 帳號 | The label |
 | `name` | The 2 to 4 characters after a label such as 姓名, 收件人, 收貨人, 聯絡人 or 申請人; and, without a label, the names Apple's on-device model finds | The label, or the model |
 | `address` | A Taiwan street address: the road (路, 街 or 大道), the number ending in 號, and what is written around them, from the county or city down to the floor and room | The form: a road, then a number and 號 |
 
 **Rules.** What each kind looks for is in [`rules.toml`](../../services/redact/src/redaction/rules.toml), not in the code. To add a kind, a label, a name of a field or a check, write the same kind of file and set `REDACT_RULES_FILE` to it ([configuration](configuration.md#redact-service)); a new kind appears in `entities` as soon as the service starts. It cannot replace or remove a built-in rule, and a rule that cannot be used stops the service at start instead of being skipped.
+
+**Numbers that are misread, or not read.** One wrong character fails the check digit, and handwriting is often not read at all. So beside a label of `tw_id`, `arc` or `passport` the whole cell is painted, a blank one too: blank and very faint handwriting are not told apart. A number whose check digit holds is painted by itself. The cell comes from the lines of the table. Under a column heading the cells are painted down to the end of the column, except in rows that are empty; without a table, as much of the row as a number takes is painted. 統一編號 by itself is the number of a company and stays.
 
 Full-width digits and letters match too. The label of a labelled value stays readable: only the value is painted. An address is painted whole, county or city and district included, and a label right before it may be taken with it when there is no punctuation between them. A district alone, or a road with no number, is not an address and stays.
 

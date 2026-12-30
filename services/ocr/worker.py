@@ -584,6 +584,11 @@ class OcrRequest(BaseModel):
             "Labels of the places that should carry a red or blue stamp, as printed on the form. The answer is in "
             "`stamp_checks`, and the stamps found are in `stamps`; pp-ocr and hybrid-ocr with markdown or json"))
 
+    redact_entities: list[Annotated[str, Field(max_length=40)]] = Field(default=[], max_length=50, description=(
+        "Kinds of personal data to look for, such as `tw_id`, `arc` and `passport`; the names are those of the `redact` "
+        "model. Where they stand is in `redactions`; the text and the lines still hold them. pp-ocr and hybrid-ocr with "
+        "text, markdown or json"))
+
     def annotation(self) -> Annotation | None:
         if not self.document_annotation_format or self.document_annotation_format == {"type": "text"}:
             return None
@@ -645,7 +650,7 @@ async def read_request[Body: BaseModel](request: Request, place: Place, kind: ty
 
 
 async def read_pages(body: ChatRequest, sources: list, request: Request,
-                     stamp_fields: Sequence[str] = ()) -> list[dict]:
+                     stamp_fields: Sequence[str] = (), entities: Sequence[str] = ()) -> list[dict]:
     """The pages of one request, as many at a time as the pool that reads them has processes, so that a file of
     several pages takes about as long as one page while the service is not busy. Each page takes its place in the
     lane like a request of its own. When one cannot be read the others are given up: nothing of them would be sent."""
@@ -659,7 +664,7 @@ async def read_pages(body: ChatRequest, sources: list, request: Request,
     async def read(source) -> dict:
         async with at_once:
             try:
-                return await read_one(body, source, request, stamp_fields)
+                return await read_one(body, source, request, stamp_fields, entities)
             except BaseException:
                 give_up()  # before the place is free: the next page is not to begin
                 raise
@@ -679,7 +684,7 @@ async def ocr_pages(body: OcrRequest, chat: ChatRequest, data: bytes, kind: str,
     if kind not in ("application/pdf", "image/tiff"):
         # not written to disk, like an image of the chat endpoint, and handed on as the bytes it came in
         numbers = select_pages(wanted, 1)
-        return [await read_one(chat, data, request, body.stamp_fields)], numbers, 1
+        return [await read_one(chat, data, request, body.stamp_fields, body.redact_entities)], numbers, 1
     # pages are rendered by the workers, from a file only this user can read, gone when the request ends
     with tempfile.NamedTemporaryFile(suffix=".upload") as file:
         await asyncio.to_thread(file.write, data)
@@ -690,7 +695,7 @@ async def ocr_pages(body: OcrRequest, chat: ChatRequest, data: bytes, kind: str,
             raise HTTPException(413, f"{len(numbers)} pages; this endpoint reads up to {settings.ocr_sync_max_pages}, "
                                      "choose some with `pages` or send the file to /v1/documents")
         pages = [PageRef(file.name, kind, number, body.dpi) for number in numbers]
-        return await read_pages(chat, pages, request, body.stamp_fields), numbers, count
+        return await read_pages(chat, pages, request, body.stamp_fields, body.redact_entities), numbers, count
 
 
 @asynccontextmanager
@@ -830,7 +835,8 @@ async def ocr_document(request: Request):
     A request with `document` also gets the fields of Mistral's OCR API."""
     async with bodies.admit(request) as place:
         if upload.is_multipart(request.headers):
-            fields, data = await upload.read_form(request.scope, await read_body(request, place), ("stamp_fields",))
+            fields, data = await upload.read_form(request.scope, await read_body(request, place),
+                                                  ("stamp_fields", "redact_entities"))
             try:
                 body = OcrRequest.model_validate(fields)
             except ValidationError as error:
@@ -847,11 +853,16 @@ async def ocr_document(request: Request):
                                      "with markdown or json, or hybrid-ocr or sikadeer-ocr with kv")
         if body.stamp_fields and not structured(model_of(chat), chat.task):
             raise HTTPException(400, "stamp_fields works with pp-ocr and hybrid-ocr on the markdown and json tasks")
+        if body.redact_entities:
+            if model_of(chat) not in ("pp-ocr", "hybrid-ocr") or needs_full(model_of(chat), chat.task):
+                raise HTTPException(400, "redact_entities works with pp-ocr and hybrid-ocr on the text, markdown and json tasks")
+            await run_fast(jobs.unknown_entities, body.redact_entities, request)
         ignored = mistral.without_effect(body.model_extra or {}) if body.document else []
         results, numbers, count = await ocr_pages(body, chat, data, kind, request)
 
         def answered() -> bytes:
-            out = document.ocr(results, kind, data, chat.task, numbers, count, body.stamp_fields)
+            out = document.ocr(results, kind, data, chat.task, numbers, count, body.stamp_fields,
+                               body.redact_entities)
             return as_json(mistral.answer(out, body.dpi, len(data), ignored, annotation) if body.document else out)
 
         return Response(await asyncio.to_thread(answered), media_type="application/json")
@@ -864,16 +875,17 @@ def model_of(body: ChatRequest) -> str:
     return name
 
 
-async def read_one(body: ChatRequest, source, request: Request, stamp_fields: Sequence[str] = ()) -> dict:
+async def read_one(body: ChatRequest, source, request: Request, stamp_fields: Sequence[str] = (),
+                   entities: Sequence[str] = ()) -> dict:
     """One page, given as the bytes of an image, a data URI or a PageRef, read with the engine and task the caller
-    asked for."""
+    asked for. `entities`: the kinds of personal data to find in that reading."""
     name = model_of(body)
     started = time.perf_counter()
     native_docs = name == "apple-vision" and body.task in ("markdown", "json") and jobs.vision.vision_docs_available()
     layout = structured(name, body.task)
     if body.task != "text" and name not in ("hybrid-ocr", "sikadeer-ocr") and not layout and not native_docs:
         raise HTTPException(400, f"{name} cannot do task {body.task}; use hybrid-ocr or sikadeer-ocr")
-    options = ReadOptions(body.banned_chars, body.char_boxes, body.dewarp)
+    options = ReadOptions(body.banned_chars, body.char_boxes or bool(entities), body.dewarp)
     if options != ReadOptions() and (name not in ("pp-ocr", "hybrid-ocr") or needs_full(name, body.task)):
         raise HTTPException(400, "banned_chars, char_boxes and dewarp=false work with pp-ocr and hybrid-ocr on the text, "
                                  "markdown and json tasks")
@@ -907,6 +919,11 @@ async def read_one(body: ChatRequest, source, request: Request, stamp_fields: Se
         (width, height), result = await run_hybrid(source, options, request)
     if layout and not single_pass:  # the request already holds its place in a lane
         result = await submit("fast", jobs.describe, (source, result, body.task, stamp_fields), request)
+    if entities:
+        result["redactions"] = await submit("fast", jobs.personal_data, (source, result, entities), request)
+        if not body.char_boxes:  # they were read to place the boxes
+            for line in result["lines"]:
+                line.pop("chars", None)
     result.update(engine=name, width=width, height=height, seconds=round(time.perf_counter() - started, 3))
     return result
 

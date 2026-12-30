@@ -602,6 +602,13 @@
     }
    }
   },
+  "redact_entities": {
+   "description": "Only when the request has redact_entities: the kinds that were looked for",
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
   "stamps": {
    "description": "Only when the request has stamp_fields",
    "type": "array",

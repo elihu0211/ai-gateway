@@ -50,6 +50,8 @@ class Rule:
     words: str | None = None  # a labelled rule: its labels, as one regular expression
     label: re.Pattern[str] | None = None  # a line that is only the label
     value: re.Pattern[str] | None = None  # and a line that is only the value
+    begun: re.Pattern[str] | None = None  # `cell = true`: the label, and at most a few characters of what follows it
+    checked: bool = False  # what it finds has passed a check digit
 
 
 @dataclass(frozen=True)
@@ -78,6 +80,22 @@ class Ruleset:
         norm, _ = normalise(text)
         kinds = (r.kind for r in self.rules if r.label is not None and r.kind in wanted and r.label.fullmatch(norm))
         return list(dict.fromkeys(kinds))
+
+    def open_kinds(self, text: str, entities: Collection[str] | None = None) -> dict[str, int]:
+        """The kinds whose number has to be erased beside this line whatever was read there, and where in `text` the
+        label ends: the line is the label, or the label and a few characters that are not a number yet."""
+        wanted = self.entities if entities is None else entities
+        norm, origin = normalise(text)
+        out: dict[str, int] = {}
+        for rule in self.rules:
+            if rule.kind in wanted and rule.begun is not None and (match := rule.begun.fullmatch(norm)):
+                out.setdefault(rule.kind, origin[match.end(1) - 1] + 1)
+        return out
+
+    def is_checked(self, kind: str, text: str) -> bool:
+        """Whether the line holds a number of this kind whose check digit holds, so that it was read whole."""
+        norm, _ = normalise(text)
+        return any(True for rule in self.rules if rule.kind == kind and rule.checked for _ in rule.spans(norm))
 
     def is_label(self, text: str) -> bool:
         """Whether this line is a label of any kind, so that it is not taken for the value of another."""
@@ -198,7 +216,7 @@ def _pattern_rule(table: Table, where: str, checks: dict[str, Check]) -> Rule:
             if check is None or check.fn(norm[start:end], **options):
                 yield start, end
 
-    return Rule(table["kind"], spans)
+    return Rule(table["kind"], spans, checked=check is not None)
 
 
 def _phone_rule(table: Table, where: str) -> Rule:
@@ -220,19 +238,23 @@ def _phone_rule(table: Table, where: str) -> Rule:
 
 
 def _labelled_rule(table: Table, where: str, separators: str) -> Rule:
-    _only(table, {"kind", "detector", "labels", "value"}, where)
+    _only(table, {"kind", "detector", "labels", "value", "cell"}, where)
     labels = "|".join(f"(?:{label})" for label in _strings(table, "labels", where))
     value = _need(table, "value", str, where)
     gap = rf"[\s{re.escape(separators)}]*"
     found = _regex(rf"(?:{labels}){gap}({value})", where)
     label = _regex(rf"\s*(?:{labels})\s*[{re.escape(separators)}]?\s*", where)
     only = _regex(rf"\s*({value})\s*", where)
+    cell = table.get("cell", False)
+    if not isinstance(cell, bool):
+        raise RuleError(f"{where}: `cell` must be true or false")
+    begun = _regex(rf"\s*((?:{labels})){gap}[A-Za-z0-9 -]{{0,5}}\s*", where) if cell else None
 
     def spans(norm: str) -> Iterator[Span]:
         for match in found.finditer(norm):
             yield match.span(1)
 
-    return Rule(table["kind"], spans, labels, label, only)
+    return Rule(table["kind"], spans, labels, label, only, begun)
 
 
 def _address_rule(table: Table, where: str) -> Rule:
@@ -342,6 +364,14 @@ def find(text: str, entities: Collection[str] = ENTITIES) -> list[Hit]:
 
 def label_kinds(text: str, entities: Collection[str] = ENTITIES) -> list[str]:
     return RULES.label_kinds(text, entities)
+
+
+def open_kinds(text: str, entities: Collection[str] = ENTITIES) -> dict[str, int]:
+    return RULES.open_kinds(text, entities)
+
+
+def is_checked(kind: str, text: str) -> bool:
+    return RULES.is_checked(kind, text)
 
 
 def is_label(text: str) -> bool:

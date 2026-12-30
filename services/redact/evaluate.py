@@ -58,11 +58,13 @@ VILLAGES = [("花蓮縣", "秀林鄉", "富世村", "富世"), ("南投縣", "�
 
 
 def national_id(rng: random.Random, second: str) -> str:
-    """A letter and nine digits with a valid check; `second` is the choices of the first digit."""
+    """A letter and nine more characters with a valid check; `second` is the choices of the second one, a digit or, on
+    an old resident certificate, a letter that counts as the units of its value."""
     letter = rng.choice(ID_LETTERS)
     value = 10 + ID_LETTERS.index(letter)
     body = rng.choice(second) + "".join(rng.choice(string.digits) for _ in range(7))
-    total = value // 10 + value % 10 * 9 + sum(int(d) * w for d, w in zip(body, range(8, 0, -1)))
+    digits = [ID_LETTERS.index(c) % 10 if c.isalpha() else int(c) for c in body]
+    total = value // 10 + value % 10 * 9 + sum(d * w for d, w in zip(digits, range(8, 0, -1)))
     return letter + body + str(-total % 10)
 
 
@@ -109,9 +111,7 @@ def address(rng: random.Random, road: bool) -> str:
 def fields(rng: random.Random, index: int) -> list[tuple[str, str, str, str]]:
     """The personal data of one page: (kind, case, label, value). `case` says what stands beside the value: a label
     the rules know, another label, or for an address whether it has a road."""
-    old_arc = index % 2 == 0
-    arc = rng.choice(string.ascii_uppercase) + rng.choice("ABCD") + digits(rng, 8) if old_arc \
-        else national_id(rng, "89")
+    arc = national_id(rng, "ABCD" if index % 2 == 0 else "89")
     account = digits(rng, rng.choice([12, 13, 14]))
     card = luhn_number(rng)
     return [

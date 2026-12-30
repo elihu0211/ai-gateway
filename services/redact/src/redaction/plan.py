@@ -8,7 +8,7 @@ import importlib
 import math
 import re
 import statistics
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +21,8 @@ from redaction.detect import ENTITIES, Hit, find, is_label, label_kinds, normali
 from redaction.layout import runs_up_or_down, same_row, size_of
 from redaction.rulings import Rulings, fence, rulings
 from redaction.shapes import Box, Detector, Gray, Mask
+
+NOTHING: Mapping[str, Sequence[str]] = {}
 
 if TYPE_CHECKING:  # the reading is the OCR client's; this package only needs its shape
     from aigw_client import Line, Reading
@@ -86,8 +88,65 @@ def named_hits(text: str, names: Sequence[str], others: Sequence[Hit]) -> list[H
     return out
 
 
+COUNT = r"(?:\d+|[〇零一二三四五六七八九十百]+)"
+NUMBERED = re.compile(rf"\d|{COUNT}號")  # what tells an address from the name of a place
+# how an address that the end of a line cuts goes on, and how it began: 花蓮縣秀林鄉富世村1 / 2號
+GOES_ON = re.compile(rf"(?:{COUNT}?(?:之{COUNT})?[段巷弄鄰號樓室])*(?:(?<=[號樓])之{COUNT})?")
+BEGAN = re.compile(r"[\u4e00-\u9fff]{2}[縣市][\u4e00-\u9fff]{0,12}$")
+
+
+def address_hits(lines: Sequence[str], addresses: Sequence[str]) -> dict[int, list[Hit]]:
+    """Index of a line -> where one of `addresses` stands on it. An address may run on over the end of a line, and
+    then it is a hit on each; the model often copies only the part on one of them, so the other part is looked for
+    here. A place without a number is left: many people are there. Spaces are passed over, and 臺 is 台: the model does not always copy them as they are."""
+
+    def plain(text: str) -> tuple[str, list[int]]:
+        kept = [(char, at) for char, at in zip(*normalise(text)) if not char.isspace()]
+        return "".join(char for char, _ in kept).replace("臺", "台"), [at for _, at in kept]
+
+    whole = ""
+    ends = {0}  # where a line begins and the one before it ends
+    places: list[tuple[int, int]] = []  # of every character of `whole`: its line, and where it is in it
+    for index, line in enumerate(lines):
+        text, at = plain(line)
+        whole += text
+        places += [(index, i) for i in at]
+        ends.add(len(whole))
+    marked: dict[int, set[int]] = {}
+    for address in addresses:
+        for match in re.finditer(re.escape(plain(address)[0]) or r"(?!)", whole):
+            start, end = match.span()
+            if start in ends and (began := BEGAN.search(whole, max((e for e in ends if e < start), default=0), start)):
+                start = began.start()
+            if end in ends and (more := GOES_ON.match(whole, end)):
+                end = more.end()
+            if not NUMBERED.search(whole, start, end):
+                continue
+            for index, i in places[start:end]:
+                marked.setdefault(index, set()).add(i)
+    out: dict[int, list[Hit]] = {}
+    for index, held in marked.items():
+        text, run = lines[index], list[int]()
+        for i in [*sorted(held), len(text) + 1]:  # the last is past the end, and closes the last run
+            if run and text[run[-1] + 1:i].strip() or i > len(text):
+                out.setdefault(index, []).append(Hit("address", run[0], run[-1] + 1))
+                run = []
+            run.append(i)
+    return out
+
+
+def joined(hits: Sequence[Hit], more: Sequence[Hit]) -> list[Hit]:
+    """`hits` with those of `more`; two of one kind that overlap are one, over what either covers."""
+    out = list(hits)
+    for hit in more:
+        over = [h for h in out if h.kind == hit.kind and h.start < hit.end and hit.start < h.end]
+        out = [h for h in out if h not in over]
+        out.append(Hit(hit.kind, min(h.start for h in [hit, *over]), max(h.end for h in [hit, *over])))
+    return out
+
+
 def text_findings(reading: Reading, options: Options, lines: Rulings | None = None,
-                  names: Sequence[str] = ()) -> list[Finding]:
+                  told: Mapping[str, Sequence[str]] = NOTHING) -> list[Finding]:
     """The boxes of the personal data the text of the reading holds.
 
     A line with no character boxes is painted whole, because a hit somewhere in it cannot be placed closer; a
@@ -120,8 +179,12 @@ def text_findings(reading: Reading, options: Options, lines: Rulings | None = No
     out: list[Finding] = []
     seen: set[tuple[int, str, int, int]] = set()
     cells = cell_values(reading, options)  # values in cells of their own, away from their labels
-    for line in reading.lines:
+    names = told.get("name", ())
+    asked = told.get("address", ()) if "address" in options.entities else ()
+    addresses = address_hits([line.text for line in reading.lines], asked)
+    for index, line in enumerate(reading.lines):
         hits = find(line.text, options.entities) if options.entities else []
+        hits = joined(hits, addresses.get(index, ()))
         if names and "name" in options.entities:
             hits += named_hits(line.text, names, [*hits, *(hit for other, hit in cells if other is line)])
         if options.mask_review and line.status == "review":
@@ -308,14 +371,14 @@ def together(found: Sequence[Finding], more: Sequence[Finding]) -> list[Finding]
 
 
 def plan(image: Image.Image, reading: Reading, options: Options = Options(), detect: Detector = vision_boxes,
-         lines: Rulings | None = None, names: Sequence[str] = ()) -> list[Finding]:
-    """Every box to paint on this picture, from the text of the reading and from what is not text. `names` are the
-    names found in that text by other means than the rules (redaction.names). `lines` are the
+         lines: Rulings | None = None, told: Mapping[str, Sequence[str]] = NOTHING) -> list[Finding]:
+    """Every box to paint on this picture, from the text of the reading and from what is not text. `told` holds, by
+    kind, the names and addresses found in that text by other means than the rules (redaction.names). `lines` are the
     table lines of the picture, found here if they are not given."""
-    found = text_findings(reading, options, names=names)
+    found = text_findings(reading, options, told=told)
     if found or has_open_label(reading, options.entities):
         lines = rulings(image) if lines is None else lines
-        found = text_findings(reading, options, lines, names)
+        found = text_findings(reading, options, lines, told)
         gray: Gray = np.asarray(image.convert("L"), dtype=np.int16)
         found = [snap(gray, finding, lines.both) for finding in found]
     return found + visual_findings(image, reading, options, detect)

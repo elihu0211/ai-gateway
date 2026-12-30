@@ -234,10 +234,12 @@ def redacted(result: Mapping[str, Any], uri: str) -> dict[str, Any]:
     reports: list[Mapping[str, Any]] = result["pages"] or [{"page": 1, "width": result["width"],
                                                             "height": result["height"], "review": result["review"],
                                                             "truncated": result["truncated"],
-                                                            "name_model": result.get("name_model")}]
+                                                            "name_model": result.get("name_model"),
+                                                            "address_model": result.get("address_model")}]
     warnings = [{"page": report["page"], "code": code} for report in reports
                 for code, holds in (("truncated", report["truncated"]), ("unsettled_lines", report["review"] > 0),
-                                    ("names_unchecked", report.get("name_model") is False))
+                                    ("names_unchecked", report.get("name_model") is False),
+                                    ("addresses_unchecked", report.get("address_model") is False))
                 if holds]
     produced: str | None = result["image"] or result["pdf"]
     output = None

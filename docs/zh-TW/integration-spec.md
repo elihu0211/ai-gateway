@@ -158,7 +158,7 @@ reply = client.chat.completions.create(
     messages=[{"role": "user", "content": [{"type": "image_url", "image_url": {"url": url}}]}],
     extra_body={"entities": ["tw_id", "phone", "email"], "visual": ["seal", "barcodes"]},
 )
-result = json.loads(reply.choices[0].message.content)  # image 或 pdf、findings、counts、review、name_model
+result = json.loads(reply.choices[0].message.content)  # image 或 pdf、findings、counts、review、name_model、address_model
 ```
 
 它是一組偵測器，不是保證：可能漏掉。重要文件要由人看過結果。欄位與檢查方式見[去識別化 API](redact-api.md)。

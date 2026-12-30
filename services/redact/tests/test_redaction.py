@@ -94,16 +94,16 @@ class TwoReadings(unittest.TestCase):
     def test_what_only_another_reading_holds_is_painted(self):
         image = Image.new("RGB", (400, 100), "white")
         read, other = reading(line("ok")), reading(line("ok"), line("A123456789", y0=60))
-        painted, findings = redaction.redact(image, read, also=[(other, ())])
+        painted, findings = redaction.redact(image, read, also=[(other, {})])
         self.assertEqual((counts(findings), painted.getpixel((50, 65))), ({"tw_id": 1}, (0, 0, 0)))
-        self.assertEqual(redaction.analyze(image, read, also=[(other, ())]), findings)
+        self.assertEqual(redaction.analyze(image, read, also=[(other, {})]), findings)
 
     def test_a_name_read_wrong_in_one_reading_does_not_hide_the_one_read_right(self):
         image = Image.new("RGB", (400, 100), "white")
         options = Options(entities=("name",))
         right, wrong = reading(line("王小明先生")), reading(line("玉小明先生"))
-        alone = redaction.redact(image, right, options, names=("王小明",))[0]
-        both = redaction.redact(image, wrong, options, names=("小明先生",), also=[(right, ("王小明",))])[0]
+        alone = redaction.redact(image, right, options, told={"name": ("王小明",)})[0]
+        both = redaction.redact(image, wrong, options, told={"name": ("小明先生",)}, also=[(right, {"name": ("王小明",)})])[0]
         self.assertFalse(np.any((np.asarray(alone) == 0) & (np.asarray(both) != 0)))
 
     def test_a_line_kept_by_a_box_of_one_reading_is_still_painted_where_another_painted_it(self):
@@ -114,14 +114,14 @@ class TwoReadings(unittest.TestCase):
         crossed = reading(line("0912345678", x0=60, y0=60))  # a smaller box, which the stroke runs out of
         options = Options(entities=("card", "phone"), pad=0)
         alone = redaction.redact(image, inside, options)[0]
-        both = redaction.redact(image, crossed, options, also=[(inside, ())])[0]
+        both = redaction.redact(image, crossed, options, also=[(inside, {})])[0]
         painted = lambda picture: np.asarray(picture.convert("L")) == 0
         self.assertFalse(np.any(painted(alone) & ~painted(both)))
 
     def test_another_reading_of_another_picture_is_refused(self):
         with self.assertRaises(redaction.SizeMismatch):
             redaction.redact(Image.new("RGB", (400, 100)), reading(line("ok")),
-                             also=[(reading(line("ok"), width=399), ())])
+                             also=[(reading(line("ok"), width=399), {})])
 
 
 class Detect(unittest.TestCase):

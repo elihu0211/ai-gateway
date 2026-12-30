@@ -1,7 +1,7 @@
 """Paint the boxes out of an image."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from functools import reduce
 from typing import TYPE_CHECKING
 
@@ -9,14 +9,14 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
 from redaction.inpaint import erase
-from redaction.plan import FILLS, Finding, Options, is_fill, plan, together, vision_boxes
+from redaction.plan import FILLS, NOTHING, Finding, Options, is_fill, plan, together, vision_boxes
 from redaction.rulings import protected, rulings
 from redaction.shapes import Box, Detector, Mask
 
 if TYPE_CHECKING:
     from aigw_client import Reading
 
-    Other = tuple[Reading, Sequence[str]]  # another reading of the picture, and the names found in its text
+    Other = tuple[Reading, Mapping[str, Sequence[str]]]  # another reading of the picture, and what was `told` of it
 
 
 class SizeMismatch(ValueError):
@@ -61,19 +61,19 @@ def _checked(image: Image.Image, reading: Reading) -> Image.Image:
 
 
 def analyze(image: Image.Image, reading: Reading, options: Options = Options(),
-            detect: Detector = vision_boxes, names: Sequence[str] = (),
+            detect: Detector = vision_boxes, told: Mapping[str, Sequence[str]] = NOTHING,
             also: Sequence[Other] = ()) -> list[Finding]:
     """(image, reading of the same image) -> what would be painted, without painting it. `also` are other readings
     of that image: each is planned as it would be alone, and what two of them found is listed once."""
     for other, _ in also:
         _checked(image, other)
     image = _checked(image, reading)
-    return reduce(together, [plan(image, each, options, detect, names=known)
-                             for each, known in ((reading, names), *also)])
+    return reduce(together, [plan(image, each, options, detect, told=known)
+                             for each, known in ((reading, told), *also)])
 
 
 def redact(image: Image.Image, reading: Reading, options: Options = Options(),
-           detect: Detector = vision_boxes, names: Sequence[str] = (),
+           detect: Detector = vision_boxes, told: Mapping[str, Sequence[str]] = NOTHING,
            also: Sequence[Other] = ()) -> tuple[Image.Image, list[Finding]]:
     """(image, reading of the same image) -> (the image with the data painted over, what was found). `also` as for
     analyze()."""
@@ -81,7 +81,7 @@ def redact(image: Image.Image, reading: Reading, options: Options = Options(),
         _checked(image, other)
     image = _checked(image, reading)
     lines = rulings(image)
-    found = [plan(image, each, options, detect, lines, known) for each, known in ((reading, names), *also)]
+    found = [plan(image, each, options, detect, lines, known) for each, known in ((reading, told), *also)]
     painted = image
     for findings in found:  # each reading as it would be alone, on the one picture: none undoes what another painted
         # a table line that crosses a box of text is the table's, and stays; it is never kept inside a seal, a

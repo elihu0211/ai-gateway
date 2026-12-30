@@ -134,6 +134,9 @@ class Upload(Served):
             self.assertNotIn("chars", out["pages"][0]["lines"][0])  # not asked for
             both = await post(*multipart(file_of("PNG"), redact_entities="phone", char_boxes="true"))
             self.assertEqual((both["redactions"], both["redact_entities"]), ([], ["phone"]))
+            self.assertFalse([w for w in both["warnings"] if w["code"].endswith("s_unchecked")])
+            placed = await post(*multipart(file_of("PNG"), redact_entities="address"))
+            self.assertIn({"page": 1, "code": "addresses_unchecked"}, placed["warnings"])
             self.assertIn("chars", both["pages"][0]["lines"][0])
         self.assertNotIn("redact_entities", await post(*multipart(file_of("PNG"))))
 

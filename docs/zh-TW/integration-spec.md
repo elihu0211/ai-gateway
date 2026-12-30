@@ -111,7 +111,7 @@ curl -s https://ai.example.com/v1/ocr -H "Authorization: Bearer $API_KEY" -F mod
 | `document` | JSON 用：`{"type": "document_url", "document_url": "data:application/pdf;base64,…"}`，影像用 `image_url` |
 | `pages` | 要讀的頁，**從 0 起算**，`[0, 1]` 或 `"0-2,4"` |
 | `document_annotation_format` | 要取回的表單欄位（JSON Schema），結果在 `document_annotation`，是 JSON 字串 |
-| `extra_body` | `task`（`markdown`、`text`、`json`、`kv`）、`dpi`（72 到 300）、`banned_chars`、`char_boxes`、`dewarp`、`stamp_fields` |
+| `extra_body` | `task`（`markdown`、`text`、`json`、`kv`）、`dpi`（72 到 300）、`banned_chars`、`char_boxes`、`dewarp`、`stamp_fields`、`redact_entities` |
 
 > [!IMPORTANT]
 > `task`、`dpi` 等選項一定要放在 `extra_body` 裡；放在最外層會被丟掉，也不報錯。

@@ -61,6 +61,7 @@ Options inside `extra_body`:
 | `dpi` | 72 to 300, default 200 | Resolution PDF pages are rendered at |
 | `banned_chars`, `char_boxes`, `dewarp` | | As in [Chat Completions](#request) |
 | `stamp_fields` | A list of 1 to 50 labels | Checks whether these places carry a red or blue stamp, see [Missing stamps](#missing-stamps) |
+| `redact_entities` | A list of [kinds of personal data](redact-api.md#entities), such as `["tw_id", "arc", "passport"]` | Also gives where they stand on the page, see [Where personal data stands](#where-personal-data-stands) |
 
 > [!IMPORTANT]
 > The gateway silently drops these options at the top level of the request: no error, and no effect. Always put them inside `extra_body`.
@@ -162,6 +163,26 @@ Fields a person should look at are in `warnings`, where `field` is the path of t
 | `annotation_repeated` | Without properties: a label came up again; every value is in `pages[].fields` |
 
 Use `hybrid-ocr`: two readers check each other, and a disagreement gives `annotation_review`. `pp-ocr` is faster but reads once: only a value with a confidence below 0.5 or under a stamp gets that warning, and any other misread with a high confidence does not. For a form with neither a table nor colons, use `task=kv` in `extra_body`, where the full model finds the fields; `sikadeer-ocr` always does. `apple-vision` cannot return fields.
+
+### Where personal data stands
+
+To get the text and the places to cover, add `redact_entities` to `extra_body`: the page is read once, and the places are in `redactions`. The rules are those of the [`redact` model](redact-api.md). It works with `pp-ocr` and `hybrid-ocr` and the tasks `text`, `markdown` and `json`; anything else gets 400.
+
+```bash
+curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@scan.pdf -F 'extra_body={"redact_entities": ["tw_id", "arc", "passport"]}' | jq '{redact_entities, redactions}'
+```
+
+```json
+{
+  "redact_entities": ["tw_id", "arc", "passport"],
+  "redactions": [{"page": 1, "type": "tw_id", "source": "text", "bbox": [863, 83, 1159, 147]}]
+}
+```
+
+- **Places only: nothing is covered or left out.** `text`, `lines` and `markdown` still hold what was read, and what to keep is up to the caller. For a painted file, use the `redact` model.
+- **Check that `redact_entities` is there.** The answer names the kinds that were looked for. Without it the service is too old and did not look, which is not the same as a page without personal data.
+- **Names are found by their labels only.** Apple's model is not asked, so with `name` every page has the warning `names_unchecked`.
+- **A photographed page that was made flat is read once.** The `redact` model reads it twice and paints what either reading finds, so it misses less on such a page.
 
 ### Missing stamps
 

@@ -20,7 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "clients" / "python" / "src"), str(ROOT / "lib")]
 
 from aigw import document  # noqa: E402
-from aigw_client import (Document, DocumentLine, GatewayError, InvalidResponse, OcrClient, Page,  # noqa: E402
+from aigw_client import (Document, DocumentLine, GatewayError, InvalidResponse, OcrClient, Page, Redaction,  # noqa: E402
                          RateLimited, Rejected, Unauthorized, Unavailable, Untrusted)
 from aigw_client import ocr  # noqa: E402
 from aigw_client.ocr import parse  # noqa: E402
@@ -413,6 +413,21 @@ class Client(unittest.TestCase):
                 ({**full, "text": '{"fields": []}'}, "kv", Page(1, 100, 50, 0, "", (), True))):  # kv has no text
             Gateway.script = [(200, document.ocr([result], "application/pdf", b"%PDF-", task), {})]
             self.assertEqual(self.client.read_file(b"%PDF-", task=task), Document(result["engine"], (page,)))
+
+    def test_where_personal_data_stands(self):
+        read = {"width": 100, "height": 50, "engine": "pp-ocr", "text": "", "lines": [],
+                "redactions": [{"type": "tw_id", "source": "text", "bbox": [1, 2, 30, 40]}]}
+        Gateway.script = [(200, document.ocr([read], "application/pdf", b"%PDF-", "text", [3], 5,
+                                             redact_entities=("tw_id", "arc")), {})]
+        found = self.client.read_file(b"%PDF-", redact=("arc", "tw_id")).redactions
+        self.assertEqual(found, (Redaction(3, "tw_id", (1, 2, 30, 40)),))
+        self.assertEqual(Gateway.seen[0][2]["extra_body"]["redact_entities"], ["arc", "tw_id"])
+
+    def test_a_gateway_that_did_not_look_for_personal_data_does_not_pass_for_a_clean_page(self):
+        Gateway.script = [(200, file_answer(file_page(1)), {})] * 2
+        self.assertEqual(self.client.read_file(b"%PDF-").redactions, ())
+        with self.assertRaises(InvalidResponse):
+            self.client.read_file(b"%PDF-", redact=("tw_id",))
 
     def test_a_file_is_retried_and_refused_like_an_image(self):
         Gateway.script = [self.error(429, headers={"llm_provider-retry-after": "7"}), self.error(503),

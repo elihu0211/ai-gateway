@@ -188,9 +188,14 @@ class Detect(unittest.TestCase):
         self.assertEqual(spans("居留證號：A800000014"), [("arc", "A800000014")])
         self.assertEqual(spans("B900000124"), [("arc", "B900000124")])  # the check digit alone is enough
         self.assertEqual(spans("B900000125"), [])
-        self.assertEqual(spans("外僑居留證號碼 AB12345678"), [("arc", "AB12345678")])  # the old kind needs its label
-        self.assertEqual(spans("AB12345678"), [])
+        self.assertEqual(spans("外僑居留證號碼 AB12345678"), [("arc", "AB12345678")])  # its label, though the check fails
+        for number in ("FA12345689", "fa12345689", "AA00000009", "IB00000003", "ZC00000004", "QD00000008"):
+            self.assertEqual(spans(f"受託人 {number} 已到職"), [("arc", number)])  # the check digit alone is enough
         self.assertEqual(spans("A800000014", ("tw_id",)), [])  # a national ID has 1 or 2 there
+
+    def test_an_invoice_number_is_not_an_old_resident_certificate(self):
+        for text in ("AB12345678", "FA12345688", "FE12345689", "XFA12345689", "FA123456890", "FA-12345689", "FA1234568"):
+            self.assertEqual(spans(text, ("arc",)), [], text)
 
     def test_a_passport_and_a_health_card_by_their_labels(self):
         self.assertEqual(spans("護照號碼：315123456"), [("passport", "315123456")])

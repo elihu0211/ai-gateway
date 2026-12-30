@@ -190,10 +190,12 @@ def _weighted_check(table: Table, where: str) -> Check:
         value = value.upper()
         if len(value) != 1 + len(weights) or value[0] not in values or value[1] not in second:
             return False
-        if not value[1:].isascii() or not value[1:].isdigit():
+        if not value[2:].isascii() or not value[2:].isdigit():
             return False
         tens, units = divmod(values[value[0]], 10)
-        total = tens * tens_weight + units * units_weight + sum(int(d) * w for d, w in zip(value[1:], weights))
+        # the second character of an old resident certificate is a letter, and counts as the units of its value
+        digits = [values[value[1]] % 10 if value[1] in values else int(value[1]), *map(int, value[2:])]
+        total = tens * tens_weight + units * units_weight + sum(d * w for d, w in zip(digits, weights))
         return total % modulus == 0
 
     return Check(check, ("second",))

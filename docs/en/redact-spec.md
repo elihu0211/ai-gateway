@@ -177,9 +177,9 @@ sequenceDiagram
 | `phone` | libphonenumber, and a pattern for what is shaped like a Taiwan number | The numbers that exist in Taiwan's plan: mobile, landline, toll-free, in brackets or with an extension | A number split across two lines |
 | `email` | Pattern | The format | An address split across two lines |
 | `card` | Pattern | Luhn, from python-stdnum | A number that does not pass Luhn, such as one misread |
-| `account`, `name`, `passport`, `health_card`, `arc` (old kind) | The value after a label, on the same line or in the next cell | The label | A value with no label; a labelled name longer than four characters |
+| `account`, `name`, `passport`, `health_card` | The value after a label, on the same line or in the next cell | The label | A value with no label; a labelled name longer than four characters |
 | `name` | Apple's on-device model, asked beside the rules | The model | A nickname or an unusual name; a name broken over two lines |
-| `arc` (new kind) | Pattern | The check digit, with 8 or 9 where a national ID has 1 or 2 | A number with no label that the reading got wrong |
+| `arc` | Pattern on the text; the whole cell beside a label | The check digit, or the label. The second character is 8 or 9 (new kind) or a letter from A to D (old kind), where a national ID has 1 or 2 | A number with no label that the reading got wrong. A uniform invoice number is written like the old kind, and about 1 in 65 passes the check |
 | `address` | Pattern | A road (路, 街, 大道) followed by a number ending in 號, with the county, district, village, section, lane, alley, floor and room around them when written | An address with no road or no 號 |
 | `address` | Apple's on-device model, asked beside the rules; code joins one that runs over a line | The model, and a number | A place without a number; often a part of an address in English |
 | `seal`, `image` | Regions from the layout model | The model | Anything the model does not class as a seal or a picture |
@@ -318,6 +318,8 @@ The total depends on how many hard cases were put in; what matters is the split 
 | A name after another label: 負責人, 承辦人, 代表人, 駕駛人, 簽收人 | 0 / 24 |
 | A name inside a sentence | 0 / 24 |
 | An address without a road (township, village, number) | 0 / 36 |
+
+Since 2026-12-30 an old-style resident certificate with no label is found by its check digit. On 30 generated form pages (print and handwriting fonts; clean, scanned, poor), 28 of 30 such numbers were found with `pp-ocr` and 27 with `hybrid-ocr`; before, none. The table above is the run before that.
 
 No box was painted needlessly: every box is on personal data, and none of the 216 fields that should stay (company name, business number, amount, date, order number, weight) was touched. `apple-vision` missed five values more than `pp-ocr` with the same rules on the same pages: the difference is the reading.
 

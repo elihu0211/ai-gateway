@@ -32,10 +32,11 @@ names = [
   "性別", "國籍", "職稱", "部門", "日期", "金額", "備註", "簽名", "簽章", "品名", "數量", "單價",
 ]
 
-# A letter and digits with a weighted check, which is how a Taiwan national ID and a resident certificate of the new
-# kind are checked: a letter, 1 or 2 (8 or 9), eight digits. The letter has a value (10 for the first, and so on, in
-# this order) whose tens and units are weighed by `letter_weights`, the digits by `weights`, and the sum is a multiple
-# of `modulus`. No package does this for a person's number (python-stdnum has only the company number), so the table
+# A letter and digits with a weighted check, which is how a Taiwan national ID and a resident certificate are checked:
+# a letter, 1 or 2 (8 or 9 on a certificate of the new kind, A to D on one of the old kind), eight digits. The letter
+# has a value (10 for the first, and so on, in this order) whose tens and units are weighed by `letter_weights`, the
+# digits by `weights`, and the sum is a multiple of `modulus`. A letter in the second place counts as the units of its
+# value. No package does this for a person's number (python-stdnum has only the company number), so the table
 # is here, where it can be read and checked against the official one.
 [checksum.tw_id]
 letters = "ABCDEFGHJKLMNPQRSTUVXYWZIO"
@@ -98,7 +99,16 @@ pattern = '(?<![A-Za-z0-9])([A-Za-z][89]\d{8})(?!\d)'
 check = "tw_id"
 second = "89"
 
-# and of the old kind (two letters, eight digits), which has no check digit of this kind: by its label
+# and of the old kind: two letters, the second A to D, and eight digits. The number of a uniform invoice is written the
+# same way, so the check digit has to hold.
+[[rule]]
+kind = "arc"
+detector = "pattern"
+pattern = '(?<![A-Za-z0-9])([A-Za-z][A-Da-d]\d{8})(?!\d)'
+check = "tw_id"
+second = "ABCD"
+
+# and either kind by its label, whatever the check digit says
 [[rule]]
 kind = "arc"
 detector = "labelled"

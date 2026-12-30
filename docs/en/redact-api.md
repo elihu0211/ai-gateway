@@ -39,7 +39,7 @@ PNG, JPEG, TIFF, WebP or BMP. A request may be up to 32 MB, an image or a PDF pa
 | `phone` | Mobile (`0912-345-678`, `+886 912 345 678`), landline (`02-2345-6789`, `(02) 2345 6789`) and toll-free (`0800-123-456`) numbers | libphonenumber, and the shape of a number |
 | `email` | E-mail addresses | The format |
 | `card` | Card numbers of 13 to 19 digits | Luhn |
-| `arc` | Resident certificate numbers: the new kind (`A800000014`) by its check digit, the old kind (two letters and eight digits) after a label such as 居留證號; the cell beside the label is painted whatever was read there | The check digit, or the label |
+| `arc` | Resident certificate numbers, the new kind (`A800000014`) and the old kind (`FA12345689`), by their check digit or after a label such as 居留證號; the cell beside the label is painted whatever was read there | The check digit, or the label |
 | `passport` | The 6 to 12 letters and digits after a label such as 護照號碼 or Passport No.; the cell beside the label is painted whatever was read there | The label |
 | `health_card` | The 12 digits after a label such as 健保卡號 | The label |
 | `account` | The digits after a label such as 銀行帳號, 匯款帳號 or 帳號 | The label |

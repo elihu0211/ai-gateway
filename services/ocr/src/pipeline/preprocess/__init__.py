@@ -1,20 +1,5 @@
-"""Pluggable OCR preprocessing pipeline package."""
-from pipeline.preprocess import stages  # noqa: F401 - registers built-in stages
-from pipeline.preprocess.base import Stage
+"""Preprocessing in stages: each decides whether a page needs its step, and the runner keeps track of where points go."""
 from pipeline.preprocess.context import PageContext, PreparedPage
-from pipeline.preprocess.registry import DEFAULT_STAGES, PRESETS, get_stage, list_stages, register
-from pipeline.preprocess.runner import PreprocessPipeline, pipeline_for, prepare
+from pipeline.preprocess.runner import STAGES, Stage, prepare
 
-__all__ = [
-    "DEFAULT_STAGES",
-    "PRESETS",
-    "PageContext",
-    "PreparedPage",
-    "PreprocessPipeline",
-    "Stage",
-    "get_stage",
-    "list_stages",
-    "pipeline_for",
-    "prepare",
-    "register",
-]
+__all__ = ["STAGES", "PageContext", "PreparedPage", "Stage", "prepare"]

@@ -74,14 +74,12 @@ class Preprocess:
     orientation: bool
     deskew: bool
     deskew_max_angle: float
-    denoise: str  # none | median | nlmeans
-    binarize: str  # none | adaptive
-    illumination: str = "none"  # none | auto | force
-    perspective: str = "none"  # none | auto
-    border_trim: str = "none"  # none | auto
-    contrast_boost: str = "none"  # none | auto | force
-    preset: str = "default"  # default | scan_clean | mobile_photo | accounting_voucher | hard_scan
-    stages: list[str] | tuple[str, ...] | None = None  # overrides preset when set
+    illumination: bool = False
+    border_trim: bool = False
+
+    def __post_init__(self) -> None:
+        if not 0 < self.deskew_max_angle <= 45:
+            raise ValueError("deskew_max_angle has to lie between 0 and 45; deskew: false turns it off")
 
 
 @dataclass(frozen=True)

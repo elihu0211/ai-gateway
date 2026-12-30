@@ -6,8 +6,8 @@ from typing import Any
 import cv2
 import numpy as np
 
-from pipeline.preprocess.stages.enhance import BLUR_LAP_THRESHOLD, BLUR_MIN_SPREAD
-
+BLUR_LAP_THRESHOLD = 250.0
+BLUR_MIN_SPREAD = 40.0
 _LOW_QUALITY_DEFECTS = frozenset({"blurry", "faint", "noisy"})
 
 

@@ -16,6 +16,7 @@ import vision
 from aigw.queueing import Rejected
 from config import load_config
 from documents.render import PageRef, count_pages as pages_in, render
+from pipeline.native import native
 from recognizers.base import ReadOptions
 
 config = load_config()
@@ -64,17 +65,20 @@ def full():
 
 
 def warm_fast():
+    native()  # now, not at the first page: an update may have changed the sources by then
     vision.warm()
     if present("ppocr"):
         engine()
 
 
 def warm_dual():
+    native()
     if present("ppocr") and present("flash"):
         engine().reader_b
 
 
 def warm_full():
+    native()
     if present("full"):
         full()
 

@@ -330,7 +330,7 @@ Corrections and limits come from one set of measurements (2026-12-23): nine clea
 
 ## Low-resolution scans and faint writing
 
-`contrast_boost: auto` (LAB CLAHE) takes a page with little writing for a faint one (with text under 1% of the pixels the first percentile is not the ink) and raises the noise of a low-resolution scan: it reads worse and takes about twice as long. The default is now `none`; faded pages are still spread by `full_range`. CLAHE also made a faded patch on an otherwise normal page readable, which the blank-box test now handles: a line whose strokes are 20 to 40 levels from the paper is kept only where PP-OCRv6 has a mean confidence of 0.9 or more, so what shows through from the back is still dropped.
+Local contrast enhancement (LAB CLAHE, since removed) takes a page with little writing for a faint one (with text under 1% of the pixels the first percentile is not the ink) and raises the noise of a low-resolution scan: it reads worse and takes about twice as long. It no longer runs; faded pages are still spread by `full_range`. CLAHE also made a faded patch on an otherwise normal page readable, which the blank-box test now handles: a line whose strokes are 20 to 40 levels from the paper is kept only where PP-OCRv6 has a mean confidence of 0.9 or more, so what shows through from the back is still dropped.
 
 Synthetic A4 forms (fictional data), the same pages read before and after, back to back; character recall / fields read exactly:
 
@@ -386,6 +386,23 @@ Measure your own documents with the same program. It needs the service running, 
 ```bash
 uv run --project services/ocr python services/ocr/comparison/scans.py --truth truth/ scan.pdf
 ```
+
+## Whole page or region by region for the vision model
+
+`auto-ocr` gives `paddleocr-vl` the whole page. The model's own pipeline finds the regions first and gives it one at a time, so both were tried on 68 public Traditional Chinese pages of MDPBench (17 originals, most photographed several times; plain print, vertical writing and handwriting; whole page at 2.8 MP, a region at 1.0 MP at most, regions from PP-DocLayoutV3). Character error rate, LaTeX and table marks taken off, and an answer cut off at 2048 tokens replaced by what `pp-ocr` read in that place:
+
+| Pages | `pp-ocr` | Whole page | By region |
+| :--- | ---: | ---: | ---: |
+| Flat, plain (9) | 6.5 % | 2.4 % | 3.0 % |
+| Flat, vertical (4) | 21.7 % | 18.1 % | 10.9 % |
+| Flat, handwriting (4) | 29.2 % | 23.1 % | 24.0 % |
+| Photographed, plain (27) | 11.2 % | 6.1 % | 17.9 % |
+| Photographed, vertical (12) | 25.6 % | 15.8 % | 15.6 % |
+| Photographed, handwriting (12) | 33.2 % | 26.4 % | 32.1 % |
+| All (68) | 15.7 % | 10.1 % | 16.7 % |
+| Seconds a page (M4 Pro) | | 15.4 | 9.2 |
+
+The whole page stays: over the originals, reading by region costs 0.5 to 14.4 points (95 % interval). It is faster and may be better for flat vertical pages, but four pages do not settle that. Without the limit on tokens both are far worse than `pp-ocr` (whole page 32.6 %, by region 36.8 %), because the model repeats itself on a few pages: the fallback matters more than how the page is cut. The photographs were not flattened first (2026-12-30).
 
 ## Method
 

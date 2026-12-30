@@ -178,8 +178,7 @@ def run_preprocess_bench() -> dict[str, float]:
     from config import Preprocess
     from pipeline.checkboxes import detect_checkboxes
     from pipeline.preprocess import prepare
-    from pipeline.preprocess.stages.lighting import boost_contrast, normalize_illumination
-    from pipeline.preprocess.stages.quality_gate import is_blank_page
+    from pipeline.preprocess.stages.lighting import normalize_illumination
 
     opts = Preprocess(
         max_side=4000,
@@ -190,12 +189,8 @@ def run_preprocess_bench() -> dict[str, float]:
         orientation=False,
         deskew=False,
         deskew_max_angle=10.0,
-        denoise="none",
-        binarize="none",
-        illumination="auto",
-        perspective="none",
-        border_trim="auto",
-        contrast_boost="auto",
+        illumination=True,
+        border_trim=True,
     )
 
     h, w = 800, 600
@@ -212,9 +207,6 @@ def run_preprocess_bench() -> dict[str, float]:
     bordered[:, :24] = 10
     bordered[:, -24:] = 10
 
-    faint = np.full((h, w, 3), 220, dtype=np.uint8)
-    faint[200:220, 80:520] = 140
-
     t0 = time.perf_counter()
     shadow_out = normalize_illumination(shadow_img)
     shadow_ms = (time.perf_counter() - t0) * 1000.0
@@ -223,16 +215,7 @@ def run_preprocess_bench() -> dict[str, float]:
     trimmed = prepare(bordered, opts)
     border_ms = (time.perf_counter() - t1) * 1000.0
 
-    t2 = time.perf_counter()
-    faint_out = boost_contrast(faint)
-    clahe_ms = (time.perf_counter() - t2) * 1000.0
-
     import cv2
-
-    blank = np.full((h, w, 3), 252, dtype=np.uint8)
-    t3 = time.perf_counter()
-    blank_hit = is_blank_page(blank)
-    blank_ms = (time.perf_counter() - t3) * 1000.0
 
     form = np.full((400, 400, 3), 255, dtype=np.uint8)
     cv2.rectangle(form, (40, 40), (70, 70), (0, 0, 0), 2)
@@ -244,8 +227,6 @@ def run_preprocess_bench() -> dict[str, float]:
 
     bg_std_before = float(shadow_img[:150, :, 0].std())
     bg_std_after = float(shadow_out[:150, :, 0].std())
-    faint_before = float(np.percentile(faint[:, :, 0], 99) - np.percentile(faint[:, :, 0], 1))
-    faint_after = float(np.percentile(faint_out[:, :, 0], 99) - np.percentile(faint_out[:, :, 0], 1))
 
     # Realistic 300-DPI A4 page for per-stage hotspot profiling
     a4_h, a4_w = 2480, 1754
@@ -267,26 +248,18 @@ def run_preprocess_bench() -> dict[str, float]:
         orientation=False,
         deskew=True,
         deskew_max_angle=10.0,
-        denoise="none",
-        binarize="none",
-        illumination="force",
-        perspective="none",
-        border_trim="auto",
-        contrast_boost="force",
+        illumination=True,
+        border_trim=True,
     )
     a4_out = prepare(a4_img, a4_opts)
 
     result: dict[str, float] = {
         "preprocess_shadow_ms": round(shadow_ms, 2),
         "preprocess_border_trim_ms": round(border_ms, 2),
-        "preprocess_clahe_ms": round(clahe_ms, 2),
-        "preprocess_blank_ms": round(blank_ms, 2),
-        "preprocess_blank_hit": 1.0 if blank_hit else 0.0,
         "preprocess_checkbox_ms": round(checkbox_ms, 2),
         "preprocess_checkbox_count": float(checkbox_count),
         "preprocess_shadow_std_ratio": round(bg_std_after / max(bg_std_before, 1e-6), 3),
         "preprocess_border_pixels_removed": float((h - trimmed.image.shape[0]) + (w - trimmed.image.shape[1])),
-        "preprocess_clahe_contrast_gain": round(faint_after / max(faint_before, 1e-6), 3),
         "preprocess_a4_total_ms": round(sum(ms for _, ms in a4_out.timings_ms), 2),
     }
     for stage_name, ms in a4_out.timings_ms:

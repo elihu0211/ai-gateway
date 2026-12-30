@@ -433,15 +433,25 @@ launchd only starts a program again when it has ended, and wireproxy keeps runni
 | Cannot connect to the database after a pip install | Prisma is not part of the `proxy` extra | Install `extra-proxy` too and run `prisma generate` |
 | Reporting views are not created | LiteLLM matches an English error message, but a localized PostgreSQL replies in its own language | Set `lc_messages = 'C'` on the `litellm` database only |
 
-### Pluggable preprocessing, C++17 GCD acceleration and fair queueing
+### Preprocessing in layers, compiled operations and fair queueing
 
-Image preprocessing runs as a composable stage pipeline under `services/ocr/src/pipeline/preprocess/` (`PreprocessPipeline`, presets such as `default` / `scan_clean` / `mobile_photo` / `accounting_voucher`, and per-stage `timings_ms`). On macOS, `scripts/setup.sh` compiles `services/ocr/libpreprocess_native.dylib` (zero external dependencies, C++17 + Apple GCD) containing:
+A page passes three layers, and each can be changed without the one below it:
 
-- `normalize_illumination_rgb_u8`: fused bilinear background upsampling, illumination division and rounding without full-frame `float32` allocations.
-- `estimate_skew_binary_u8`: parallel sparse-ink projection search replacing dense `warpAffine` sweeps.
-- `SlabPool` (`NativeSlabPool` in `native.py`): thread-safe fixed-size slab allocator exposing zero-copy `uint8` NumPy views (`apply_illumination_into()` writes directly into caller-owned slab views).
+| Layer | Where | What it decides |
+| :--- | :--- | :--- |
+| Order | `STAGES` in `services/ocr/src/pipeline/preprocess/runner.py` | Which stages run, and in which order; it keeps the way back to the original coordinates and the time of each stage |
+| Stages (Python) | `services/ocr/src/pipeline/preprocess/stages/` | Whether a page needs a step, and with what limits; every stage reports its time in `timings_ms` |
+| Operations (C++) | `services/ocr/native/` | Nothing: a pixel loop with its parameters |
 
-If the native library is absent, every stage falls back cleanly to OpenCV/NumPy. On M5 Max, warm 300-DPI A4 preprocessing dropped from ~91 ms to ~40 ms (`services/ocr/baselines/m5-max-48gb.json` guards `preprocess_a4_total_ms`).
+The operations are one library, `var/ocr-native.dylib` (C++20, Apple GCD, no other dependency), called through the C boundary in `ocr_native.h`. It holds a table; every entry gives the name, the version, the images and the parameters of an operation, and every call is checked against it before the operation runs:
+
+- `illumination`: evens out the light on a page without a full-size copy in floating point.
+- `skew`: finds the angle that turns the rows of ink level.
+- `upright_lines`: the straight pieces that run down the page, for the edges of [sheets laid on top](ocr-models.md). `cv2.HoughLinesP` looks in 720 directions; this looks in the 25 near upright.
+
+To add a stage: write a class in `stages/` and put it in `STAGES`. To add an operation: write `<name>.cpp`, name it in `ops.hpp` and `library.cpp`, add a method to `src/pipeline/native.py`, and test it in `tests/test_native.py`. Operations are compiled in, not loaded from a folder at run time: whatever is in the process can read every document.
+
+`scripts/setup.sh` builds the library through `scripts/build-native.sh`, which writes the SHA-256 of the sources into it. There is no second implementation: without the library, or with one of other sources, the OCR service does not start and says which script to run, and `setup.sh` fails, so that `update.sh` goes back to the old version. `/health` names the build and the operations (`native`).
 
 For concurrent multi-project traffic, `WorkerPool` schedules jobs with per-tenant Deficit Round Robin (DRR) keyed by `tenant_from_headers()` (`X-Project-Id` > `X-Tenant-Id` > `X-LiteLLM-User-Id` > `X-Forwarded-User` > hashed `Authorization` > `"default"`), while async PDF `PoolReader` jobs use `doc:<id>` so large PDFs interleave page by page instead of starving single-page requests. `Lane.admit()` checks `kern.memorystatus_vm_pressure_level` via `libSystem.sysctlbyname` and sheds load with `Overloaded` at critical pressure to protect unified memory from swap thrashing.
 

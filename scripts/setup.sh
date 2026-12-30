@@ -8,6 +8,9 @@ for tool in uv psql pg_isready node security openssl; do
 done
 pg_isready -q || die "PostgreSQL does not answer on port $PGPORT (brew services start postgresql@18)"
 
+# First, and no warning like the others below: the OCR service does not read without it, and during an update a process
+# of the running service that is replaced from here on already loads the new code
+scripts/build-native.sh
 echo "== installing dependencies from the lockfiles"
 for name in $(services); do uv sync --locked --project "services/$name"; done
 if command -v swiftc >/dev/null && [ -f lib/aigw/pdfchild.swift ]; then
@@ -25,14 +28,6 @@ if command -v swiftc >/dev/null && [ -f services/redact/src/redaction/find_names
   mkdir -p var
   swiftc -O -parse-as-library services/redact/src/redaction/find_names.swift -o var/find-names-native ||
     echo "warning: could not compile var/find-names-native; names are found by their labels only" >&2
-fi
-if command -v clang++ >/dev/null && [ -f services/ocr/src/pipeline/preprocess/native_lighting.cpp ]; then
-  echo "== building native preprocessing library (services/ocr/libpreprocess_native.dylib)"
-  clang++ -O3 -std=c++17 -shared -fPIC \
-    services/ocr/src/pipeline/preprocess/native_lighting.cpp \
-    services/ocr/src/pipeline/preprocess/native_geometry.cpp \
-    -o services/ocr/libpreprocess_native.dylib ||
-    echo "warning: could not compile services/ocr/libpreprocess_native.dylib; falling back to NumPy" >&2
 fi
 for name in $(services); do
   [ ! -x "services/$name/fetch.sh" ] || "services/$name/fetch.sh"

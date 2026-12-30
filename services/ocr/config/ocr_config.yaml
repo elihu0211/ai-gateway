@@ -55,16 +55,8 @@ preprocess:
   # those still run 3 degrees or more off, whatever the angle: a sheet photographed lying aslant
   deskew: true
   deskew_max_angle: 10
-  denoise: none          # none | median | nlmeans
-  binarize: none         # none | adaptive
-  illumination: auto     # none | auto | force: flatten uneven lighting / shadows without touching clean scans
-  perspective: none      # none | auto: 4-corner document dewarp for angled phone photos (off by default for flat scans)
-  border_trim: auto      # none | auto: crop thick dark scanner borders while keeping exact coordinate mapping
-  # none | auto | force: LAB CLAHE. auto takes a page with little writing for a faint one and raises the noise of a
-  # low-resolution scan, which then reads worse and takes twice as long; faded pages are spread by full_range
-  contrast_boost: none
-  preset: default        # default | scan_clean | mobile_photo | accounting_voucher | hard_scan
-  stages: null           # optional ordered list of stage names; overrides preset when set
+  illumination: true     # flatten uneven light and shadows; an evenly lit page stays as it is
+  border_trim: true      # crop the thick dark border of a scanner
 
 detector:
   # detection only; lines are cut from the prepared page. A larger page is reduced to this, unless its lines are too

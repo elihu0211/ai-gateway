@@ -6,7 +6,6 @@ import numpy as np
 
 from config import Preprocess
 from pipeline.preprocess.context import PageContext
-from pipeline.preprocess.registry import register
 
 
 def trim_borders(
@@ -60,14 +59,9 @@ class BorderTrimStage:
     name = "border_trim"
 
     def run(self, ctx: PageContext, options: Preprocess) -> PageContext:
-        if options.border_trim == "none":
+        if not options.border_trim:
             return ctx
-        if options.border_trim != "auto":
-            raise ValueError(f"unknown border_trim method {options.border_trim}")
         trimmed, shift = trim_borders(ctx.image)
         if trimmed is ctx.image:
             return ctx
         return ctx.updated(trimmed, stage=self.name, homography=shift)
-
-
-register(BorderTrimStage())

@@ -67,7 +67,7 @@ from documents.store import Store
 from pipeline.arbiter import apply_third_readings, finalise
 from pipeline.chars import attach
 from pipeline.inference import InferenceProcess
-from pipeline.preprocess.native import native_stats
+from pipeline.native import native
 from pipeline.router import should_escalate_to_vlm
 import numpy as np
 from recognizers.base import ReadOptions
@@ -700,6 +700,7 @@ async def ocr_pages(body: OcrRequest, chat: ChatRequest, data: bytes, kind: str,
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    native()  # without its library no page can be read, and every worker would find that out by itself
     state["lanes"] = {name: Lane(WORKERS[name], QUEUES[name]) for name in WORKERS}
     # one process holds the GPU sessions, so that they are built once and not in every worker; the workers started
     # below find it through their environment
@@ -804,7 +805,7 @@ async def health():
             "bodies": bodies.stats(),
             "merged_jobs": state["pools"]["full"].merged,
             "memory_pressure": memory_pressure_level(),
-            "native_preprocess": native_stats(),
+            "native": {"build": native().build_id[:12], "operations": native().versions},
             "auto_router": dict(_route_stats),
             "documents": {"unfinished": app.state.documents.store.active()}}
     if state["inference"]:  # while it is down the workers read on their CPU, so the service stays up

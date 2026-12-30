@@ -59,8 +59,6 @@ class BaselineTests(unittest.TestCase):
         metrics = regression.run_preprocess_bench()
         self.assertLess(metrics["preprocess_shadow_std_ratio"], 0.5)
         self.assertEqual(metrics["preprocess_border_pixels_removed"], 96.0)
-        self.assertGreater(metrics["preprocess_clahe_contrast_gain"], 1.0)
-        self.assertEqual(metrics["preprocess_blank_hit"], 1.0)
         self.assertEqual(metrics["preprocess_checkbox_count"], 2.0)
 
     def test_cer_metric(self):

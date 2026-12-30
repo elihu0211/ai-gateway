@@ -5,9 +5,8 @@ import cv2
 import numpy as np
 
 from config import Preprocess
+from pipeline.native import native
 from pipeline.preprocess.context import PageContext
-from pipeline.preprocess.native import estimate_skew_native
-from pipeline.preprocess.registry import register
 
 MOST, WORTH = 3.0, 1.25
 SLANTED, A_PAGE = 3.0, 3
@@ -71,22 +70,7 @@ def estimate_skew(image: np.ndarray, max_angle: float) -> float:
     ink = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)[1]
     if ink.mean() > 127:
         ink = 255 - ink
-    native_angle = estimate_skew_native(ink, max_angle)
-    if native_angle is not None:
-        return native_angle
-    side = int(np.hypot(*ink.shape)) + 2
-    canvas = np.zeros((side, side), np.uint8)
-    top, left = (side - ink.shape[0]) // 2, (side - ink.shape[1]) // 2
-    canvas[top : top + ink.shape[0], left : left + ink.shape[1]] = ink
-
-    def sharpness(angle: float) -> float:
-        matrix = cv2.getRotationMatrix2D((side / 2, side / 2), angle, 1.0)
-        turned = cv2.warpAffine(canvas, matrix, (side, side), flags=cv2.INTER_NEAREST).astype(np.float32)
-        return float(max(np.square(np.diff(turned.sum(axis))).sum() for axis in (0, 1)))
-
-    best = max(np.arange(-max_angle, max_angle + 0.5, 1.0), key=sharpness)
-    best = max(np.arange(best - 0.8, best + 0.9, 0.2), key=sharpness)
-    return float(best) if sharpness(best) > 1.1 * sharpness(0.0) else 0.0
+    return native().skew(ink, max_angle)
 
 
 def quarter_turn(turn: int, width: int, height: int) -> np.ndarray:
@@ -126,6 +110,3 @@ class DeskewStage:
             return ctx
         turned, homography = rotated(ctx.image, angle)
         return ctx.updated(turned, stage=self.name, homography=homography, angle=angle)
-
-
-register(DeskewStage())

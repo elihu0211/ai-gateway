@@ -110,6 +110,35 @@ class Forms(unittest.TestCase):
         pieces = line("9 1 4", x0=200, step=15, height=20), line("+", x0=290, step=12, height=20), line("2 8 6 8 7 9", x0=320, step=15, height=20)
         self.assert_covers(self.found(line("健保卡號"), *pieces), "health_card", 200, 480)
 
+    def test_a_box_that_was_not_read_does_not_part_the_number(self):
+        digits = self.boxed("900730114625", x0=200)
+        self.assert_covers(self.found(line("健保卡號"), *digits[:8], *digits[9:]), "health_card", 200, 542)
+
+    def test_a_misread_value_beside_its_label(self):
+        for text, kind in (("電子郵件：xctagow33aexample.com", "email"), ("市話：092+974644", "phone"),
+                           ("信用卡號：4441-2967-1188-1999", "card")):
+            with self.subTest(text):
+                self.assertEqual([kind], [h.kind for h in redaction.find(text)])
+        self.assertEqual(redaction.find("電話請洽總機"), [])
+        # the label may be misread too, where the value cannot be a word
+        self.assert_covers(self.found(line("健保卡號 NIII Card"), line("4135 6215 3225", x0=400)), "health_card", 400, 540)
+
+    def test_an_id_whose_first_letter_was_read_as_a_digit(self):
+        self.assertEqual(spans("證明文件號碼為0100657352，"), [("tw_id", "0100657352")])
+        self.assertEqual(spans("文號0100657353"), [])  # the check does not hold
+        self.assertEqual([kind for kind, _ in spans("電話0223456789")], ["phone"])
+
+    def test_a_misread_number_in_a_column(self):
+        heads = [line("姓名", y0=20), line("聯絡電話", x0=200, y0=20), line("戶籍地垃", x0=400, y0=20)]
+        rows = [line(t, x0=200, y0=y, height=12) for t, y in (("0912345678", 44), ("0929G01776", 68), ("02-2+11-1360", 92))]
+        found = self.found(*heads, *rows)
+        for y in (44, 68, 92):
+            self.assertTrue(any(k == "phone" and b[1] <= y and b[3] >= y + 12 for k, b in found), (y, found))
+
+    def test_a_column_ends_at_the_next_label(self):
+        lines = [line("聯絡電話", x0=200, y0=20), line("0912345678", x0=200, y0=44), line("統一編號", x0=200, y0=68), line("12345678", x0=200, y0=92)]
+        self.assertEqual(len(self.found(*lines)), 1)
+
     def test_other_rows_of_numbers_stay(self):
         far = [line(d, x0=200 + 90 * i, step=12, height=20) for i, d in enumerate("0956825484")]
         pairs = [line(d, x0=200 + 40 * i, step=12, height=20) for i, d in enumerate(("09", "56", "82", "54", "84"))]

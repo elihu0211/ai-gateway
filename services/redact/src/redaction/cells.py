@@ -158,9 +158,11 @@ def _under(label: _Label, kind: str, right: int, others: list[Line], lines: Ruli
     floors = _runs(lines.horizontal[y1:, left:min(right, left + ROOM * label.tall)].mean(axis=1) >= SPAN, y1)
     out: list[Box] = []
     for n, ((_, top), (bottom, _)) in enumerate(zip(floors, floors[1:])):
-        sides = (lines.vertical[top:bottom, max(x - 3, 0):x + 4].any(axis=1).mean() for x in (left, right))
-        if min(sides) < SPAN or (n == 0 and bottom - top > 3 * TALL * label.tall):
+        # on a page that is not quite straight the walls move over from row to row, so each is followed down
+        sides = _wall_near(lines, left, top, bottom, label.tall), _wall_near(lines, right, top, bottom, label.tall)
+        if sides[0] is None or sides[1] is None or (n == 0 and bottom - top > 3 * TALL * label.tall):
             break  # the column ends here
+        left, right = sides[0][1], sides[1][0]
         row = [line for line in others if top <= (line.bbox[1] + line.bbox[3]) / 2 < bottom]
         held = [line for line in row if left <= (line.bbox[0] + line.bbox[2]) / 2 < right]
         if any(is_label(line.text) or open_kinds(line.text) for line in held):
@@ -168,6 +170,13 @@ def _under(label: _Label, kind: str, right: int, others: list[Line], lines: Ruli
         if (n == 0 or row) and not any(is_checked(kind, line.text) for line in held):
             out.append((left, top, right, bottom))
     return out
+
+
+def _wall_near(lines: Rulings, x: int, top: int, bottom: int, tall: int) -> Span | None:
+    """The wall of the row from `top` to `bottom` that is nearest to `x`, no further off than half a line is high."""
+    first = max(x - tall // 2, 0)
+    walls = _runs(lines.vertical[top:bottom, first:x + tall // 2 + 1].mean(axis=0) >= SPAN, first)
+    return min(walls, key=lambda wall: abs((wall[0] + wall[1]) / 2 - x), default=None)
 
 
 def _cell(span: Span, y0: int, y1: int, tall: int, lines: Rulings, values: list[Line]) -> Box:

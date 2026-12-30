@@ -52,6 +52,8 @@ first_value = 10
 letter_weights = [1, 9]
 weights = [8, 7, 6, 5, 4, 3, 2, 1, 1]
 modulus = 10
+# a first letter is often read as the digit that looks like it; the check then tells whether it was that letter
+misread = { 0 = "O", 1 = "I", 2 = "Z" }
 
 [[rule]]
 kind = "tw_id"
@@ -93,12 +95,35 @@ pattern = '(?<![\d+])(0[2-8][-\s]?\d{3,4}[-\s]?\d{4})(?!\d)'
 kind = "phone"
 detector = "labelled"
 labels = ['[\u4e00-\u9fff]{0,4}?電話(?:號碼)?', '手機(?:號碼)?', "市話"]
-value = '\(?0\d(?:[\s()#-]{0,2}\d){6,14}(?!\d)'
+value = '\(?0(?=(?:\D{0,3}\d){5})(?:[\s()#·-]{0,2}[\dOIlGSBZ+]){7,14}(?![A-Za-z0-9])'
+
+# A national ID whose first letter was read as a digit: 0100657352 for O100657352. It stands after the phone numbers,
+# which are written like it and keep their name. One in ten other numbers of ten digits that begin so passes the check
+[[rule]]
+kind = "tw_id"
+detector = "pattern"
+pattern = '(?<![A-Za-z0-9])([012][12]\d{8})(?!\d)'
+check = "tw_id"
+second = "12"
 
 [[rule]]
 kind = "email"
 detector = "pattern"
 pattern = '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'
+
+# and by its label, where the @ or a dot was misread: xctagow33aexample.com
+[[rule]]
+kind = "email"
+detector = "labelled"
+labels = ['電子(?:郵件|信箱)(?:信箱|地址)?', '[Ee]-?[Mm]ail']
+value = '[A-Za-z0-9](?:[A-Za-z0-9._%+@-]){7,}'
+
+# and by its label, where one misread digit breaks the check
+[[rule]]
+kind = "card"
+detector = "labelled"
+labels = ['信用卡(?:卡號|號碼|號)', '(?<!健保)卡號']
+value = '(?=(?:\D{0,3}\d){8})[\d+](?:[ -]?[\dOIlGSBZ+]){12,18}(?![A-Za-z0-9])'
 
 [[rule]]
 kind = "card"

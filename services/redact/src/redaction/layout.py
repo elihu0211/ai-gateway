@@ -17,14 +17,14 @@ if TYPE_CHECKING:
 
 BOXES = 6  # a number written one character a box has at least this many characters
 # what stands in the boxes, and what is read there for it: the sides of a box, and a 4 that is open at the top
-BOXED = re.compile(r"[A-Za-z0-9+↑|\s]+")
-MARKS = re.compile(r"[A-Za-z0-9]+|[+↑|]")
+BOXED = re.compile(r"[A-Za-z0-9+↑|\s]+|[^\u3040-\u9fff\s]")
+MARKS = re.compile(r"[A-Za-z0-9]+|[^A-Za-z0-9\s]")
 
 
 def in_one_line(lines: Sequence[Line]) -> tuple[Line, ...]:
     """The lines of a page, with a number that a form wants one digit a box as one line again: it is read as a line
     for each box or for a few of them, with spaces, and no rule knows a digit by itself. They are letters and digits of
-    about one size, side by side, at most a character and a half apart, and most stand alone, which tells them from a
+    about one size, side by side, no further apart than a box that was not read, and most stand alone, which tells them from a
     row of small numbers."""
     def tall(line: Line) -> int:
         return line.bbox[3] - line.bbox[1]
@@ -32,7 +32,7 @@ def in_one_line(lines: Sequence[Line]) -> tuple[Line, ...]:
     def follows(line: Line, last: Line) -> bool:
         # on a tilted page the boxes of two pieces overlap
         return (same_row(last, line) and max(tall(line), tall(last)) <= 2 * min(tall(line), tall(last))
-                and -0.6 * tall(last) <= line.bbox[0] - last.bbox[2] <= 1.5 * tall(last))
+                and -0.6 * tall(last) <= line.bbox[0] - last.bbox[2] <= 2.5 * max(tall(line), tall(last)))
 
     rows: list[list[Line]] = []
     for line in sorted(lines, key=lambda line: line.bbox[0]):

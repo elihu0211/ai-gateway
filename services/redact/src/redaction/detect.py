@@ -169,7 +169,7 @@ def _luhn(value: str) -> bool:
 
 def _weighted_check(table: Table, where: str) -> Check:
     """A letter and digits, the sum of their weighted values a multiple of `modulus`: a Taiwan national ID."""
-    _only(table, {"letters", "first_value", "letter_weights", "weights", "modulus"}, where)
+    _only(table, {"letters", "first_value", "letter_weights", "weights", "modulus", "misread"}, where)
     letters = _need(table, "letters", str, where)
     first = _need(table, "first_value", int, where)
     letter_weights = _need(table, "letter_weights", list, where)
@@ -184,10 +184,14 @@ def _weighted_check(table: Table, where: str) -> Check:
     if first < 0 or first + len(letters) > 100:
         raise RuleError(f"{where}: `first_value` and `letters` must give values from 0 to 99")
     values = {letter: first + i for i, letter in enumerate(letters)}
+    looks: dict[str, Any] = _need(table, "misread", dict, where) if "misread" in table else {}
+    if not all(letter in values for letter in looks.values()):
+        raise RuleError(f"{where}: `misread` gives for a character the letter it was read for")
     tens_weight, units_weight = letter_weights
 
     def check(value: str, second: str = "12") -> bool:
         value = value.upper()
+        value = looks.get(value[:1], value[:1]) + value[1:]
         if len(value) != 1 + len(weights) or value[0] not in values or value[1] not in second:
             return False
         if not value[2:].isascii() or not value[2:].isdigit():
@@ -253,8 +257,10 @@ def _labelled_rule(table: Table, where: str, separators: str, english: str) -> R
     value = _need(table, "value", str, where)
     gap = rf"[\s{re.escape(separators)}]*"
     found = _regex(rf"(?:{labels}){gap}({value})", where)
-    label = _regex(rf"\s*(?:{labels})\s*[{re.escape(separators)}]?\s*", where)
     only = _regex(rf"\s*({value})\s*", where)
+    # a line of a label and words that cannot be its value is the label, though a word was misread: 健保卡號 NIII Card
+    words = r"[A-Za-z][A-Za-z ./()]*" if not only.fullmatch("ABCDEFGH") and not only.fullmatch("王小明") else ""
+    label = _regex(rf"\s*(?:{labels})\s*(?:{words})?\s*[{re.escape(separators)}]?\s*", where)
     cell = table.get("cell", False)
     if not isinstance(cell, bool):
         raise RuleError(f"{where}: `cell` must be true or false")

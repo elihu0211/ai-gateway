@@ -54,7 +54,6 @@ class PageContext:
     applied: tuple[str, ...] = ()
     timings_ms: tuple[tuple[str, float], ...] = ()
     requested_angle: float | None = None
-    scratch: np.ndarray | None = field(default=None, repr=False, compare=False)
 
     def updated(
         self,
@@ -74,7 +73,6 @@ class PageContext:
             applied=(*self.applied, stage),
             timings_ms=self.timings_ms,
             requested_angle=self.requested_angle,
-            scratch=self.scratch,
         )
 
     def with_timing(self, stage: str, ms: float) -> PageContext:
@@ -86,5 +84,4 @@ class PageContext:
             applied=self.applied,
             timings_ms=(*self.timings_ms, (stage, round(ms, 3))),
             requested_angle=self.requested_angle,
-            scratch=self.scratch,
         )

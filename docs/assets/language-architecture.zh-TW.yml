@@ -26,7 +26,7 @@ bands:
     note: Python＋C++
     rows:
       - - {id: prep, at: [3, 20], text: [15 模組前處理・雙讀仲裁, "Python（長尾規則迭代快）"]}
-        - {id: hot, at: [31, 16], text: [影像熱點, "C++ / nanobind"]}
+        - {id: hot, at: [31, 16], text: [影像熱點, "C++ / C ABI"]}
   - color: green
     name: GPU 推論
     note: C++／Obj-C++

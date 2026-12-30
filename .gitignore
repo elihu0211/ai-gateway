@@ -13,4 +13,5 @@ models/
 var/
 lib/aigw/pdfchild-native
 services/ocr/vision-docs-native
+# no longer built, but still there on a server: an untracked file would stop update.sh
 services/ocr/libpreprocess_native.dylib

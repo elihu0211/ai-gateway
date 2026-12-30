@@ -19,14 +19,12 @@ from pipeline.dual_read_engine import DualReadEngine  # noqa: E402
 from pipeline.preprocess import PreparedPage, prepare  # noqa: E402
 from pipeline.preprocess.stages.borders import trim_borders  # noqa: E402
 from pipeline.preprocess.stages.geometry import closer, line_height, slant, straighter  # noqa: E402
-from pipeline.preprocess.stages.lighting import boost_contrast, full_range, normalize_illumination  # noqa: E402
-from pipeline.preprocess.stages.perspective import unwarp_perspective  # noqa: E402
-from pipeline.preprocess.stages.quality_gate import is_blank_page  # noqa: E402
+from pipeline.preprocess.stages.lighting import full_range, normalize_illumination  # noqa: E402
 from pipeline.regions import Regions  # noqa: E402
 from recognizers.base import LineRead  # noqa: E402
 
 OPTIONS = Preprocess(max_side=4000, min_side=64, full_range=True, enlarge_below=12, enlarge_to=24, orientation=False,
-                     deskew=False, deskew_max_angle=10, denoise="none", binarize="none")
+                     deskew=False, deskew_max_angle=10)
 LINE = (slice(200, 220), slice(150, 950))  # where the writing is
 
 
@@ -302,38 +300,6 @@ class Illumination(unittest.TestCase):
         self.assertLess(out[:120, :, 0].std(), img[:120, :, 0].std() * 0.5)
         self.assertLess(out[185:195, 200:400, 0].mean(), 90.0)
 
-    def test_unknown_illumination_raises(self):
-        opts = Preprocess(**{**OPTIONS.__dict__, "illumination": "magic"})
-        with self.assertRaises(ValueError):
-            prepare(page(248, 20), opts)
-
-
-class Perspective(unittest.TestCase):
-    def test_borderless_clean_scan_is_identity(self):
-        clean = page(248, 20)
-        warped, homography = unwarp_perspective(clean)
-        self.assertIs(warped, clean)
-        np.testing.assert_allclose(homography, np.eye(3))
-
-    def test_angled_document_is_unwarped_and_maps_back(self):
-        canvas = np.full((600, 800, 3), 35, np.uint8)
-        quad = np.array([[180, 90], [640, 120], [700, 510], [110, 490]], dtype=np.int32)
-        cv2.fillPoly(canvas, [quad], (245, 245, 245))
-        opts = Preprocess(**{**OPTIONS.__dict__, "perspective": "auto"})
-        prepared = prepare(canvas, opts)
-        self.assertGreater(prepared.image.shape[0], 300)
-        self.assertGreater(prepared.image.shape[1], 350)
-        h, w = prepared.image.shape[:2]
-        dst_corners = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], dtype=np.float64)
-        mapped = prepared.original_points(dst_corners)
-        # Allow a few pixels tolerance due to Canny edge dilation / approxPolyDP
-        np.testing.assert_allclose(mapped, quad.astype(np.float64), atol=6.0)
-
-    def test_unknown_perspective_raises(self):
-        opts = Preprocess(**{**OPTIONS.__dict__, "perspective": "warp"})
-        with self.assertRaises(ValueError):
-            prepare(page(248, 20), opts)
-
 
 class BorderTrim(unittest.TestCase):
     def test_clean_scan_is_identity(self):
@@ -348,7 +314,7 @@ class BorderTrim(unittest.TestCase):
         bordered[-25:, :] = 10
         bordered[:, :25] = 10
         bordered[:, -25:] = 10
-        opts = Preprocess(**{**OPTIONS.__dict__, "border_trim": "auto"})
+        opts = Preprocess(**{**OPTIONS.__dict__, "border_trim": True})
         prepared = prepare(bordered, opts)
         self.assertEqual(prepared.image.shape[:2], (550, 1050))
         np.testing.assert_allclose(
@@ -363,62 +329,13 @@ class BorderTrim(unittest.TestCase):
         self.assertIs(trimmed, dark)
         np.testing.assert_allclose(shift, np.eye(3))
 
-    def test_unknown_border_trim_raises(self):
-        opts = Preprocess(**{**OPTIONS.__dict__, "border_trim": "crop"})
-        with self.assertRaises(ValueError):
-            prepare(page(248, 20), opts)
 
-
-class ContrastBoost(unittest.TestCase):
-    def test_crisp_scan_is_left_alone(self):
-        crisp = page(248, 20)
-        self.assertIs(boost_contrast(crisp), crisp)
-
-    def test_faint_scan_gains_contrast(self):
-        faint = page(220, 140)
-        before_gray = cv2.cvtColor(faint, cv2.COLOR_RGB2GRAY)
-        out = boost_contrast(faint)
-        after_gray = cv2.cvtColor(out, cv2.COLOR_RGB2GRAY)
-        self.assertIsNot(out, faint)
-        self.assertEqual(out.shape, faint.shape)
-        self.assertEqual(out.dtype, np.uint8)
-        before_spread = float(np.percentile(before_gray, 99) - np.percentile(before_gray, 1))
-        after_spread = float(np.percentile(after_gray, 99) - np.percentile(after_gray, 1))
-        self.assertGreater(after_spread, before_spread)
-
-    def test_blank_sheet_is_left_alone(self):
-        blank = page(240, 240, grain=2.0)
-        self.assertIs(boost_contrast(blank), blank)
-
-    def test_unknown_contrast_boost_raises(self):
-        opts = Preprocess(**{**OPTIONS.__dict__, "contrast_boost": "ultra"})
-        with self.assertRaises(ValueError):
-            prepare(page(248, 20), opts)
-
-
-    def test_the_shipped_settings_leave_a_noisy_scan_with_little_writing_as_it_is(self):
-        # auto takes such a page for a faint one, and CLAHE then raises its noise: low-resolution scans read worse
-        noisy = page(235, 110, grain=5.0)
-        self.assertIsNot(boost_contrast(noisy), noisy)
-        prepared = prepare(noisy, load_config().preprocess)
-        self.assertNotIn("contrast_boost", prepared.applied)
-        np.testing.assert_array_equal(prepared.image, noisy)
-
-
-class BlankPageAndTelemetry(unittest.TestCase):
-    def test_blank_white_page_is_detected(self):
-        blank = np.full((600, 400, 3), 252, dtype=np.uint8)
-        self.assertTrue(is_blank_page(blank))
-
-    def test_text_page_and_dark_page_are_not_blank(self):
-        self.assertFalse(is_blank_page(page(248, 20)))
-        self.assertFalse(is_blank_page(page(40, 220)))
-
+class Telemetry(unittest.TestCase):
     def test_prepared_page_records_applied_stages(self):
         bordered = page(248, 20)
         bordered[:20, :] = 10
         bordered[-20:, :] = 10
-        opts = Preprocess(**{**OPTIONS.__dict__, "border_trim": "auto", "illumination": "auto"})
+        opts = Preprocess(**{**OPTIONS.__dict__, "border_trim": True, "illumination": True})
         prepared = prepare(bordered, opts)
         self.assertIn("border_trim", prepared.applied)
         self.assertNotIn("illumination", prepared.applied)

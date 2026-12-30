@@ -19,6 +19,8 @@ from itertools import product
 import cv2
 import numpy as np
 
+from pipeline.native import native
+
 LIGHT = 0.8  # of the paper's tone: anything darker is a ruling or writing
 STEP = 1.5  # grey levels, averaged along the edge: less is noise even on a clean scan
 SLANT = 0.05  # across per along, 3 degrees: the lower paper was straightened, the upper one lies as it lies
@@ -113,10 +115,11 @@ def _edges(gray: np.ndarray, paper: float, shortest: int, gap: int) -> list[_Edg
     """The longest upright edges, from left to right."""
     marks, clear = _marks(gray, paper)
     solid = cv2.morphologyEx(marks, cv2.MORPH_OPEN, np.ones((15, 1), np.uint8))
-    found = cv2.HoughLinesP(solid, 1, np.pi / 720, threshold=shortest // 2, minLineLength=shortest, maxLineGap=gap)
+    found = native().upright_lines(solid, angle_step=np.pi / 720, max_slant=SLANT, votes=shortest // 2,
+                                   min_length=shortest, max_gap=gap)
     wide = cv2.dilate(solid, np.ones((1, 5), np.uint8))
     edges: list[_Edge] = []
-    for x0, y0, x1, y1 in ([] if found is None else found.reshape(-1, 4).astype(float)):
+    for x0, y0, x1, y1 in found.astype(float):
         if abs(x1 - x0) <= SLANT * abs(y1 - y0):
             slant = (x1 - x0) / (y1 - y0)
             edges.append(_Edge(x0 - slant * y0, slant, wide))

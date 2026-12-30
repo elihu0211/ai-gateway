@@ -16,6 +16,7 @@ run() {
   "$@"
 }
 
+run scripts/build-native.sh
 # queues, arbiter and the deploy script; the Documents API over HTTP; de-identification
 run uv run --locked --project services/ocr python -m unittest discover -s tests
 run uv run --locked --project services/ocr python -m unittest discover -s services/ocr/tests

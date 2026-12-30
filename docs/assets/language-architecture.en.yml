@@ -26,7 +26,7 @@ bands:
     note: Python + C++
     rows:
       - - {id: prep, at: [3, 20], text: [15-module prep & arbitration, "Python (fast long-tail iteration)"]}
-        - {id: hot, at: [31, 16], text: [Hot loops, "C++ / nanobind"]}
+        - {id: hot, at: [31, 16], text: [Hot loops, "C++ / C ABI"]}
   - color: green
     name: GPU Inference
     note: C++ / Obj-C++

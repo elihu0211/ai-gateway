@@ -64,7 +64,7 @@ flowchart TB
   IMG["影像"]
   subgraph prep["前處理：整理頁面"]
     direction LR
-    X["pixels.py<br/>任何影像 → RGB 8 位元"] --> O["orientation.py<br/>整頁轉正"] --> U["dewarp.py<br/>翻拍的文件頁面攤平"] --> P["pipeline/preprocess/<br/>可插拔前處理管線：色階、解析度、傾斜校正<br/>字太小就看近或放大<br/>斜放的頁面依行轉正"] --> G["regions.py<br/>分開單據與便利貼"]
+    X["pixels.py<br/>任何影像 → RGB 8 位元"] --> O["orientation.py<br/>整頁轉正"] --> U["dewarp.py<br/>翻拍的文件頁面攤平"] --> P["pipeline/preprocess/<br/>分階段的前處理：色階、解析度、傾斜校正<br/>字太小就看近或放大<br/>斜放的頁面依行轉正"] --> G["regions.py<br/>分開單據與便利貼"]
   end
   subgraph find["前處理：找行"]
     direction LR
@@ -249,13 +249,15 @@ services/ocr/
 │   ├── ocr_config.yaml          模型路徑、行程與執行緒、門檻
 │   └── tw_common_chars.txt      繁體常用字
 ├── docs/ARCHITECTURE.md         本文件
+├── native/                      影像運算的 C++ 原始碼：C 介面（ocr_native.h）、運算表與呼叫檢查、亮度、傾斜、直線段
 ├── src/
 │   ├── config.py                讀設定；不認得的鍵直接報錯
 │   ├── pipeline/
+│   │   ├── native.py            載入編譯過的影像運算並核對版本；缺了或版本不符就不啟動
 │   │   ├── pixels.py            任何影像模式 → 直立、RGB、8 位元、鋪在紙上的頁面
 │   │   ├── orientation.py       整頁方向
 │   │   ├── dewarp.py            翻拍的文件頁面攤平：Apple Vision 判斷、UVDoc 重映射、座標換回原圖
-│   │   ├── preprocess/          可插拔前處理管線（色階、轉正、解析度、小字看近或放大、依行轉正、去噪、二值化、品質閘門；座標可換回原圖）
+│   │   ├── preprocess/          分階段的前處理（裁掃描黑邊、拉平光線、轉正；解析度與小字看近或放大；座標可換回原圖）
 │   │   ├── quality.py           影像品質：字太小、模糊、太淡、太暗、雜訊、字被切掉
 │   │   ├── regions.py           把頁面分成單據與便利貼，各區分開偵測
 │   │   ├── sheets.py            找出壓在別張上面的單據

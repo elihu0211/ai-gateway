@@ -418,10 +418,14 @@ A table with ruling lines is read cell by cell, top to bottom and left to right,
 
 A page set in columns is read one column after the other, and a title or footer that runs across them stays where it is. That happens only when every column looks like running text: at least 3 lines, columns of about equal width, most lines filling their column with 10 characters or more, set close together. Forms, tables and receipts do not, and are read by row.
 
-This is judged from the positions alone, and it goes wrong in two cases:
+**Two documents side by side on one image**, two pages on a scanner or two receipts, are read one after the other by `pp-ocr` and `hybrid-ocr`, the left one first; of a spread in vertical writing the right page comes first. They are told apart by an upright strip that nothing crosses, no line and no ruled table, and by their rows: those of a form or a table go on beyond its gap, however wide, and those of two documents do not. Two pages of running text count as two even where their rows match ([measured](ocr-evaluation.md#two-documents-on-one-image)).
+
+This is judged from the positions alone, and it goes wrong in four cases:
 
 - **With a narrow gap between the columns**, `pp-ocr` and `hybrid-ocr` may detect both halves as one line, and no ordering can part them; measured with a gap of about 1.4 characters. `apple-vision` does not.
 - **A table of two columns of long sentences with tight rows** is taken for columns and read one whole column after the other.
+- **Two receipts or forms whose rows happen to stand level**, such as two from the same till laid edge to edge, are read by row, as one. Send one image for each document.
+- **A line that reaches from one document to the other**, or a heading above both, makes one page of them.
 
 ## Errors
 

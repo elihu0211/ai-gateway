@@ -78,13 +78,13 @@ SIKADEER_FULL_MODEL_DIR=/tmp/sikadeer-tiny OCR_QUEUE_FULL=2 services/ocr/run.sh
 
 ## CI 做什麼
 
-[`ci.yml`](../../.github/workflows/ci.yml) 由 GitHub 代管的 runner 執行。**PR 只跑 `lint`**，在 Linux 上。推送到 `main`、每週排程（抓 Homebrew、runner 映像與模型主機的變動）與手動觸發，才會全部跑：
+[`ci.yml`](../../.github/workflows/ci.yml) 由 GitHub 代管的 runner 執行。**PR 只跑 `lint`**，在 Linux 上；Dependabot 的 PR 例外，三項都跑。推送到 `main`、每週排程（抓 Homebrew、runner 映像與模型主機的變動）與手動觸發，才會全部跑：
 
 | 工作 | 內容 |
 | :--- | :--- |
 | `lint` | 每種觸發都跑：shellcheck、ruff（語法與 pyflakes）、actionlint |
-| `test` | PR 不跑，在 macOS 上：`scripts/test.sh`，四組 `unittest`：排隊、仲裁、部署腳本；走 HTTP 的文件 API；去識別化；MLX OCR |
-| `install` | PR 不跑，在 macOS 上：在乾淨的 Mac 上照部署步驟安裝、裝成 launchd 服務、冒煙測試、讓 `update` 工作部署一個測試用的已簽署版本、用虛擬金鑰呼叫聊天與文件 API、呼叫端斷線時閘道停止等待（`tests/test_gateway_disconnect.py`）、備份、跑一次 `monitor.sh`、移除 |
+| `test` | 人開的 PR 不跑，在 macOS 上：`scripts/test.sh`，四組 `unittest`：排隊、仲裁、部署腳本；走 HTTP 的文件 API；去識別化；MLX OCR |
+| `install` | 人開的 PR 不跑，在 macOS 上：在乾淨的 Mac 上照部署步驟安裝、裝成 launchd 服務、冒煙測試、讓 `update` 工作部署一個測試用的已簽署版本、用虛擬金鑰呼叫聊天與文件 API、呼叫端斷線時閘道停止等待（`tests/test_gateway_disconnect.py`）、備份、跑一次 `monitor.sh`、移除 |
 | `ci` | 該跑的工作都成功才成功：三項都要，PR 上則是只有 `lint`。`update.sh` 只認這一項，而且是看 `main` 上的提交，那裡三項都跑過 |
 
 ### 在自己的 Mac 上測
@@ -131,7 +131,9 @@ GitHub 的 macOS 機器不夠時，工作等 15 分鐘沒分到就會被取消�
 gh run rerun <執行編號> --failed
 ```
 
-CI 不放任何密鑰，因此用 `SKIP_GATED_MODELS=1` 略過需要授權下載的兩個 SikaDeer 模型，以及 MLX OCR 的權重（這個開關只給 CI），`hybrid-ocr`、`sikadeer-ocr`、`paddleocr-vl`、`uzhi-ocr` 與會呼叫它們的 `auto-ocr` 要在自己的機器上驗。另有 CodeQL 掃描程式與工作流，Dependabot 每週為相依與 Actions 開 PR（新版要滿一週才提議）。
+Dependabot 的 PR 通過 `ci` 與 CodeQL 後由 [`automerge.yml`](../../.github/workflows/automerge.yml) 自動 squash 合併，並在 `main` 上再跑一次 `ci`。分支上有別人推的提交時不自動合併。更新 GitHub Actions 的 PR 例外：工作流內建的權杖不能合併工作流的改動，要在 repo 的 Actions secrets 放 `AUTOMERGE_TOKEN`（fine-grained，只給這個 repo 的 Contents、Pull requests、Workflows 讀寫），沒放就停在該 PR 上等人合併。合併了服務的 `uv.lock` 之後，下次發版要先量[品質關卡](operations.md#品質關卡)。
+
+CI 本身不需要任何密鑰，因此用 `SKIP_GATED_MODELS=1` 略過需要授權下載的兩個 SikaDeer 模型，以及 MLX OCR 的權重（這個開關只給 CI），`hybrid-ocr`、`sikadeer-ocr`、`paddleocr-vl`、`uzhi-ocr` 與會呼叫它們的 `auto-ocr` 要在自己的機器上驗。另有 CodeQL 掃描程式與工作流，Dependabot 每週為相依與 Actions 開 PR（新版要滿一週才提議）。
 
 不在伺服器上安裝 self-hosted runner：公開倉庫的 PR 能讓它執行任意程式（[GitHub 安全指引](https://docs.github.com/en/actions/reference/security/secure-use)）。部署因此是伺服器自己拉取。
 

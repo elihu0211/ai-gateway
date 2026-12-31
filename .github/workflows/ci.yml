@@ -4,6 +4,7 @@
 # A pull request runs the Linux job only. The macOS jobs are slow to get a runner and cost many times as much
 # a minute, so they run where a result is needed before a deploy: on main, weekly, and on demand
 # (`gh workflow run ci.yml --ref <branch>`). Before pushing, run scripts/test.sh on your own Mac.
+# A pull request of Dependabot runs all of it: nobody runs it first, and automerge.yml merges it when it passes.
 name: ci
 
 on:
@@ -42,7 +43,7 @@ jobs:
         run: uvx --from actionlint-py==1.7.12.25 actionlint
 
   test:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: macos-26
     timeout-minutes: 15
     steps:
@@ -59,7 +60,7 @@ jobs:
   # SikaDeer models are gated on Hugging Face and CI holds no token, so SKIP_GATED_MODELS leaves them out and this
   # runs apple-vision and pp-ocr. An installation anywhere else fails without them.
   install:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -221,8 +222,8 @@ jobs:
       - name: Every job that should have run passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
-          # a pull request runs lint alone; every other event runs the three
-          WANT: ${{ github.event_name == 'pull_request' && 'success skipped skipped' || 'success success success' }}
+          # a person's pull request runs lint alone; Dependabot's and every other event run the three
+          WANT: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' && 'success skipped skipped' || 'success success success' }}
         run: |
           echo "$RESULTS (want $WANT)"
           [ "$RESULTS" = "$WANT" ]

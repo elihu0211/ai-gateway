@@ -64,6 +64,9 @@ return {
       if txt == "English · 繁體中文" or txt == "English · 中文" then
         return {}
       end
+      if txt:find("^給剛拿到一把 API 金鑰的人") then
+        return pandoc.Para({ pandoc.Str("取得 API 金鑰後，依本節完成首次呼叫、端點與模型選用、錯誤處理及金鑰管理。") })
+      end
       local cleaned = clean_inlines(el.content)
       if cleaned then
         el.content = cleaned

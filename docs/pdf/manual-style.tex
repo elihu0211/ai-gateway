@@ -4,14 +4,17 @@
 % =====================================================================
 
 % 1. 段落：左對齊、無首行縮排、舒適段距
-%    放在 begindocument/end 確保壓過 Pandoc 預設的 \parindent
+%    放在 begindocument/end 確保壓過 Pandoc 預設與 doc-packages.tex 的表頭底色
 \AddToHook{begindocument/end}{%
   \setlength{\parindent}{\bqdParIndent}%
   \setlength{\parskip}{\bqdParSkip}%
-  % 表格最佳排版：舒適列距、表頭細灰底、避免長表在頁尾只留一行
-  \setlength{\extrarowheight}{4pt}%
-  \setlength{\tabcolsep}{7pt}%
-  \colorlet{bqdTableHeadBg}{black!4}%
+  % 純白 booktabs 表格：移除表頭灰底（消除欄位間白色細縫），恢復標準橫線留白
+  \setlength{\aboverulesep}{0.4ex}%
+  \setlength{\belowrulesep}{0.65ex}%
+  \setlength{\extrarowheight}{3pt}%
+  \setlength{\tabcolsep}{6pt}%
+  \let\toprule\bqdTopRule%
+  \let\bottomrule\bqdBottomRule%
 }
 \AddToHook{env/longtable/before}{\Needspace{8\baselineskip}}
 

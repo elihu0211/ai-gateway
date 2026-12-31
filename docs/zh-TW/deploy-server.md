@@ -307,7 +307,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://ai.example.com/ui
 
 ### 內部網路：用 HTTPS
 
-[Caddy](https://caddyserver.com/)（Apache-2.0）在這台 Mac 的內部網路 IP 上用 HTTPS 監聽，只把呼叫路徑轉給閘道，路徑和 Cloudflare Tunnel 相同；`/ui` 與管理 API 連不到。閘道仍只聽 `127.0.0.1`。憑證由 Caddy 在本機的內部 CA 簽發，不需要網域，執行時不用連網際網路。和 Cloudflare Tunnel 同時用時，兩邊各自照自己的步驟做。
+[Caddy](https://caddyserver.com/)（Apache-2.0）在這台 Mac 的內部網路 IP 上用 HTTPS 監聽，只把呼叫路徑轉給閘道，路徑和 Cloudflare Tunnel 相同；`/ui` 與管理 API 連不到。閘道仍只聽 `127.0.0.1`。憑證由 Caddy 在本機的內部 CA 簽發，不需要網域，執行時不用連網際網路。只接受 TLS 1.3；呼叫端的 TLS 函式庫支援時，金鑰交換用後量子的 X25519MLKEM768。和 Cloudflare Tunnel 同時用時，兩邊各自照自己的步驟做。
 
 先向網路管理者要一個固定的 IP（或 DHCP 保留）：IP 寫在憑證裡，也寫在呼叫端的設定裡。下面的 `192.0.2.10` 換成實際的 IP，`192.0.2.0/24` 換成呼叫端的網段。
 

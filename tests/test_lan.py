@@ -157,6 +157,13 @@ class Entry(Tree):
             self.get("/v1/models", context=trusting())
         self.assertIsInstance(caught.exception.reason, ssl.SSLCertVerificationError)
 
+    def test_nothing_older_than_tls_1_3_gets_in(self):
+        self.start()
+        old = trusting(self.ca)
+        old.maximum_version = ssl.TLSVersion.TLSv1_2
+        with self.assertRaises((urllib.error.URLError, ssl.SSLError, ConnectionError)):
+            self.get("/v1/models", context=old)
+
     def test_the_gateway_is_told_the_real_source_only(self):
         self.start()
         forged = {"X-Forwarded-For": "203.0.113.9"}

@@ -1,7 +1,7 @@
-# What runs before a commit and before a push. Install it once, on your Mac:
+# commit 前與 push 前要跑的項目。在你的 Mac 上安裝一次：
 #   uv tool install pre-commit && pre-commit install
-# The tools and their versions are the ones the `lint` job of .github/workflows/ci.yml runs (tests/test_hooks.py
-# keeps the two the same), and the push runs what the macOS `test` job runs.
+# 工具與版本和 .github/workflows/ci.yml 的 `lint` job 所跑的相同（tests/test_hooks.py 讓兩者保持一致），push 時則跑
+# macOS `test` job 所跑的內容。
 default_install_hook_types: [pre-commit, pre-push]
 repos:
   - repo: local

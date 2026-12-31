@@ -1,11 +1,11 @@
-"""What the Apple Vision requests of the service and the pipeline share."""
+"""服務與流程的 Apple Vision 請求共用的部分。"""
 from __future__ import annotations
 
 from typing import Any
 
 
 def bind_to_cpu(request: Any) -> None:
-    """Run a request on the CPU instead of letting Vision pick the Neural Engine or the GPU."""
+    """讓請求在 CPU 上執行，而非讓 Vision 挑 Neural Engine 或 GPU。"""
     devices, error = request.supportedComputeStageDevicesAndReturnError_(None)
     if error:
         raise RuntimeError(f"Apple Vision has no compute device list: {error}")

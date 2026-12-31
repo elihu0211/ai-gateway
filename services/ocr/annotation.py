@@ -1,8 +1,8 @@
-"""Mistral's `document_annotation_format`: the caller's JSON Schema in, one JSON object out.
+"""Mistral 的 `document_annotation_format`：傳入呼叫端的 JSON Schema，輸出一個 JSON 物件。
 
-There a language model writes that object. Here every value is a field that was read on a page (document.v1 `fields`),
-found by its label: the name of the property, its `title` or its `description`. A property without such a field is
-null, also where the schema wants a string. Whatever a person should look at is named in `warnings`.
+在 Mistral 那邊，這個物件由語言模型撰寫。這裡的每個值都是頁面上讀到的欄位（document.v1 `fields`），依標籤找出：屬性的名
+稱、其 `title` 或 `description`。找不到對應欄位的屬性為 null，即使 schema 要求字串亦然。凡是需要人工查看的項目，都列在
+`warnings`。
 """
 from __future__ import annotations
 
@@ -16,16 +16,16 @@ from fastapi import HTTPException
 from pipeline.labels import WAYS, bare, equal
 
 OPTION = "document_annotation_format"
-MAX_PROPERTIES, MAX_DEPTH, MAX_LABEL = 200, 5, 200  # labels are compared with every field
+MAX_PROPERTIES, MAX_DEPTH, MAX_LABEL = 200, 5, 200  # 標籤會和每一個欄位比對
 _KINDS = ("string", "number", "integer", "object")
 _AMOUNT = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 
 class Annotation:
-    """The part of a JSON Schema that is used here, checked before a page is read."""
+    """這裡用到的 JSON Schema 子集，在讀頁面之前檢查。"""
 
     def __init__(self, given: Mapping[str, Any], option: str = OPTION):
-        """`option`: the field of the request the schema came in, for the errors."""
+        """`option`：schema 所在的請求欄位，供錯誤訊息使用。"""
         self.option = option
         wrapped = given.get("json_schema")
         schema = wrapped.get("schema") if isinstance(wrapped, Mapping) else None
@@ -41,13 +41,13 @@ class Annotation:
         return HTTPException(400, f"{self.option}: {why}")
 
     def _node(self, given: Any, path: str, depth: int) -> dict[str, Any]:
-        """A schema -> {kind, labels, enum, properties, rest}; what cannot be filled from fields is refused."""
+        """schema -> {kind, labels, enum, properties, rest}；無法由欄位填入的內容一律拒絕。"""
         self.count += 1
         if self.count > MAX_PROPERTIES or depth > MAX_DEPTH:
             raise self._refuse(f"up to {MAX_PROPERTIES} properties, nested up to {MAX_DEPTH} deep")
         schema = given
         labels = [schema.get(name) for name in ("title", "description")] if isinstance(schema, Mapping) else []
-        for _ in range(MAX_DEPTH):  # what the SDK helpers write for an optional or a nested value
+        for _ in range(MAX_DEPTH):  # SDK 輔助函式為選填值或巢狀值寫出的形式
             if not isinstance(schema, Mapping):
                 break
             options = schema.get("anyOf") or schema.get("oneOf")
@@ -75,7 +75,7 @@ class Annotation:
                 raise self._refuse(f"{where}: properties has to be an object")
             node["properties"] = {name: self._node(part, f"{path}.{name}".lstrip("."), depth + 1)
                                   for name, part in properties.items()}
-            # an object that names nothing asks for whatever there is
+            # 沒有指名任何東西的物件，代表有什麼就要什麼
             if rest is None:
                 rest = not properties
             node["rest"] = None if rest is False else self._node({} if rest is True else rest, f"{where} (others)",
@@ -91,7 +91,7 @@ class Annotation:
         return found
 
     def fill(self, pages: Sequence[Mapping[str, Any]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        """-> (the object, warnings)"""
+        """-> (物件, 警告)"""
         fields = [{**field, "page": page["page"], "label": bare(field["key"])} for page in pages
                   for field in page["fields"]]
         filling = _Filling(fields, pages[0]["page"], _names(self.tree))
@@ -99,7 +99,7 @@ class Annotation:
 
 
 def _names(node: Mapping[str, Any]) -> set[str]:
-    """Every label that is asked for."""
+    """所有被要求的標籤。"""
     found: set[str] = set()
     for name, part in node.get("properties", {}).items():
         found |= {bare(name), *map(bare, part["labels"])} | _names(part)
@@ -108,7 +108,7 @@ def _names(node: Mapping[str, Any]) -> set[str]:
 
 class _Filling:
     def __init__(self, fields: Sequence[dict[str, Any]], page: int, asked: set[str]):
-        # in a table with its labels on top, the label of the next column stands where a value would
+        # 標籤排在上方的表格中，下一欄的標籤正好落在值應該在的位置
         self.fields = [field for field in fields if field["label"] and bare(field["value"]) not in asked]
         self.page = page
         self.used: list[dict[str, Any]] = []
@@ -149,7 +149,7 @@ class _Filling:
         return None
 
     def convert(self, field: Mapping[str, Any], node: Mapping[str, Any], path: str) -> Any:
-        """The text of a field as the type asked for; None, and a warning, where it is not one."""
+        """依要求的型別回傳欄位文字；型別不符時回傳 None 並加一則警告。"""
         text: str = field["value"]
         value: Any = text
         if node["kind"] != "string":
@@ -164,10 +164,10 @@ class _Filling:
 
 
 def _number(text: str, whole: bool) -> int | float | None:
-    """The one number in a text such as "230 公斤"; None when there are several, as in a date."""
+    """文字（例如 "230 公斤"）中唯一的數字；有多個數字（例如日期）時回傳 None。"""
     plain = unicodedata.normalize("NFKC", text).strip()
     found = _AMOUNT.findall(plain)
-    if len(found) != 1 or len(found[0]) > 15:  # past 15 digits a JSON number loses some
+    if len(found) != 1 or len(found[0]) > 15:  # 超過 15 位數時，JSON 數字會失去部分精度
         return None
     amount = float(found[0].replace(",", "")) * (-1 if plain.startswith("-") else 1)
     if amount.is_integer():

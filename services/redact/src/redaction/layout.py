@@ -1,4 +1,4 @@
-"""How the lines of a reading stand on the page."""
+"""讀取結果的各行在頁面上如何排列。"""
 from __future__ import annotations
 
 import math
@@ -15,22 +15,21 @@ if TYPE_CHECKING:
     from aigw_client import Line
 
 
-BOXES = 6  # a number written one character a box has at least this many characters
-# what stands in the boxes, and what is read there for it: the sides of a box, and a 4 that is open at the top
+BOXES = 6  # 一格一字寫出的編號至少有這麼多字元
+# 寫在格子裡的內容與讀出的結果：格子的邊，以及上方開口的 4
 BOXED = re.compile(r"[A-Za-z0-9+↑|\s]+|[^\u3040-\u9fff\s]")
 MARKS = re.compile(r"[A-Za-z0-9]+|[^A-Za-z0-9\s]")
 
 
 def in_one_line(lines: Sequence[Line]) -> tuple[Line, ...]:
-    """The lines of a page, with a number that a form wants one digit a box as one line again: it is read as a line
-    for each box or for a few of them, with spaces, and no rule knows a digit by itself. They are letters and digits of
-    about one size, side by side, no further apart than a box that was not read, and most stand alone, which tells them from a
-    row of small numbers."""
+    """頁面的各行；表單要求一格一碼的編號重新合成一行：它被讀成每格一行或幾格一行、夾著空格，而沒有規則認得
+    單一數字。它們是大小相近的字母與數字，並排、相距不超過一個沒讀到的格子，而且多數單獨成段，藉此和一列小數字
+    區分。"""
     def tall(line: Line) -> int:
         return line.bbox[3] - line.bbox[1]
 
     def follows(line: Line, last: Line) -> bool:
-        # on a tilted page the boxes of two pieces overlap
+        # 在傾斜的頁面上，兩段的框會重疊
         return (same_row(last, line) and max(tall(line), tall(last)) <= 2 * min(tall(line), tall(last))
                 and -0.6 * tall(last) <= line.bbox[0] - last.bbox[2] <= 2.5 * max(tall(line), tall(last)))
 
@@ -43,7 +42,7 @@ def in_one_line(lines: Sequence[Line]) -> tuple[Line, ...]:
             rows.append([line])
         else:
             row.append(line)
-    whole: dict[int, Line] = {}  # by the first of its lines
+    whole: dict[int, Line] = {}  # 依其第一行
     gone: set[int] = set()
     for row in rows:
         marks = [mark for line in row for mark in MARKS.findall(unicodedata.normalize("NFKC", line.text))]
@@ -62,8 +61,7 @@ def in_one_line(lines: Sequence[Line]) -> tuple[Line, ...]:
 
 
 def next_line(line: Line, lines: Sequence[Line]) -> Line | None:
-    """The line that the text of this one goes on in: right under it, beginning where it does or before it by the two
-    characters a first line is indented, and not longer than it, because a line is only broken where it is full."""
+    """本行文字接續到的那一行：緊在下方、起點相同或往前兩字（首行縮排），且不比它長，因為只有滿行才換行。"""
     x0, y0, x1, y1 = line.bbox
     tall = y1 - y0
     under = [other for other in lines if other is not line and not runs_up_or_down(other)
@@ -73,14 +71,13 @@ def next_line(line: Line, lines: Sequence[Line]) -> Line | None:
 
 
 def size_of(polygon: Polygon) -> float:
-    """The longer side of a character's box: its height, whichever way it is turned."""
+    """字元框的長邊：不論朝向，即它的高度。"""
     return max(math.dist(polygon[0], polygon[1]), math.dist(polygon[1], polygon[2]))
 
 
 def runs_up_or_down(line: Line) -> bool:
-    """Does the text of this line run along the y axis of the image? From its first character to its last. A line
-    with no character boxes (apple-vision) is judged by its shape: a line of several characters that is taller
-    than it is wide."""
+    """此行文字是否沿影像的 y 軸排列？看第一個字元到最後一個。沒有字元框的行（apple-vision）依形狀判斷：
+    多字元且高大於寬的行。"""
     if not line.chars:
         x0, y0, x1, y1 = line.bbox
         return len(line.text) > 1 and y1 - y0 > x1 - x0
@@ -93,6 +90,6 @@ def runs_up_or_down(line: Line) -> bool:
 
 
 def same_row(a: Line, b: Line) -> bool:
-    """Whether two horizontal lines stand side by side: they share at least half of the height of the shorter."""
+    """兩條橫行是否並排：它們至少共享較矮者高度的一半。"""
     overlap = min(a.bbox[3], b.bbox[3]) - max(a.bbox[1], b.bbox[1])
     return overlap >= 0.5 * min(a.bbox[3] - a.bbox[1], b.bbox[3] - b.bbox[1])

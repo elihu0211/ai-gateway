@@ -1,17 +1,14 @@
-"""OCR service with an OpenAI-compatible interface: apple-vision, pp-ocr, hybrid-ocr, sikadeer-ocr.
+"""提供 OpenAI 相容介面的 OCR 服務：apple-vision、pp-ocr、hybrid-ocr、sikadeer-ocr。
 
-This process only speaks HTTP, queues and arbitrates. Three pools of worker processes do the reading,
-so that quick work never waits behind slow work:
+本行程只講 HTTP、排隊與裁定。三個 worker 行程池負責讀取，使快的工作永不排在慢的之後：
 
-  fast  Apple Vision, PP-OCRv6, and the layout and table models of markdown and json
-  dual  PP-OCRv6 + SikaDeer-Flash-OCR on every line
-  full  the whole SikaDeer-OCR: disputed lines of hybrid-ocr, and whole pages for sikadeer-ocr
+fast  Apple Vision、PP-OCRv6，以及 markdown 與 json 的版面與表格模型
+dual  每行 PP-OCRv6 + SikaDeer-Flash-OCR
+full  整個 SikaDeer-OCR：hybrid-ocr 的爭議行，以及 sikadeer-ocr 的整頁
 
-A request takes its place before any pixel is decoded, so an overloaded service answers 429 at once
-instead of doing work it will throw away.
+請求在任何像素解碼前先取得位置，因此超載服務立即回 429，而非做完會丟棄的工作。
 
-The documents API (documents/) reads whole files in the background through the same pools. Its pages
-wait for a free place instead of being rejected, so they never push a caller out of a queue.
+文件 API（documents/）在背景透過相同的池讀整個檔案。其頁面等待空位而非被拒，因此永不把呼叫端擠出佇列。
 """
 import asyncio
 import base64
@@ -78,40 +75,38 @@ config = jobs.config
 MODELS = ("apple-vision", "pp-ocr", "hybrid-ocr", "sikadeer-ocr", "auto-ocr")
 _route_stats: dict[str, int] = {"fast_ok": 0, "escalated": 0, "fallback": 0}
 CORES = performance_cores()
-# Cores one job counts for. Each of these pools has processes for the whole machine and shares it with the other.
+# 一個工作計多少核心。這些池各有全機行程並與另一個共享。
 COST = {"fast": 2, "dual": 4}
-# With GPU inference on, det, reader A and reader B run on the GPU, so each dual worker needs fewer CPU cores.
+# 開啟 GPU 推論時，det、讀取器 A 與讀取器 B 在 GPU 上跑，因此每個 dual worker 需要的 CPU 核心較少。
 COST_GPU = {"fast": 2, "dual": 3}
 
 
 def full_processes(memory):
-    """Number of full SikaDeer-OCR processes: 2 on >= 48 GB Macs, 1 otherwise."""
+    """完整版 SikaDeer-OCR 行程數：48 GB 以上 Mac 為 2，否則 1。"""
     return 2 if memory >= 48 else 1
 
 
 def processes(pool, cores, memory, coreml, full_workers=1):
-    """As many processes as it takes to fill the cores, or fewer: 8 GB of memory are for the first full model and the
-    other programs, 9 GB for the inference process with GPU on, 5 GB per extra full worker, and a page may take 3 GB
-    (docs/zh-TW/architecture.md, 〈記憶體〉)."""
+    """填滿核心所需行程數或更少：8 GB 記憶體給第一個完整模型與其他程式，開啟 GPU 時推論行程 9 GB，每多一個 full worker 5 GB，
+    一頁可能佔 3 GB（docs/zh-TW/architecture.md，〈記憶體〉）。"""
     pool_cost = (COST_GPU if coreml else COST)[pool]
     budget = (memory - 8 - (9 if coreml else 0) - 5 * max(0, full_workers - 1)) // 3
     return max(1, min(cores // pool_cost, budget))
 
 
 def cost(pool, workers, cores, coreml=False):
-    """Less than COST where the settings ask for more processes than that lets work at the same time."""
+    """設定要求的行程數超過可同時工作者時，小於 COST。"""
     pool_cost = (COST_GPU if coreml else COST)[pool]
     return max(1, min(pool_cost, cores // workers))
 
 
-MAX_STAMP_FIELDS, MAX_STAMP_LABEL = 50, 100  # each one is compared with every line and cell of a page
-# The most the image of a page may take on its way to the vision model: as base64 it stays under the 32 MB that service
-# takes by default (MLX_OCR_MAX_BODY_MB).
+MAX_STAMP_FIELDS, MAX_STAMP_LABEL = 50, 100  # 每一個都會與頁面每行每格比對
+# 頁面影像送往視覺模型時最大量：base64 後仍低於該服務預設接受的 32 MB（MLX_OCR_MAX_BODY_MB）。
 VLM_MAX_IMAGE = 16 * MB
-# the model is named in model_versions of a page it wrote; its service does not say which weights it loaded
+# 該模型寫的頁面其 model_versions 會指名它；其服務不告知載入哪些權重
 VLM_VERSION = {"paddleocr_vl": None}
 
-# processes per pool, and jobs that may wait for each
+# 各池行程數，以及各自可等待的工作數
 _FULL_WORKERS = config.cpu.full_workers or full_processes(memory_gb())
 WORKERS = {
     "fast": config.cpu.fast_workers or processes("fast", CORES, memory_gb(), config.coreml.enabled, _FULL_WORKERS),
@@ -119,22 +114,19 @@ WORKERS = {
     "full": _FULL_WORKERS,
 }
 QUEUES = {"fast": settings.ocr_queue_fast, "dual": settings.ocr_queue_dual, "full": settings.ocr_queue_full}
-# disputed line crops from waiting requests merged into one job of the full pool; 0 turns merging off
+# 把等待請求的爭議行裁切圖併入 full 池一個工作；0 關閉合併
 BATCH_LINES = settings.ocr_batch_lines
 JOB_TIMEOUT = settings.ocr_job_timeout
-# For the worker processes, which inherit it. malloc keeps large blocks that were freed for reuse, and macOS counts them as
-# used by the process: one that needs 0.7 GB between ordinary pages took up to 3.5 GB, and 6.4 GB after a page with a
-# large picture. Without that cache a page takes about 2 to 3 % more CPU time, and an image of a few lines about 5 %
-# (measured on macOS 27.3).
+# 給繼承它的 worker 行程。malloc 保留已釋放的大區塊供重用，macOS 算作行程佔用：在普通頁面間需 0.7 GB 的行程曾占到 3.5
+# GB，含大圖頁面後 6.4 GB。沒有該快取時一頁多約 2 到 3 % CPU 時間，少數行影像約 5 %（macOS 27.3 實測）。
 os.environ.setdefault("MallocLargeCache", "0")
 
 
 def memory_limits(chosen):
-    """MB one process of each pool may take, its models included, before it is replaced; 0 is no limit.
+    """各池單一行程含模型在超過此 MB 時被替換；0 為無上限。
 
-    Above what the largest page allowed takes, 2.7 GB for fast and 2.9 GB for dual, and at least twice the peak of
-    full (docs/zh-TW/architecture.md, 〈記憶體〉). CoreML does not change it: the GPU sessions are in the inference process,
-    which builds fixed shapes only and has no limit."""
+    高於允許最大頁面所需（fast 2.7 GB、dual 2.9 GB），且至少為 full 峰值兩倍（docs/zh-TW/architecture.md，〈記憶體〉）。
+    CoreML 不改變它：GPU session 在推論行程，只建固定形狀且無上限。"""
     fast, dual = chosen.ocr_fast_max_memory_mb, chosen.ocr_dual_max_memory_mb
     return {"fast": 4096 if fast is None else fast, "dual": 5120 if dual is None else dual,
             "full": chosen.ocr_full_max_memory_mb}
@@ -144,16 +136,16 @@ MEMORY = memory_limits(settings)
 MAX_BODY = settings.ocr_max_body_mb * MB
 MAX_DOCUMENT = settings.documents_max_mb * MB
 
-# a list of the characters one locale does not write is a few thousand
+# 某 locale 不寫的字元清單有數千個
 MAX_BANNED = 20000
 
 state = {}
-# the queues count requests; this counts their bytes, before they are read
+# 佇列數請求數；這裡在讀取前數其位元組
 bodies = Bodies(MAX_BODY, settings.ocr_body_budget_mb * MB)
 
 
 async def submit(pool, function, payload, request, batch=False):
-    """Queue a job; it is dropped unrun if the caller disconnects while it waits."""
+    """把工作排入佇列；呼叫端等待時斷線則丟棄不執行。"""
     async def wanted():
         return not await request.is_disconnected()
 
@@ -177,12 +169,12 @@ async def run_fast(function, url, request):
 
 
 def _turned(page: Image.Image, turn: int) -> Image.Image:
-    """The page stood upright: `turn` degrees counterclockwise, as `rotation` of a result says."""
+    """轉正的頁面：逆時針 `turn` 度，如結果的 `rotation` 所述。"""
     return page.rotate(turn, expand=True) if turn else page
 
 
 def _page_uri(page: Image.Image) -> str:
-    """The page as PNG; a large photo as JPEG, and scaled down where that is still more than VLM_MAX_IMAGE."""
+    """頁面為 PNG；大照片為 JPEG，仍超過 VLM_MAX_IMAGE 時縮小。"""
     buffer, kind = io.BytesIO(), "png"
     page.save(buffer, format="PNG")
     while buffer.tell() > VLM_MAX_IMAGE:
@@ -195,9 +187,8 @@ def _page_uri(page: Image.Image) -> str:
 
 
 def _call_mlx_vlm(page: Image.Image, request: Request | None, task: str = "text") -> str | None:
-    """Ask the local MLX PaddleOCR-VL about an escalated page; None without a whole answer. It is sent the page as the
-    pipeline reads it, not the file that came in: that service turns no page to stand upright, and loses writing on a
-    transparent ground."""
+    """詢問本機 MLX PaddleOCR-VL 升級頁面；沒有完整回答時為 None。送給它的是流程讀取的頁面，不是進來的檔案：該服務不轉正頁
+    面，且丟失透明底上的文字。"""
     base = os.environ.get("MLX_OCR_API_BASE", "http://127.0.0.1:8004/v1").rstrip("/")
     url = f"{base}/chat/completions"
     data_uri = _page_uri(page)
@@ -220,7 +211,7 @@ def _call_mlx_vlm(page: Image.Image, request: Request | None, task: str = "text"
             data = json.load(resp)
         choice = data["choices"][0]
         text = str(choice["message"]["content"])
-        # an empty answer, or one cut off at the token limit, holds less of the page than pp-ocr reads
+        # 空回答或在 token 上限被截斷者，內容少於 pp-ocr 讀到的
         return text if text.strip() and choice.get("finish_reason") != "length" else None
     except Exception:
         return None
@@ -233,7 +224,7 @@ async def _route_auto_ocr(
     request: Request | None,
     task: str = "text",
 ) -> tuple[tuple[int, int], dict]:
-    """Single two-stage smart router shared by sync endpoints and /v1/documents."""
+    """同步端點與 /v1/documents 共用的單一兩階段智慧路由。"""
     img = await asyncio.to_thread(jobs.load, source)
     raw_pixels = np.asarray(img)
     if config.preprocess.full_range:
@@ -245,7 +236,7 @@ async def _route_auto_ocr(
     vlm_failed = False
     pre_esc, pre_reason = await asyncio.to_thread(should_escalate_to_vlm, pixels)
     if pre_esc:
-        stands = await run_page_turn()  # nothing has read the page yet
+        stands = await run_page_turn()  # 尚未有任何東西讀過頁面
         upright = await asyncio.to_thread(_turned, Image.fromarray(pixels), stands["rotation"])
         vlm_text = await asyncio.to_thread(_call_mlx_vlm, upright, request, task)
         if vlm_text is not None:
@@ -284,7 +275,7 @@ async def _route_auto_ocr(
 
 
 async def run_auto_ocr(source, options: ReadOptions, request: Request, task: str = "text") -> tuple[tuple[int, int], dict]:
-    """Two-stage smart router for sync /v1/chat/completions and /v1/ocr."""
+    """同步 /v1/chat/completions 與 /v1/ocr 的兩階段智慧路由。"""
     async def _fast():
         require("ppocr")
         return await run_fast(jobs.pp_ocr, jobs.Read(source, options), request)
@@ -313,7 +304,7 @@ def _kv_edit_distance(a: str, b: str) -> int:
 
 
 def verify_kv_lines(result: dict, reference_lines: Sequence[str]) -> dict:
-    """Pure-stdlib field verification for worker.py (avoids importing torch in the HTTP process)."""
+    """worker.py 用的純標準函式庫欄位驗證（避免在 HTTP 行程匯入 torch）。"""
     try:
         obj = json.loads(result.get("text", ""))
     except (ValueError, TypeError):
@@ -334,7 +325,7 @@ def verify_kv_lines(result: dict, reference_lines: Sequence[str]) -> dict:
 
 
 async def run_kv_fast(url, request):
-    """Run SikaDeer kv extraction and PP-OCRv6 line reading in parallel; verify fields without LLM reread."""
+    """SikaDeer kv 擷取與 PP-OCRv6 行讀取並行執行；不做 LLM 重讀即驗證欄位。"""
     require("full")
     full_task = asyncio.create_task(run_full_job(jobs.read_kv_fast, url, request))
     fast_task = asyncio.create_task(run_fast(jobs.pp_ocr_lines, url, request))
@@ -366,7 +357,7 @@ async def run_full(url, task, request):
 
 
 def decoder_unused(crops):
-    """Why the disputed lines do not go to the decoder, or None when they should."""
+    """爭議行不送 decoder 的原因；應送時為 None。"""
     if not crops:
         return "not-needed"
     if not config.full.escalate:
@@ -377,8 +368,8 @@ def decoder_unused(crops):
 
 
 def settled(result, readings, decoder, banned=""):
-    """readings: for each disputed line, the decoder's text and the version of its weights; None when it did not read.
-    decoder: used | not-needed | off | absent | busy | failed. Nothing is dropped without saying so."""
+    """readings：每個爭議行的 decoder 文字與其權重版本；未讀時為 None。decoder: used | not-needed | off | absent | busy |
+    failed。任何丟棄都會說明。"""
     if readings:
         texts, versions = zip(*readings)
         result = apply_third_readings(result, list(texts), banned, config.recognizer.traditional_only)
@@ -389,7 +380,7 @@ def settled(result, readings, decoder, banned=""):
 
 
 async def run_hybrid(url, options, request):
-    """Both CTC readers on every line; the disputed lines then go to the decoder of the full model."""
+    """每行兩個 CTC 讀取器；爭議行接著送完整模型的 decoder。"""
     require("ppocr", "flash")
     with state["lanes"]["dual"].admit():
         size, result, crops = await submit("dual", jobs.first_pass, jobs.Read(url, options), request)
@@ -399,35 +390,34 @@ async def run_hybrid(url, options, request):
             with state["lanes"]["full"].admit():
                 readings = await submit("full", jobs.read_disputed, crops, request, batch=True)
             decoder = "used"
-        # the dual read is complete on its own: the disputed lines simply stay marked
+        # 雙讀本身已完整：爭議行只是保持標記
         except Overloaded:
             decoder = "busy"
         except WorkerFailed:
             decoder = "failed"
-    # off the event loop: with character boxes a dense page takes tens of milliseconds to settle
+    # 移出事件迴圈：帶字元框時密集頁面需數十毫秒裁定
     return size, await asyncio.to_thread(settled, result, readings, decoder, options.banned)
 
 
 def structured(model, task):
-    """markdown and json built from the recognised lines and the layout and table models, with no language model.
-    Without those models hybrid-ocr hands the page to the full model instead."""
+    """由辨識行加版面與表格模型建立的 markdown 與 json，不用語言模型。沒有那些模型時 hybrid-ocr 改把頁面交給完整模型。"""
     return task in ("markdown", "json") and (model == "pp-ocr" or model == "hybrid-ocr" and jobs.present("structure"))
 
 
 def needs_full(model, task):
-    """The whole SikaDeer-OCR reads the page itself."""
+    """整個 SikaDeer-OCR 自己讀頁面。"""
     return model == "sikadeer-ocr" or task != "text" and not structured(model, task)
 
 
 def first_pool(model, task):
-    """The pool a page goes to first."""
+    """頁面先去的池。"""
     if needs_full(model, task):
         return "full"
     return "dual" if model == "hybrid-ocr" else "fast"
 
 
 def unavailable(model, task):
-    """Why a model cannot run for this task, or None."""
+    """模型無法執行此 task 的原因，或 None。"""
     if needs_full(model, task):
         needs = ["full"]
     else:
@@ -440,9 +430,8 @@ def unavailable(model, task):
 
 
 class PoolReader:
-    """Reads the pages of stored documents through the same pools as the chat endpoint. It waits for a
-    free place instead of being rejected, and never settles for less because a queue is full. The vision model of
-    auto-ocr is another service: a page it is too busy for keeps the reading of pp-ocr, and says so."""
+    """經與 chat 端點相同的池讀取已儲存文件的頁面。它等待空位而非被拒，絕不因佇列滿而將就。auto-ocr 的視覺模型是另一個服務：
+    它忙不過來的頁面保留 pp-ocr 的讀取並如實說明。"""
 
     def __init__(self, store):
         self.store = store
@@ -505,7 +494,7 @@ class PoolReader:
             size, result, crops = await self.run("dual", jobs.first_pass, line_read, tenant=tenant)
             readings, decoder = None, decoder_unused(crops)
             if decoder is None:
-                # a failed decoder raises, and the scheduler reads the page again
+                # 失敗的 decoder 拋出例外，排程器重讀該頁
                 readings, decoder = await self.run("full", jobs.read_disputed, crops, batch=True, tenant=tenant), "used"
             result = await asyncio.to_thread(settled, result, readings, decoder, options.banned)
         if job["task"] != "text" and job["lane"] != "full" and not (
@@ -514,10 +503,10 @@ class PoolReader:
             result = await self.run("fast", jobs.describe, (source, result, job["task"], stamp_fields), tenant=tenant)
         if entities:
             result["redactions"] = await self.run("fast", jobs.personal_data, (source, result, entities), tenant=tenant)
-            if not asked.get("char_boxes"):  # they were read to place the boxes
+            if not asked.get("char_boxes"):  # 讀它們是為了放置框
                 for line in result["lines"]:
                     line.pop("chars", None)
-        if "status" in result:  # of the structured output; "status" of a page means something else
+        if "status" in result:  # 結構化輸出的；頁面的 "status" 是另一個意思
             result["parse_status"] = result.pop("status")
         result.update(width=size[0], height=size[1], review=len(to_check(result)))
         return result
@@ -536,7 +525,7 @@ class Message(BaseModel):
 
 class ResponseFormat(BaseModel):
     type: Literal["text", "json_object", "json_schema"] = "text"
-    json_schema: dict | None = None  # with json_schema: {"name": ..., "schema": {...}}, the fields wanted
+    json_schema: dict | None = None  # 搭配 json_schema：{"name": ..., "schema": {...}}，所要的欄位
 
 
 class ChatRequest(BaseModel):
@@ -545,16 +534,16 @@ class ChatRequest(BaseModel):
     stream: bool = False
     stream_options: dict | None = None  # include_usage
     response_format: ResponseFormat | None = None
-    # markdown and json: layout and tables over the recognised lines; kv needs field extraction by the full model
+    # markdown 與 json：對辨識行做版面與表格；kv 需完整模型擷取欄位
     task: Literal["text", "markdown", "json", "kv"] = "text"
-    # pp-ocr and hybrid-ocr only; in extra_body with the OpenAI SDK
-    banned_chars: str = Field("", max_length=MAX_BANNED)  # characters no reader may write; the caller owns the list
-    char_boxes: bool = False  # add lines[].chars: a polygon for every character PP-OCRv6 read
-    dewarp: bool = True  # make a photographed page flat before reading it; False reads it as it was sent
+    # 僅 pp-ocr 與 hybrid-ocr；用 OpenAI SDK 時放 extra_body
+    banned_chars: str = Field("", max_length=MAX_BANNED)  # 任何讀取器不得寫出的字元；清單由呼叫端持有
+    char_boxes: bool = False  # 加 lines[].chars：PP-OCRv6 讀到每個字元的多邊形
+    dewarp: bool = True  # 讀取前把拍攝頁面攤平；False 照原樣讀
 
 
 def _short(pages: object) -> object:
-    """Before pydantic tries a list as each of the types it may be, which takes gigabytes for a very long one."""
+    """在 pydantic 把清單逐一試其各可能型別之前（超長清單要耗數 GB）。"""
     if isinstance(pages, str | list) and len(pages) > MAX_SELECTION:
         raise PydanticCustomError("too_long", 'up to {limit} characters, or numbers in a list; a range such as "0-99" '
                                               "is shorter", {"limit": MAX_SELECTION})
@@ -562,44 +551,44 @@ def _short(pages: object) -> object:
 
 
 class OcrRequest(BaseModel):
-    """POST /v1/ocr: the fields of a chat request, with the image, PDF or TIFF as `file`, or as `document` the way
-    Mistral's OCR API and the gateway's /v1/ocr send it (mistral.py)."""
-    model_config = ConfigDict(extra="allow")  # the other options of that API, so that the answer can name them
+    """POST /v1/ocr：chat 請求的欄位，影像、PDF 或 TIFF 作為 `file`，或依 Mistral OCR API 與閘道 /v1/ocr 送法作為
+    `document`（mistral.py）。"""
+    model_config = ConfigDict(extra="allow")  # 該 API 的其他選項，使回答能指名它們
 
-    file: str = ""  # an inline data URI; empty in a multipart upload, which carries the file itself
+    file: str = ""  # 內嵌 data URI；multipart 上傳（本身帶檔案）時為空
     document: mistral.Source | None = None
-    dpi: int = Field(default=200, ge=72, le=300, description="Resolution PDF pages are rendered at")
-    # with `file` these are numbers from 1 instead, such as "1-3,5"
+    dpi: int = Field(default=200, ge=72, le=300, description="PDF 頁面的渲染解析度")
+    # 搭配 `file` 時改為從 1 起的頁碼，如 "1-3,5"
     pages: Annotated[str | int | list[int] | None, BeforeValidator(_short)] = Field(default=None, description=(
-        'Pages to read, counted from 0: `[0, 2]` or `"0-2,4"`, '
-        f"up to {MAX_SELECTION} numbers or characters. Omitted: all"))
+        '要讀的頁面，從 0 起算：`[0, 2]` 或 `"0-2,4"`，'
+        f"上限 {MAX_SELECTION} 個數字或字元。省略時全部"))
     page_range: str | None = Field(default=None, max_length=MAX_SELECTION, description=(
-        'Pages to read, counted from 1, such as "1-3,5", as /v1/documents takes them; instead of `pages`'))
+        '要讀的頁面，從 1 起算，例如 "1-3,5"，寫法同 /v1/documents；取代 `pages`'))
     model: str = "pp-ocr"
-    # omitted: text, and with `document` the Markdown its callers expect, from the models that write it
+    # 省略時：text；搭配 `document` 時為其呼叫端期望的 Markdown，由能寫出的模型產生
     task: Literal["text", "markdown", "json", "kv"] | None = Field(default=None, description=(
-        "Omitted: markdown, and text for apple-vision and auto-ocr. "
-        "kv needs hybrid-ocr or sikadeer-ocr"))
+        "省略時為 markdown，apple-vision 與 auto-ocr 為 text。"
+        "kv 需要 hybrid-ocr 或 sikadeer-ocr"))
     banned_chars: str = Field(default="", max_length=MAX_BANNED,
-                              description="Characters no reader may write; pp-ocr and hybrid-ocr only")
+                              description="任何讀取器都不得寫出的字元；僅 pp-ocr 與 hybrid-ocr")
     char_boxes: bool = Field(default=False, description=(
-        "Add lines[].chars, a polygon a character; pp-ocr and hybrid-ocr only"))
+        "加上 lines[].chars，每個字元一個多邊形；僅 pp-ocr 與 hybrid-ocr"))
     dewarp: bool = Field(default=True, description=(
-        "A photographed page is made flat before it is read; false reads it as it was sent. "
-        "false works with pp-ocr and hybrid-ocr only"))
+        "拍照的頁面會先攤平再讀；false 時照原樣讀取。"
+        "false 僅適用於 pp-ocr 與 hybrid-ocr"))
     document_annotation_format: dict | None = Field(default=None, description=(
-        'The fields wanted, as `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`. A property is '
-        "found by its label on the page: its name, `title` or `description`. The answer is in `document_annotation`"))
+        '要擷取的欄位，寫成 `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`。每個屬性'
+        "依它在頁面上的標籤尋找：屬性名稱、`title` 或 `description`。答案在 `document_annotation`"))
 
     stamp_fields: list[Annotated[str, Field(min_length=1, max_length=MAX_STAMP_LABEL, pattern=r"[^\s:：*/()（）]")]] = Field(
         default=[], max_length=MAX_STAMP_FIELDS, description=(
-            "Labels of the places that should carry a red or blue stamp, as printed on the form. The answer is in "
-            "`stamp_checks`, and the stamps found are in `stamps`; pp-ocr and hybrid-ocr with markdown or json"))
+            "應蓋紅章或藍章位置的標籤，照表單上印的字。結果在 "
+            "`stamp_checks`，找到的章在 `stamps`；pp-ocr 與 hybrid-ocr，task 為 markdown 或 json"))
 
     redact_entities: list[Annotated[str, Field(max_length=40)]] = Field(default=[], max_length=50, description=(
-        "Kinds of personal data to look for, such as `tw_id`, `arc` and `passport`; the names are those of the `redact` "
-        "model. Where they stand is in `redactions`; the text and the lines still hold them. pp-ocr and hybrid-ocr with "
-        "text, markdown or json"))
+        "要找的個資種類，例如 `tw_id`、`arc` 與 `passport`；名稱同 `redact` 模型。"
+        "位置在 `redactions`；文字與各行仍保留原內容。pp-ocr 與 hybrid-ocr，"
+        "task 為 text、markdown 或 json"))
 
     def annotation(self) -> Annotation | None:
         if not self.document_annotation_format or self.document_annotation_format == {"type": "text"}:
@@ -626,21 +615,21 @@ class OcrRequest(BaseModel):
 
     def chat(self) -> ChatRequest:
         model = self.model.removeprefix("openai/")
-        # text unless asked for otherwise: auto-ocr reads nothing else, and apple-vision not without its native helper
+        # 未另行要求即 text：auto-ocr 不讀別的，apple-vision 沒有原生輔助程式時亦然
         plain = model in ("apple-vision", "auto-ocr")
         usual = "markdown" if (self.document or self.stamp_fields) and not plain else "text"
         if usual == "markdown" and self.document_annotation_format and not structured(model, usual):
-            usual = "kv"  # the only task of the full model that finds fields
+            usual = "kv"  # 完整模型唯一能找欄位的 task
         return ChatRequest(model=self.model, task=self.task or usual, banned_chars=self.banned_chars,
                            char_boxes=self.char_boxes, dewarp=self.dewarp, messages=[])
 
 
 async def read_body(request: Request, place: Place) -> bytes:
-    """The body, up to the size limit."""
+    """本文，至大小上限。"""
     chunks, size = [], 0
     async for chunk in request.stream():
         size += len(chunk)
-        # past the limit, keep reading and discard: answering early only shows the caller a broken pipe
+        # 超過上限後繼續讀並丟棄：提早回應只讓呼叫端看到斷掉的管線
         if size <= MAX_BODY:
             chunks.append(chunk)
         else:
@@ -657,7 +646,7 @@ def invalid_fields(error: ValidationError) -> HTTPException:
 
 
 async def read_request[Body: BaseModel](request: Request, place: Place, kind: type[Body]) -> Body:
-    """Read the body with a size limit, then parse it off the event loop."""
+    """以大小上限讀本文，再於事件迴圈外解析。"""
     body = await read_body(request, place)
     try:
         return await asyncio.to_thread(kind.model_validate_json, body)
@@ -667,41 +656,40 @@ async def read_request[Body: BaseModel](request: Request, place: Place, kind: ty
 
 async def read_pages(body: ChatRequest, sources: list, request: Request,
                      stamp_fields: Sequence[str] = (), entities: Sequence[str] = ()) -> list[dict]:
-    """The pages of one request, as many at a time as the pool that reads them has processes, so that a file of
-    several pages takes about as long as one page while the service is not busy. Each page takes its place in the
-    lane like a request of its own. When one cannot be read the others are given up: nothing of them would be sent."""
+    """一個請求的多頁，同時處理數等於讀它們的池行程數，使多頁檔案在服務不忙時約等於一頁時間。每頁如單獨請求般在佇列道中取位。
+    一頁讀不了時其餘放棄：不會送出其任何部分。"""
     at_once = asyncio.Semaphore(WORKERS[first_pool(model_of(body), body.task)])
 
     def give_up() -> None:
         for page in reading:
             if page is not asyncio.current_task():
-                page.cancel()  # one that is waiting leaves the queue; one that is done does not mind
+                page.cancel()  # 等待中的離開佇列；已完成的不受影響
 
     async def read(source) -> dict:
         async with at_once:
             try:
                 return await read_one(body, source, request, stamp_fields, entities)
             except BaseException:
-                give_up()  # before the place is free: the next page is not to begin
+                give_up()  # 在位置釋出前：下一頁不得開始
                 raise
 
     reading = [asyncio.ensure_future(read(source)) for source in sources]
     try:
         return await asyncio.gather(*reading)
     finally:
-        give_up()  # the caller has gone
+        give_up()  # 呼叫端已離開
         await asyncio.gather(*reading, return_exceptions=True)
 
 
 async def ocr_pages(body: OcrRequest, chat: ChatRequest, data: bytes, kind: str,
                     request: Request) -> tuple[list[dict], list[int], int]:
-    """The pages asked for, read as the chat endpoint reads an image -> (results, their numbers, pages in the file)"""
+    """依 chat 端點讀影像的方式讀所要求的頁面 -> (results, 其頁碼, 檔案頁數)"""
     wanted = body.page_numbers()
     if kind not in ("application/pdf", "image/tiff"):
-        # not written to disk, like an image of the chat endpoint, and handed on as the bytes it came in
+        # 如 chat 端點影像不寫入磁碟，以進來的位元組傳下去
         numbers = select_pages(wanted, 1)
         return [await read_one(chat, data, request, body.stamp_fields, body.redact_entities)], numbers, 1
-    # pages are rendered by the workers, from a file only this user can read, gone when the request ends
+    # 頁面由 worker 從只有本使用者可讀的檔案算繪，請求結束即刪
     with tempfile.NamedTemporaryFile(suffix=".upload") as file:
         await asyncio.to_thread(file.write, data)
         file.flush()
@@ -716,10 +704,9 @@ async def ocr_pages(body: OcrRequest, chat: ChatRequest, data: bytes, kind: str,
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    native()  # without its library no page can be read, and every worker would find that out by itself
+    native()  # 沒有其函式庫則任何頁面都讀不了，否則每個 worker 會各自發現
     state["lanes"] = {name: Lane(WORKERS[name], QUEUES[name]) for name in WORKERS}
-    # one process holds the GPU sessions, so that they are built once and not in every worker; the workers started
-    # below find it through their environment
+    # 由一個行程持有 GPU session，只建一次而非每個 worker 建；下面啟動的 worker 經環境變數找到它
     state["inference"] = InferenceProcess(config) if config.coreml.enabled and jobs.present("ppocr") else None
     warm = {"fast": jobs.warm_fast, "dual": jobs.warm_dual, "full": jobs.warm_full if jobs.present("full") else None}
     cores = state["cores"] = Cores(CORES)
@@ -733,9 +720,9 @@ async def lifespan(application: FastAPI):
     store = Store(settings.documents_dir, ttl=settings.documents_ttl_hours * 3600,
                   record_ttl=settings.documents_record_days * 86400)
     notifier = webhooks.Notifier(store, webhooks.Endpoints(settings.documents_dir / webhooks.FILE))
-    signer = Signer(settings.documents_dir / "record-key")  # in the folder Time Machine leaves out
+    signer = Signer(settings.documents_dir / "record-key")  # 在 Time Machine 排除的資料夾中
     signer.prepare()
-    # two runners per dual and full worker keep every worker fed while finished pages wait on other pools
+    # 每個 dual 與 full worker 兩個 runner，使完成頁面在等其他池時 worker 仍有事做
     scheduler = Scheduler(store, PoolReader(store),
                           {"fast": WORKERS["fast"], "dual": WORKERS["dual"] * 2, "full": WORKERS["full"] * 2},
                           max_pages=settings.documents_max_pages)
@@ -757,21 +744,20 @@ async def lifespan(application: FastAPI):
 
 
 app = FastAPI(title="ocr-service", version="1.0.0", lifespan=lifespan)
-# the multipart framing and the other fields come on top of the file itself
+# multipart 框架與其他欄位在檔案本身之上
 app.add_middleware(documents_api.GuardUpload, limit=MAX_DOCUMENT + 256 * 1024)
 app.add_middleware(documents_api.DocumentsRouteOnly)
 app.include_router(documents_api.router)
 
 
 def as_json(content) -> bytes:
-    """What JSONResponse would send. FastAPI goes over every value of an answer it is handed as a dict, on the event
-    loop: 30 ms for five pages with their character boxes, in which no other request is served. So a large answer is
-    written here, in the thread that built it."""
+    """JSONResponse 會送出的內容。FastAPI 會在事件迴圈上走遍以 dict 交給它的回答每個值：五頁含字元框需 30 ms，期間不服務其
+    他請求。因此大回答在建立它的執行緒中寫出。"""
     return json.dumps(content, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
 
 
 def error_response(status, message, headers=None):
-    """OpenAI error shape: it is the only part of an error the gateway passes on."""
+    """OpenAI 錯誤格式：這是閘道唯一會傳下去的錯誤部分。"""
     body, headers = errors.answer(status, message, headers)
     return JSONResponse(body, status_code=status, headers=headers)
 
@@ -825,7 +811,7 @@ async def health():
             "native": {"build": native().build_id[:12], "operations": native().versions},
             "auto_router": dict(_route_stats),
             "documents": {"unfinished": app.state.documents.store.active()}}
-    if state["inference"]:  # while it is down the workers read on their CPU, so the service stays up
+    if state["inference"]:  # 它停擺時 worker 在 CPU 上讀，服務維持運作
         body["inference"] = "running" if state["inference"].alive() else "down"
     return JSONResponse(body, status_code=503 if failed else 200)
 
@@ -848,8 +834,8 @@ async def chat_completions(request: Request):
 
 @app.post("/v1/ocr")
 async def ocr_document(request: Request):
-    """The same reading as the chat endpoint, answered as a document.v1 object instead of a string inside a message.
-    A request with `document` also gets the fields of Mistral's OCR API."""
+    """與 chat 端點相同的讀取，以 document.v1 物件回答，而非訊息內字串。帶 `document` 的請求另附 Mistral OCR API 的欄
+    位。"""
     async with bodies.admit(request) as place:
         if upload.is_multipart(request.headers):
             fields, data = await upload.read_form(request.scope, await read_body(request, place),
@@ -861,7 +847,7 @@ async def ocr_document(request: Request):
         else:
             body = await read_request(request, place, OcrRequest)
             data = await asyncio.to_thread(upload.decode_uri, body.uri())
-        kind = media_type(data[:16])  # by content, not by what the caller claims
+        kind = media_type(data[:16])  # 依內容而非呼叫端宣稱
         if kind is None:
             raise HTTPException(415, "not a PDF, PNG, JPEG, TIFF, WebP or BMP file")
         chat, annotation = body.chat(), body.annotation()
@@ -881,7 +867,7 @@ async def ocr_document(request: Request):
 
 def refuse_options(name: str, task: str, annotation: Annotation | None, stamp_fields: Sequence[str],
                    entities: Sequence[str]) -> None:
-    """What was asked for that this model cannot do with this task, before a page is read."""
+    """所要求而此模型在此 task 做不到者，在讀任何頁面前。"""
     if annotation and task != "kv" and not structured(name, task):
         raise HTTPException(400, f"{name} finds no fields with task {task}; use pp-ocr or hybrid-ocr "
                                  "with markdown or json, or hybrid-ocr or sikadeer-ocr with kv")
@@ -892,7 +878,7 @@ def refuse_options(name: str, task: str, annotation: Annotation | None, stamp_fi
 
 
 def read_options(name: str, task: str, banned: str, char_boxes: bool, dewarp: bool) -> ReadOptions:
-    """What was asked of the reading itself; only the line readers can do it."""
+    """對讀取本身的要求；只有行讀取器做得到。"""
     asked = ReadOptions(banned, char_boxes, dewarp)
     if asked != ReadOptions() and (name not in ("pp-ocr", "hybrid-ocr") or needs_full(name, task)):
         raise HTTPException(400, "banned_chars, char_boxes and dewarp=false work with pp-ocr and hybrid-ocr on the text, "
@@ -902,8 +888,8 @@ def read_options(name: str, task: str, banned: str, char_boxes: bool, dewarp: bo
 
 async def prepare_document(request: Request, model: str, task: str | None,
                            fields: dict[str, object]) -> tuple[str, dict[str, object]]:
-    """The reading options of an upload to /v1/documents, checked as /v1/ocr checks them -> (the task, the options
-    to keep with the job). `fields` are the form fields besides the file and those of the job itself."""
+    """/v1/documents 上傳的讀取選項，依 /v1/ocr 方式檢查 -> (task, 隨工作保留的選項)。`fields` 是檔案與工作本身欄位以外的表
+    單欄位。"""
     given = dict(fields)
     schema = given.get("document_annotation_format")
     if isinstance(schema, str):
@@ -924,7 +910,7 @@ async def prepare_document(request: Request, model: str, task: str | None,
         plain = model in ("apple-vision", "auto-ocr")
         task = "markdown" if (annotation or body.stamp_fields) and not plain else "text"
         if annotation and task == "markdown" and not structured(model, task):
-            task = "kv"  # the only task of the full model that finds fields
+            task = "kv"  # 完整模型唯一能找欄位的 task
     refuse_options(model, task, annotation, body.stamp_fields, body.redact_entities)
     read_options(model, task, body.banned_chars, body.char_boxes, body.dewarp)
     if body.redact_entities:
@@ -951,8 +937,8 @@ def model_of(body: ChatRequest) -> str:
 
 async def read_one(body: ChatRequest, source, request: Request, stamp_fields: Sequence[str] = (),
                    entities: Sequence[str] = ()) -> dict:
-    """One page, given as the bytes of an image, a data URI or a PageRef, read with the engine and task the caller
-    asked for. `entities`: the kinds of personal data to find in that reading."""
+    """以影像位元組、data URI 或 PageRef 給出的一頁，用呼叫端要求的引擎與 task 讀取。`entities`：要在該讀取中找出的個
+    資類型。"""
     name = model_of(body)
     started = time.perf_counter()
     native_docs = name == "apple-vision" and body.task in ("markdown", "json") and jobs.vision.vision_docs_available()
@@ -988,11 +974,11 @@ async def read_one(body: ChatRequest, source, request: Request, stamp_fields: Se
             (width, height), result = await run_full(source, body.task, request)
     else:
         (width, height), result = await run_hybrid(source, options, request)
-    if layout and not single_pass:  # the request already holds its place in a lane
+    if layout and not single_pass:  # 請求已在佇列道中持有位置
         result = await submit("fast", jobs.describe, (source, result, body.task, stamp_fields), request)
     if entities:
         result["redactions"] = await submit("fast", jobs.personal_data, (source, result, entities), request)
-        if not body.char_boxes:  # they were read to place the boxes
+        if not body.char_boxes:  # 讀它們是為了放置框
             for line in result["lines"]:
                 line.pop("chars", None)
     result.update(engine=name, width=width, height=height, seconds=round(time.perf_counter() - started, 3))
@@ -1000,14 +986,14 @@ async def read_one(body: ChatRequest, source, request: Request, stamp_fields: Se
 
 
 def schema_wanted(body: ChatRequest) -> tuple[ChatRequest, Annotation | None]:
-    """`response_format` of type json_schema asks for form fields: the answer is then an object filled from the
-    fields that were read, as `document_annotation` of /v1/ocr is."""
+    """json_schema 型別的 `response_format` 要求表單欄位：答案為由讀到欄位填入的物件，如 /v1/ocr 的
+    `document_annotation`。"""
     wanted = body.response_format
     if not wanted or wanted.type != "json_schema":
         return body, None
     name = model_of(body)
     annotation = Annotation(wanted.model_dump(), "response_format")
-    if "task" not in body.model_fields_set:  # fields come from the layout models, else from the full model
+    if "task" not in body.model_fields_set:  # 欄位來自版面模型，否則來自完整模型
         body = body.model_copy(update={"task": "markdown" if structured(name, "markdown") else "kv"})
     if name in ("apple-vision", "auto-ocr") or body.task != "kv" and not structured(name, body.task):
         raise HTTPException(400, f"{name} finds no fields with task {body.task}; use pp-ocr or hybrid-ocr with "
@@ -1016,7 +1002,7 @@ def schema_wanted(body: ChatRequest) -> tuple[ChatRequest, Annotation | None]:
 
 
 def annotated(annotation: Annotation, result: dict, uri: str, task: str) -> tuple[str, list[dict]]:
-    """-> (the object as JSON, warnings)"""
+    """-> (物件的 JSON, 警告)"""
     data = upload.decode_uri(uri)
     out = document.ocr([result], media_type(data[:16]) or "application/octet-stream", data, task)
     found, warnings = annotation.fill(out["pages"])
@@ -1039,7 +1025,7 @@ async def answer(body: ChatRequest, request: Request) -> dict:
     extra = {}
     if annotation:
         content, warnings = await asyncio.to_thread(annotated, annotation, result, urls[0], body.task)
-        if warnings:  # fields a person has to look at; without them the object looks confirmed
+        if warnings:  # 需要人查看的欄位；沒有它們物件看起來像已確認
             extra["warnings"] = warnings
     elif body.response_format and body.response_format.type == "json_object":
         content = await asyncio.to_thread(json.dumps, result, ensure_ascii=False)

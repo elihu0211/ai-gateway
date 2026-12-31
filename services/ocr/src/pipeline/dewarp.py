@@ -1,12 +1,9 @@
-"""A photographed page that bends or lies at an angle is made flat before it is read.
+"""拍攝時彎曲或斜放的頁面，讀取前先攤平。
 
-Apple Vision says where the document in a picture is, and only one that looks photographed is touched: all of it inside
-the picture, with a border, and its outline not a rectangle square to the picture. A scan, a screenshot, a page pasted on
-a background or cut off at the edges of the picture is read as it is. UVDoc then says, for a grid of places
-of the flat page, where each lies in the picture. The page is remapped from that grid, and what is read on it is led
-back through the same grid. UVDoc flattens whatever picture it is given, so its grid is used only where it takes in
-about what Vision saw, and what is written around the document is read from the picture as it was sent
-(pipeline/dual_read_engine.py).
+Apple Vision 指出照片中文件的位置，只有看起來是拍攝的頁面才處理：整份在照片內且有邊距，輪廓不是與照片正對的矩形。掃描、
+截圖、貼在背景上的頁面或在照片邊緣被裁掉的頁面照原樣讀取。UVDoc 接著對攤平頁面上的一組網格點，指出各點在照片中的位置。頁
+面依該網格重新映射，在其上讀到的內容經同一網格帶回。UVDoc 不管給它什麼照片都會攤平，因此只在其網格涵蓋範圍大致等於
+Vision 所見時才使用，文件周圍的文字則從原始照片讀取（pipeline/dual_read_engine.py）。
 """
 from __future__ import annotations
 
@@ -22,28 +19,28 @@ from pipeline.apple import bind_to_cpu
 from pipeline.detector import cpu_session
 from pipeline.versions import version_of
 
-# what the gate asks of the document Apple Vision found
-SURE = 0.9  # its confidence
-EDGE = 0.01  # no corner closer to a side of the picture than this part of the width or height
-FILLS = 0.8  # it covers less of the picture than this
-# and one of these: a sheet shown square on, as on a screen, has neither
-SKEWED = 1.5  # degrees by which one of its corners is off a right angle
-UNEVEN = 1.03  # times one side is as long as the side across from it
+# 閘門對 Apple Vision 找到的文件提出的要求
+SURE = 0.9  # 其信心值
+EDGE = 0.01  # 沒有任何角比寬或高的這個比例更靠近照片邊緣
+FILLS = 0.8  # 覆蓋照片的比例低於此值
+# 以及下列之一：正對拍攝的紙張（如螢幕上）兩者皆無
+SKEWED = 1.5  # 某角偏離直角的度數
+UNEVEN = 1.03  # 某邊為對邊長度的幾倍
 
-NET = (488, 712)  # width, height UVDoc works at
-GRID = "p2o.pd_op.add.41.0"  # in the published graph: (1, 2, 45, 31), x and y in -1..1 of the picture
-STRIP = 512  # rows remapped at once, so that the maps of a large page are never all held
-LONGEST = 32766  # cv2.remap counts in 16 bits
-OUTLINE = 64  # points along each side of the flat page that draw where it lies on the picture
-# of its height a line may reach past that and still count as on it: the detector leaves as much around writing
+NET = (488, 712)  # UVDoc 運作的寬、高
+GRID = "p2o.pd_op.add.41.0"  # 公開的 graph 中：(1, 2, 45, 31)，x 與 y 為照片的 -1..1
+STRIP = 512  # 一次重新映射的列數，使大頁面的 map 永不需全部持有
+LONGEST = 32766  # cv2.remap 以 16 位元計數
+OUTLINE = 64  # 攤平頁面每邊用來描出它在照片上位置的點數
+# 行超出其高度這個比例以內仍算在其上：偵測器在文字周圍也留這麼多
 REACHES = 0.15
-# the flat page may take in at most this many times the document Vision found. On the photographs of MDPBench it takes in
-# 1.7 times at most, round a photograph inside a screenshot 2.7 times and more, where the two do not see the same thing
+# 攤平頁面最多可涵蓋 Vision 所找文件的這麼多倍。在 MDPBench 照片上最多為 1.7 倍，截圖內照片周圍則為 2.7 倍以上，此時兩
+# 者看到的不是同一個東西
 SPREADS = 2.0
 
 
 def document_quad(image: np.ndarray) -> tuple[float, np.ndarray] | None:
-    """Apple Vision on an RGB picture: (confidence, the four corners of the document in pixels), None without one."""
+    """對 RGB 照片執行 Apple Vision：(信心值, 文件四角像素)；沒有時為 None。"""
     objc: Any = importlib.import_module("objc")
     Foundation: Any = importlib.import_module("Foundation")
     Quartz: Any = importlib.import_module("Quartz")
@@ -67,14 +64,13 @@ def document_quad(image: np.ndarray) -> tuple[float, np.ndarray] | None:
             return None
         document = found[0]
         corners = (document.topLeft(), document.topRight(), document.bottomRight(), document.bottomLeft())
-        # Vision counts from the bottom left, in parts of the picture
+        # Vision 從左下角起算，單位為照片的比例
         quad = np.array([(corner.x * width, (1 - corner.y) * height) for corner in corners])
         return float(document.confidence()), quad
 
 
 def looks_photographed(confidence: float, quad: np.ndarray, width: int, height: int) -> bool:
-    """Whether the document found is surely one, has its four corners inside the picture, leaves a border of it, and is
-    seen at an angle or bent: a corner that is no right angle, or sides across from each other that differ."""
+    """找到的文件是否確實是文件：四角都在照片內、留有邊距，且是斜看或彎曲的：有角不是直角，或對邊不等。"""
     x, y = quad[:, 0], quad[:, 1]
     area = 0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / (width * height)
     inside = (x.min() >= EDGE * width and x.max() <= (1 - EDGE) * width
@@ -90,8 +86,8 @@ def looks_photographed(confidence: float, quad: np.ndarray, width: int, height: 
 
 
 def between(values: np.ndarray, rows: np.ndarray, columns: np.ndarray) -> np.ndarray:
-    """values (channels, height, width) taken at every crossing of the rows and columns, which may lie between its own:
-    bilinear, as an align_corners resize takes them."""
+    """在列與欄的每個交點取 values (channels, height, width)，交點可落在原格點之間：雙線性，如 align_corners resize
+    的取法。"""
     def near(at: np.ndarray, size: int) -> tuple[np.ndarray, np.ndarray]:
         low = np.clip(np.floor(at).astype(np.int32), 0, size - 2)
         return low, (at - low).astype(np.float32)
@@ -105,20 +101,19 @@ def between(values: np.ndarray, rows: np.ndarray, columns: np.ndarray) -> np.nda
 
 @dataclass(frozen=True)
 class Warp:
-    """Leads points of a flattened page back to the picture it was made from. Both have the same size, and `back` then
-    undoes the quarter turn the picture was given before it was flattened."""
+    """把攤平頁面上的點帶回原照片。兩者尺寸相同，`back` 接著撤銷攤平前給照片的四分之一轉。"""
 
-    grid: np.ndarray  # (2, rows, columns): x and y in -1..1 of the places the flat page's grid lies at
+    grid: np.ndarray  # (2, rows, columns)：攤平頁面網格各點所在位置的 x、y（-1..1）
     width: int
     height: int
     back: np.ndarray = field(default_factory=lambda: np.eye(3))
 
     def pixels(self, places: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """(2, ...) in -1..1 -> x and y in pixels of the upright picture."""
+        """(2, ...) 的 -1..1 -> 正立照片中的像素 x、y。"""
         return (places[0] + 1) * ((self.width - 1) / 2), (places[1] + 1) * ((self.height - 1) / 2)
 
     def __call__(self, points: np.ndarray) -> np.ndarray:
-        """(n, 2) on the flat page -> (n, 2) on the picture. Past the edge of the grid its last cell is carried on."""
+        """攤平頁面上的 (n, 2) -> 照片上的 (n, 2)。超出網格邊緣時沿用最後一格。"""
         points = np.asarray(points, np.float64).reshape(-1, 2)
         rows, columns = self.grid.shape[1:]
         u = points[:, 0] * ((columns - 1) / (self.width - 1))
@@ -132,12 +127,12 @@ class Warp:
         return np.stack([x, y], axis=1) @ self.back[:2, :2].T + self.back[:2, 2]
 
     def outline(self) -> np.ndarray:
-        """(n, 2) round the part of the picture that the flat page holds."""
+        """環繞攤平頁面所含照片部分的 (n, 2)。"""
         right, bottom = self.width - 1, self.height - 1
         return self(along(np.array([[0, 0], [right, 0], [right, bottom], [0, bottom]], np.float64), OUTLINE))
 
     def flatten(self, image: np.ndarray) -> np.ndarray:
-        """The flat page: every pixel taken from where the grid says it lies in the upright picture."""
+        """攤平頁面：每個像素取自網格指出其在正立照片中的位置。"""
         flat = np.empty_like(image)
         columns = np.arange(self.width) * ((self.grid.shape[2] - 1) / (self.width - 1))
         rows = np.arange(self.height) * ((self.grid.shape[1] - 1) / (self.height - 1))
@@ -149,18 +144,18 @@ class Warp:
 
 
 def along(corners: np.ndarray, count: int) -> np.ndarray:
-    """`count` points along each side of a polygon, from its corner on."""
+    """多邊形每邊從其角起取 `count` 個點。"""
     steps = np.linspace(0, 1, count, endpoint=False)[:, None]
     return np.concatenate([a + steps * (b - a) for a, b in zip(corners, np.roll(corners, -1, axis=0))])
 
 
 def spreads(outline: np.ndarray, document: np.ndarray) -> bool:
-    """Whether the flat page takes in far more of the picture than the document found on it."""
+    """攤平頁面涵蓋的照片範圍是否遠大於在照片上找到的文件。"""
     return cv2.contourArea(outline.astype(np.float32)) > SPREADS * cv2.contourArea(document.astype(np.float32))
 
 
 def holds(outline: np.ndarray, quad: np.ndarray) -> bool:
-    """Whether a line, four corners on the picture, lies on the part of it that an outline goes round."""
+    """一行（照片上的四角）是否位於某輪廓所環繞的部分上。"""
     sides = np.linalg.norm(np.roll(quad, -1, axis=0) - quad, axis=1)
     height = min(sides[0] + sides[2], sides[1] + sides[3]) / 2
     round_it = outline.astype(np.float32)
@@ -169,11 +164,11 @@ def holds(outline: np.ndarray, quad: np.ndarray) -> bool:
 
 
 def runs_within(quad: np.ndarray, others: list[np.ndarray]) -> bool:
-    """Whether one line, four corners, runs all of its length on one of the others, which then has all it says. A line
-    that reaches past them may hold what none of them does, and is better read twice than not at all."""
+    """一行（四角）是否整段都落在其他某行上，那行就涵蓋它的全部內容。超出其他行的行可能包含它們都沒有的內容，讀兩次勝
+    過不讀。"""
     sides = np.linalg.norm(np.roll(quad, -1, axis=0) - quad, axis=1)
     lengthwise = 0 if sides[0] + sides[2] >= sides[1] + sides[3] else 1
-    a, b, c, d = np.roll(quad, -lengthwise, axis=0)  # a to b and d to c run along the line
+    a, b, c, d = np.roll(quad, -lengthwise, axis=0)  # a 到 b 與 d 到 c 沿著行
     height = min(sides[0] + sides[2], sides[1] + sides[3]) / 2
     steps = np.linspace(0, 1, 16)[:, None]
     middle = (a + d) / 2 + steps * ((b + c) / 2 - (a + d) / 2)
@@ -182,18 +177,17 @@ def runs_within(quad: np.ndarray, others: list[np.ndarray]) -> bool:
 
 
 def with_grid(model: bytes) -> bytes:
-    """The published UVDoc gives the flattened picture only; this adds its grid as an output. Protobuf merges a second
-    `graph` field of a ModelProto into the first, and the outputs of a graph are a repeated field, so nothing has to be
-    parsed and the file on disk stays as downloaded."""
-    def message(number: int, content: bytes) -> bytes:  # a field of bytes, shorter than 128
+    """公開的 UVDoc 只給攤平後的照片；這裡把其網格加為輸出。Protobuf 會把 ModelProto 的第二個 `graph` 欄位合併進第一個，而
+    graph 的 outputs 是 repeated 欄位，因此不需解析任何東西，磁碟上的檔案維持下載時原樣。"""
+    def message(number: int, content: bytes) -> bytes:  # 一個位元組欄位，短於 128
         return bytes((number << 3 | 2, len(content))) + content
 
-    # ModelProto.graph (7), GraphProto.output (12), ValueInfoProto.name (1)
+    # ModelProto.graph (7)、GraphProto.output (12)、ValueInfoProto.name (1)
     return model + message(7, message(12, message(1, GRID.encode())))
 
 
 class Dewarp:
-    """UVDoc on the CPU, loaded for the first page that needs it."""
+    """CPU 上的 UVDoc，第一個需要它的頁面時載入。"""
 
     def __init__(self, model: Path, threads: int):
         self.model = model
@@ -202,16 +196,15 @@ class Dewarp:
         self._session: Any = None
 
     def grid(self, image: np.ndarray) -> np.ndarray:
-        """(2, 45, 31) for an upright RGB picture. It is brought to the model's size here, the way the graph itself
-        would, so that the graph does not work on the whole picture."""
+        """正立 RGB 照片的 (2, 45, 31)。在此縮到模型尺寸，方式同 graph 本身的做法，使 graph 不必處理整張照片。"""
         if self._session is None:
             self._session = cpu_session(with_grid(self.model.read_bytes()), self.threads)
         height, width = image.shape[:2]
         rows, columns = np.linspace(0, height - 1, NET[1]), np.linspace(0, width - 1, NET[0])
-        small = between(image.transpose(2, 0, 1)[::-1], rows, columns)  # the model takes BGR
+        small = between(image.transpose(2, 0, 1)[::-1], rows, columns)  # 模型接收 BGR
         return np.asarray(self._session.run([GRID], {"image": (small / 255)[None]})[0][0])
 
     def warp(self, image: np.ndarray, back: np.ndarray) -> Warp:
-        """How an upright RGB picture is made flat, and `back`, the way from it to the picture as it was sent."""
+        """正立 RGB 照片如何攤平，以及 `back`：回到原始送入照片的路徑。"""
         height, width = image.shape[:2]
         return Warp(self.grid(image), width, height, back)

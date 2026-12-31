@@ -1,4 +1,4 @@
-"""The settings: one file with the defaults, read the same way by the scripts and by the Python services."""
+"""設定：一個存放預設值的檔案，腳本與 Python 服務讀法相同。"""
 import os
 import pathlib
 import re
@@ -86,13 +86,13 @@ class Pipeline(unittest.TestCase):
                            OCR_FAST_WORKERS="3", OCR_FULL_WORKERS="2", PPOCR_MODEL_DIR="/other")
         self.assertEqual((mine.cpu.fast_workers, mine.cpu.full_workers, mine.models.ppocr),
                          (3, 2, pathlib.Path("/other")))
-        self.assertFalse(mine.recognizer.traditional_only)  # nobody set OCR_LANGUAGES
+        self.assertFalse(mine.recognizer.traditional_only)  # 沒有人設定 OCR_LANGUAGES
         for value, enabled in (("", True), ("false", False)):
             self.assertEqual(self.config("coreml: {enabled: true}", OCR_COREML=value).coreml.enabled, enabled, value)
 
 
 class Scripts(unittest.TestCase):
-    """The scripts, in a checkout of their own where every tool is a stub that shows its arguments and environment."""
+    """在獨立 checkout 中的腳本，每個工具都是顯示自身參數與環境的替身。"""
 
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp()).resolve()
@@ -104,10 +104,10 @@ class Scripts(unittest.TestCase):
             self.write(self.checkout / "services" / name / "service.env", (ROOT / "services" / name / "service.env").read_text())
         self.home.mkdir()
         self.settings = self.home / "settings.env"
-        self.bin = self.checkout / "gateway/.venv/bin"  # env.sh puts it first in PATH
+        self.bin = self.checkout / "gateway/.venv/bin"  # env.sh 把它放在 PATH 最前面
         self.stub("python", f'#!/bin/bash\nexec "{sys.executable}" "$@"\n')
         self.stub("security", "#!/bin/bash\necho postgresql://litellm:secret@127.0.0.1:5432/litellm\n")
-        # gateway/run.sh reads here whether the installed LiteLLM runs startup hooks
+        # gateway/run.sh 在此讀取已安裝的 LiteLLM 是否會執行啟動 hook
         self.proxy = self.checkout / "gateway/.venv/lib/python3.13/site-packages/litellm/proxy/proxy_server.py"
         self.write(self.proxy, "LITELLM_WORKER_STARTUP_HOOKS\n")
 
@@ -165,7 +165,7 @@ class Scripts(unittest.TestCase):
         self.assertEqual((env["OCR_API_BASE"], env["REDACT_REQUEST_TIMEOUT"]), ("http://127.0.0.1:9001/v1", "1800"))
 
     def gateway_config(self, **environ):
-        """The settings file the gateway is started with."""
+        """啟動閘道所用的設定檔。"""
         self.stub("litellm")
         code, output, _ = self.script("gateway/run.sh", **environ)
         self.assertEqual(code, 0, output)
@@ -174,7 +174,7 @@ class Scripts(unittest.TestCase):
         return cast("dict[str, Any]", yaml.safe_load((self.checkout / found[1]).read_text(encoding="utf-8")))
 
     def test_a_new_key_gets_limits(self):
-        # as numbers: LiteLLM passes what it reads from the environment on as text, and the database refuses that
+        # 以數字型態：LiteLLM 把從環境讀到的值當文字傳遞，而資料庫會拒絕
         given = self.gateway_config()["litellm_settings"]["default_key_generate_params"]
         self.assertEqual(given, {"max_parallel_requests": 16, "rpm_limit": 600})
         given = self.gateway_config(KEY_MAX_PARALLEL_REQUESTS="4", KEY_RPM_LIMIT="0", TRUST_LOCAL_PROXY="true")
@@ -208,7 +208,7 @@ class Scripts(unittest.TestCase):
         self.assertEqual((code, env["LITELLM_WORKER_STARTUP_HOOKS"], env["PYTHONPATH"]),
                          (0, "hide_internals:install,record_caller:install,api_contract:install",
                           f"{self.checkout / 'gateway'}:{self.checkout / 'lib'}"), output)
-        # a LiteLLM that would leave the hook unread would answer as it always does, so it is not started
+        # 不讀該 hook 的 LiteLLM 會照常回應，所以不啟動它
         self.write(self.proxy, "")
         code, output, _ = self.script("gateway/run.sh")
         self.assertEqual(code, 1, output)
@@ -224,7 +224,7 @@ class Scripts(unittest.TestCase):
                 os.utime(backups / f"litellm-2020010{day}-000000.dump", (day, day))
             code, output, _ = self.script("scripts/backup.sh", BACKUP_DIR=str(backups), BACKUP_KEEP=keep)
             old = [day for day in range(1, 5) if (backups / f"litellm-2020010{day}-000000.dump").exists()]
-            # the new backup is there either way; with a value that cannot be used nothing is deleted
+            # 不論如何新備份都在；值無法使用時不刪除任何東西
             self.assertEqual((code, old, len(list(backups.iterdir()))), (expected, left, len(left) + 1), output)
 
     def test_nothing_starts_with_a_setting_that_cannot_be_used(self):
@@ -242,7 +242,7 @@ class Scripts(unittest.TestCase):
 
 
 class Lists(unittest.TestCase):
-    """What has to be said in more than one place says the same."""
+    """必須在多處說明的內容，各處說法一致。"""
 
     def test_the_gateway_offers_the_models_of_the_services(self):
         import worker
@@ -253,8 +253,8 @@ class Lists(unittest.TestCase):
         self.assertEqual(set(get_args(Model)), set(worker.MODELS))
 
     def test_an_ocr_model_has_one_entry_for_chat_and_one_for_the_ocr_route(self):
-        # Chat calls stay off the second entry because of its supported_endpoints; for /v1/ocr LiteLLM looks at the
-        # weights only. With `order` in place of weights a failed call would reach the service twice.
+        # chat 呼叫因其 supported_endpoints 不走第二個項目；/v1/ocr 時 LiteLLM 只看權重。若以 `order` 取代權重，失敗的呼
+        # 叫會打到服務兩次。
         import worker
 
         listed = cast("dict[str, Any]", yaml.safe_load((ROOT / "gateway/config.yaml").read_text(encoding="utf-8")))["model_list"]
@@ -275,9 +275,9 @@ class Lists(unittest.TestCase):
             self.assertRegex(path, tunnel[1])
         for path in ("/result", "/events", "/deletion-record"):
             self.assertRegex("/v1/documents/doc_0123456789abcdef01234567" + path, tunnel[1])
-        # cloudflared matches the path as it was sent, so a pattern with .* would pass these on to the gateway
+        # cloudflared 以送出的原樣比對路徑，因此帶 .* 的 pattern 會把這些放進閘道
         for path in ("/v1/documents/../ui", "/v1/documents/x/../../key/info", "/v1/documents/doc_1/../../ui", "/ui",
-                     "/key/generate", "/health/readiness"):  # readiness tells about the database
+                     "/key/generate", "/health/readiness"):  # readiness 回報資料庫狀態
             self.assertNotRegex(path, tunnel[1])
 
     def test_the_manual_has_every_setting(self):

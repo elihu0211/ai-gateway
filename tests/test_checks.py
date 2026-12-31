@@ -1,4 +1,4 @@
-"""Amounts and dates that contradict one another (services/ocr/src/pipeline/checks.py). All of it is invented."""
+"""互相矛盾的金額與日期（services/ocr/src/pipeline/checks.py）。全部為虛構。"""
 import pathlib
 import sys
 import time
@@ -11,7 +11,7 @@ from pipeline.checks import amount, capitals, dates, of_page  # noqa: E402
 
 
 def row(y, *cells, **more):
-    """Lines of one row: (text, x) pairs."""
+    """同一列的各行：(text, x) 配對。"""
     return [{"text": text, "bbox": [x, y, x + 20 * len(text), y + 30], **more} for text, x in cells]
 
 
@@ -86,7 +86,7 @@ class Invoice(unittest.TestCase):
 
 
 class Capitals(unittest.TestCase):
-    """An amount in capitals is only held against the total when it is named as the total."""
+    """大寫金額只有被標明為總額時才拿來與總額核對。"""
 
     def test_the_total_in_capitals(self):
         total = row(0, ("總計", 0), ("5,000", 200))

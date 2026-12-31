@@ -1,4 +1,4 @@
-"""Webhooks of the documents API: who is told, what is signed, and what happens when nobody answers.
+"""documents API 的 webhook：通知誰、簽什麼，以及沒有人回應時怎麼辦。
 
     services/ocr/.venv/bin/python -m unittest discover -s services/ocr/tests
 """
@@ -29,7 +29,7 @@ from documents.store import Store  # noqa: E402
 
 class Signature(unittest.TestCase):
     def test_the_published_example(self):
-        """The example of the Standard Webhooks libraries: what a receiver built on them expects."""
+        """Standard Webhooks 函式庫的範例：以它們建置的接收端所期望的內容。"""
         self.assertEqual(webhooks.signature("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", "msg_p5jXN8AQM9LWM0D4loKWxJek",
                                             1614265330, b'{"test": 2432232314}'),
                          "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=")
@@ -62,7 +62,7 @@ class Registrations(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(self.endpoints.path.stat().st_mode), 0o600)
         self.assertEqual(self.url_of("alice"), "https://b.example.com")
         self.assertIsNone(self.endpoints.of("user:bob"))
-        self.assertIsNone(self.endpoints.of("key:alice"))  # a key is not a user, whatever it is called
+        self.assertIsNone(self.endpoints.of("key:alice"))  # 金鑰不是使用者，不論它叫什麼
         self.assertEqual((self.endpoints.remove("alice"), self.endpoints.remove("alice")), (True, False))
         self.assertIsNone(self.endpoints.of("user:alice"))
 
@@ -83,7 +83,7 @@ class Registrations(unittest.TestCase):
             assert found is not None
             secret = found["secret"]
             self.assertNotIn(secret, out.getvalue())
-            command = shlex.split(out.getvalue().splitlines()[-1])  # what it says to read the secret with
+            command = shlex.split(out.getvalue().splitlines()[-1])  # 它說用什麼讀取秘密
             self.assertEqual(subprocess.run(command, capture_output=True, text=True, check=True).stdout.strip(), secret)
             out.truncate(0)
             out.seek(0)
@@ -180,7 +180,7 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         self.status = 500
         self.finish()
         await self.notifier.round()
-        await self.notifier.round()  # not due again yet
+        await self.notifier.round()  # 尚未再次到期
         self.assertEqual(len(self.received), 1)
         self.now += 5
         await self.notifier.round()
@@ -199,7 +199,7 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         await self.notifier.round()
         self.assertEqual(len(self.received), 1)
         self.now += 5
-        self.assertEqual(len(self.store.due_events(10)), 1)  # not received: it stays
+        self.assertEqual(len(self.store.due_events(10)), 1)  # 未被接收：保留
 
     async def test_a_deleted_document_is_not_announced(self):
         job = self.finish()

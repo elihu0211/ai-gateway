@@ -1,7 +1,7 @@
-"""A caller who goes away stops the work: the gateway ends its call to the service, which then drops the queued job.
+"""呼叫端離開就停止工作：閘道結束它對服務的呼叫，服務隨即丟掉排隊中的 job。
 
-The pinned LiteLLM with gateway/config.yaml and the startup hooks of gateway/run.sh, without a database, in front of a
-stand-in service that never answers by itself. It needs gateway/.venv (scripts/setup.sh), and is skipped without it.
+使用鎖定版本的 LiteLLM 搭配 gateway/config.yaml 與 gateway/run.sh 的啟動 hook、不接資料庫，擺在永不自行回應的替身
+服務之前。需要 gateway/.venv（scripts/setup.sh），沒有時略過。
 """
 import base64
 import json
@@ -24,7 +24,7 @@ IMAGE = "data:image/png;base64," + base64.b64encode((ROOT / "samples/hello.png")
 
 
 class Stub(BaseHTTPRequestHandler):
-    """Holds every POST until its caller closes the connection, and says that it did."""
+    """扣住每個 POST 直到呼叫端關閉連線，並回報此事。"""
 
     arrived = threading.Semaphore(0)
     closed = threading.Semaphore(0)
@@ -63,7 +63,7 @@ class Disconnect(unittest.TestCase):
         base = f"http://127.0.0.1:{stub.server_port}/v1"
 
         config = Path(folder.name) / "gateway.yaml"
-        config.write_text("".join(  # no database, and the limits of a new key that gateway/run.sh puts in
+        config.write_text("".join(  # 沒有資料庫，以及 gateway/run.sh 放入的新金鑰限制
             line for line in (ROOT / "gateway/config.yaml").read_text().splitlines(keepends=True)
             if not line.lstrip().startswith(("database_", "maximum_spend_logs", "max_parallel_requests: KEY_",
                                              "rpm_limit: KEY_"))))
@@ -94,7 +94,7 @@ class Disconnect(unittest.TestCase):
                 time.sleep(0.5)
 
     def abandon(self, path, body):
-        """Send a request, and hang up once the service has it."""
+        """送出要求，服務一收到就掛斷。"""
         data = json.dumps(body).encode()
         caller = socket.create_connection(("127.0.0.1", self.port), timeout=10)
         try:

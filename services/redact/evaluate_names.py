@@ -1,12 +1,11 @@
-"""Measure the names Apple's on-device model finds in text (redaction.names), on invented sentences.
+"""在虛構句子上，量測 Apple 裝置端模型從文字中找到的姓名（redaction.names）。
 
-    scripts/setup.sh    # builds the helper
+    scripts/setup.sh    # 建置輔助程式
     uv run --locked --project services/redact python services/redact/evaluate_names.py
 
-Every name here stands without a label the rules know, among texts that hold none: street names, companies, form
-headings. It reads no picture; services/redact/evaluate.py measures the whole service on drawn pages. Run it again
-after an update of macOS, which may bring another model. The wording of the question was chosen on another set, so
-do not tune it against this one. All of it is made up; the numbers are not the accuracy on real paperwork.
+這裡每個姓名都沒有規則認得的標籤，混在不含姓名的文字中：街名、公司、表單標題。它不讀圖片；
+services/redact/evaluate.py 在繪製的頁面上量整個服務。macOS 更新可能換一個模型，更新後請重跑。問題的措辭是在
+另一組資料上選定的，所以不要拿這一組去調它。所有內容均為虛構；數字不是實際公文上的準確率。
 """
 from __future__ import annotations
 
@@ -32,7 +31,7 @@ def person(rng: random.Random) -> str:
     return rng.choice(SURNAMES) + "".join(rng.sample(GIVEN, rng.choice([1, 2, 2, 2, 2])))
 
 
-# {n} a name, {e} a name in Latin letters, {a} a nickname
+# {n} 姓名，{e} 拉丁字母姓名，{a} 暱稱
 TEMPLATES = {
  "sentence": [
   "依據{n}於三月五日提出的申請，本局核准展延。","貨款已由{n}於昨日匯入，請查收。","{n}表示，當天下午並未看到任何異狀。","本次清運由司機{n}執行，隨車人員為{n}。",
@@ -62,7 +61,7 @@ SEED = 20261226
 
 
 def texts() -> list[tuple[str, str, list[str]]]:
-    """(kind, text, the names in it)"""
+    """（種類, 文字, 其中的姓名）"""
     rng = random.Random(SEED)
     makers = {"{n}": lambda: person(rng), "{e}": lambda: rng.choice(ENGLISH), "{a}": lambda: rng.choice(NICKNAMES)}
     out: list[tuple[str, str, list[str]]] = []

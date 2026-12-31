@@ -1,6 +1,5 @@
-"""The inference process and the workers' side of it: what goes through shared memory comes back, waiting line
-requests are read together, and a worker reads on its CPU when the process is not there. No model and no CoreML
-provider is needed: the server runs in a thread with fake sessions."""
+"""推論程序與 worker 端：經共享記憶體的東西會回來、等待中的行要求一起讀、程序不在時 worker 在自己的 CPU 上讀。不需要
+模型與 CoreML provider：伺服器以假 session 在執行緒中執行。"""
 import pathlib
 import sys
 import tempfile
@@ -21,7 +20,7 @@ from test_coreml_shapes import FREE, Session, shapes  # noqa: E402
 PAGE = ["batch", 3, "height", "width"]
 
 
-def reading(tensor):  # class 1 with the value of the line, 8 pixels a frame
+def reading(tensor):  # 類別 1 帶行的值，每影格 8 像素
     out = np.zeros((tensor.shape[0], tensor.shape[3] // 8, 3), np.float32)
     out[:, :, 1] = tensor[:, 0, 0, ::8]
     return out
@@ -34,7 +33,7 @@ def fake_gpu():
 
 
 class Served(unittest.TestCase):
-    """A server in a thread of this process, and the link of one worker to it."""
+    """本程序某執行緒中的伺服器，以及一個 worker 到它的連線。"""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -60,7 +59,7 @@ class Served(unittest.TestCase):
         remote = inference.Remote(link, "det", cast("Any", Session(PAGE)))
         self.assertEqual(remote.fit((1, 3, 32, 64)), (1, 3, 64, 64))
         page = np.random.default_rng(1).random((1, 3, 64, 64), np.float32)
-        for _ in range(2):  # the second time through a segment that no longer has a name
+        for _ in range(2):  # 第二次經由已經沒有名稱的區段
             np.testing.assert_array_equal(remote.run(page), page[:, :1] * 2)
 
     def test_lines_come_back_as_the_winners_of_their_frames(self):
@@ -73,7 +72,7 @@ class Served(unittest.TestCase):
             assert read is not None
             self.assertEqual(read[0].shape, (3, width // 8))
             self.assertTrue((read[0] == 1).all() and (read[1] == 0.5).all())
-        self.assertIsNone(remote.read(np.zeros((1, 3, 48, 640), np.float32), []))  # no shape is that wide
+        self.assertIsNone(remote.read(np.zeros((1, 3, 48, 640), np.float32), []))  # 沒有這麼寬的形狀
 
     def test_waiting_requests_are_read_together_and_each_gets_its_own(self):
         links = [self.link() for _ in range(3)]
@@ -85,7 +84,7 @@ class Served(unittest.TestCase):
             answers[number] = links[number].call("read", "rec", lines, np.zeros(0, np.int32))
 
         workers = [threading.Thread(target=ask, args=(n,)) for n in range(3)]
-        self.server.ready.set()  # answered, but nothing is read until all three wait
+        self.server.ready.set()  # 已回應，但三個都在等之前什麼都不讀
         for worker in workers:
             worker.start()
         deadline = time.monotonic() + 5
@@ -118,14 +117,14 @@ class Served(unittest.TestCase):
         first = threading.Thread(target=ask, args=(0.1,))
         first.start()
         wait_for(lambda: len(self.server.lanes[None].requests) == 1)
-        # a second worker asks, and is killed before it is answered; its lines were to be read with the first one's
+        # 第二個 worker 發出要求，在得到回應前被殺掉；它的行本要和第一個的一起讀
         assert gone.connection is not None
         gone.connection.send(("read", "rec", gone._segment(1 * 3 * 48 * 320 * 4).name, (1, 3, 48, 320), none))
         wait_for(lambda: len(self.server.lanes[None].requests) == 2)
         peer = self.server.lanes[None].requests[1].peer
         gone.connection.close()
-        wait_for(lambda: len(self.server.lanes[None].requests) == 3)  # the server has noticed
-        self.assertIsNotNone(peer.segment)  # still mapped: its request is waiting to be read
+        wait_for(lambda: len(self.server.lanes[None].requests) == 3)  # 伺服器已察覺
+        self.assertIsNotNone(peer.segment)  # 仍映射著：它的要求正等待被讀
         self.server.start()
         first.join(5)
         for value in (0.5, 0.9):
@@ -133,7 +132,7 @@ class Served(unittest.TestCase):
         for value, answer in zip((0.1, 0.5, 0.9), answers, strict=True):
             self.assertIsNotNone(answer)
             np.testing.assert_allclose(answer[1], value, rtol=1e-6)
-        wait_for(lambda: peer.segment is None)  # closed once nothing reads it
+        wait_for(lambda: peer.segment is None)  # 沒有東西讀它後即關閉
 
     def test_a_long_run_holds_no_other_shape_up(self):
         going = threading.Event()
@@ -155,7 +154,7 @@ class Served(unittest.TestCase):
         read = lines.call("read", "rec", np.full((1, 3, 48, 320), 0.5, np.float32), np.zeros(0, np.int32))
         assert read is not None
         self.assertTrue((read[1] == 0.5).all())
-        self.assertEqual(answers, [])  # the page is still being run
+        self.assertEqual(answers, [])  # 頁面仍在執行
         going.set()
         page.join(5)
         self.assertEqual(float(answers[0][0].max()), 2.0)
@@ -182,7 +181,7 @@ class Served(unittest.TestCase):
         remote = inference.Remote(link, "det", cast("Any", Session(PAGE, lambda x: x[:, :1] + 1)))
         page = np.zeros((1, 3, 64, 64), np.float32)
         self.assertEqual(float(remote.run(page).max()), 1.0)
-        self.assertEqual(float(remote.run(page).max()), 1.0)  # and the link still works
+        self.assertEqual(float(remote.run(page).max()), 1.0)  # 連線仍可用
 
     def test_a_request_nobody_can_receive_is_not_waited_for(self):
         self.serve()
@@ -203,7 +202,7 @@ class Served(unittest.TestCase):
 
 
 class FlashServed(unittest.TestCase):
-    """op='flash' over the shared-memory link with a fake Flash GPU model."""
+    """以假 Flash GPU 模型經共享記憶體連線執行 op='flash'。"""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

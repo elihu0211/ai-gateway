@@ -1,4 +1,4 @@
-"""Red stamps over dark writing, on drawn pages: what is taken for a stamp and which lines are looked for again."""
+"""畫出頁面上蓋住深色文字的紅印：什麼被視為印章、哪些行要重找。"""
 import pathlib
 import sys
 import unittest
@@ -22,7 +22,7 @@ def box(x0, y0, x1, y1):
     return np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], np.float32)
 
 
-NAME, OTHER = box(290, 290, 520, 350), box(290, 690, 520, 750)  # two lines of writing
+NAME, OTHER = box(290, 290, 520, 350), box(290, 690, 520, 750)  # 兩行文字
 
 
 def blank(paper=(250, 250, 248)):
@@ -30,7 +30,7 @@ def blank(paper=(250, 250, 248)):
 
 
 def write(page, line, ink=BLACK):
-    """Strokes all along the line, 10 pixels inside it."""
+    """沿整行的筆畫，在行內 10 像素處。"""
     (x0, y0), (x1, y1) = line[0].astype(int) + 10, line[2].astype(int) - 10
     for x in range(x0, x1 - 10, 24):
         cv2.line(page, (x, y0), (x + 10, y1), ink, 5)
@@ -39,7 +39,7 @@ def write(page, line, ink=BLACK):
 
 
 def stamp(page, centre=(400, 330), ink=RED, solid=False):
-    """A ring with characters in its upper half, or a seal of solid ink. Dark writing stays dark under it."""
+    """上半部有字的圓環，或實心墨色的印。深色文字在其下仍是深色。"""
     layer = np.full_like(page, 255)
     x, y = centre
     if solid:
@@ -53,7 +53,7 @@ def stamp(page, centre=(400, 330), ink=RED, solid=False):
 
 class Separate(unittest.TestCase):
     def separate(self, page, before, again=()):
-        """-> (page to cut from, lines, parts, the pages the detector was asked about)"""
+        """-> (裁切用的頁面, 行, 部分, 偵測器被詢問的頁面)"""
         asked = []
 
         def detect(image):
@@ -62,7 +62,7 @@ class Separate(unittest.TestCase):
 
         self.before = page.copy()
         out = stamps.separate(page, list(before), detect)
-        np.testing.assert_array_equal(page, self.before)  # other lines are cut from the page as it came
+        np.testing.assert_array_equal(page, self.before)  # 其他行從原樣的頁面裁切
         return *out, asked
 
     def untouched(self, page, lines):
@@ -104,7 +104,7 @@ class Separate(unittest.TestCase):
                 self.assertLess(np.abs(lifted[empty].astype(int) - paper).max(), 12)
 
     def test_a_blue_stamp_marks_the_line_and_stays(self):
-        """A scan blends the stamp into the writing, so the blue is left and the line is for a person."""
+        """掃描把印章混進文字，因此藍色殘留，該行留給人工。"""
         page = stamp(write(blank(), NAME), ink=BLUE)
         lifted, found, parts, asked = self.separate(page, [NAME, OTHER], [NAME])
         self.assertLines(found, [OTHER, NAME])
@@ -112,7 +112,7 @@ class Separate(unittest.TestCase):
         np.testing.assert_array_equal(lifted, page)
 
     def test_writing_that_a_blue_stamp_has_lightened_is_still_under_it(self):
-        """A scan mixes the stamp into the ink, so the writing is dark in every channel and not in blue alone."""
+        """掃描把印章混進墨色，因此文字在各色版都是暗的，不只藍色版。"""
         page = write(blank(), NAME, (110, 112, 130))
         cv2.line(page, (200, 320), (600, 320), BLACK, 2)
         cv2.circle(page, (400, 330), 75, BLUE, 5)
@@ -142,7 +142,7 @@ class Separate(unittest.TestCase):
                 self.untouched(page, [NAME])
 
     def test_a_form_printed_in_red_photographed_at_an_angle(self):
-        """Its lines must not join the stamp to the rest of the form."""
+        """它的行不可把印章與表單其他部分連在一起。"""
         page = write(blank(), OTHER)
         for y in range(200, 900, 100):
             cv2.line(page, (100, y), (700, y + 50), RED, 3)
@@ -172,7 +172,7 @@ class Separate(unittest.TestCase):
         self.assertEqual(parts, ["over", "over"])
 
     def test_a_line_lower_than_a_pixel_of_the_small_paper_copy(self):
-        """That copy is 8 times smaller here: rows 301 to 303 lie within one of its pixels, past the middle."""
+        """該副本在此縮小 8 倍：第 301 到 303 列落在其中一個像素內，過了中間。"""
         page = stamp(write(blank(), NAME))
         low = box(290, 301, 520, 303)
         _, found, parts, asked = self.separate(page, [low, NAME], [NAME])
@@ -204,7 +204,7 @@ class Separate(unittest.TestCase):
         self.untouched(page, [box(390, 330, 420, 360), OTHER])
 
     def test_the_red_table_a_page_lies_on_is_not_a_stamp(self):
-        """In a photo it can show on every side or in one corner, and its outline takes in the lines of the page."""
+        """照片中它可能出現在任一邊或某個角落，外框會納入頁面的行。"""
         for sides, corners in (("all", [(60, 60), (740, 50), (750, 950), (50, 940)]),
                                ("top and right", [(-5, 120), (700, -5), (640, 1005), (-5, 1005)])):
             table = np.full((1000, 800), 255, np.uint8)
@@ -227,7 +227,7 @@ class Separate(unittest.TestCase):
 
         def detect(image):
             asked.append(image.shape[:2])
-            # find the black strokes of NAME inside the cropped ROI (same offset as whole - roi_origin)
+            # 在裁出的 ROI 中找出 NAME 的黑色筆畫（偏移同 whole - roi_origin）
             ys, xs = np.where(image[..., 0] < 100)
             rx0, ry0 = int(NAME[0, 0] + 7) - int(xs.min()), int(NAME[0, 1] + 7) - int(ys.min())
             return [whole - np.array([rx0, ry0], np.float32)]
@@ -258,7 +258,7 @@ class Separate(unittest.TestCase):
 
 class Reading(unittest.TestCase):
     def test_a_line_under_a_stamp_is_for_a_person(self):
-        """pp-ocr has no second reading to compare: the stamp alone marks the line. Places stay those of the page."""
+        """pp-ocr 沒有第二份讀取結果可比較：僅由印章標記該行。位置仍是頁面上的位置。"""
         page = stamp(write(write(blank(), NAME), OTHER))
         engine = DualReadEngine.__new__(DualReadEngine)
         found = [[NAME, OTHER], [NAME, OTHER]]
@@ -266,12 +266,12 @@ class Reading(unittest.TestCase):
 
         def read(images, banned=""):
             crops.extend(images)
-            return [LineRead(text, (0.9,) * len(text)) for text in ("下", "上")]  # the line found again is the last
+            return [LineRead(text, (0.9,) * len(text)) for text in ("下", "上")]  # 重新找到的行排最後
 
         def detector(image):
             if image.shape[:2] == page.shape[:2]:
                 return found.pop()
-            # ROI re-detection: translate NAME into crop-local coordinates using the ink strokes
+            # ROI 重新偵測：以墨跡筆畫把 NAME 換算到裁切區域的座標
             ys, xs = np.where(image[..., 0] < 100)
             rx0, ry0 = int(NAME[0, 0] + 7) - int(xs.min()), int(NAME[0, 1] + 7) - int(ys.min())
             return [NAME - np.array([rx0, ry0], np.float32)]
@@ -287,7 +287,7 @@ class Reading(unittest.TestCase):
         self.assertEqual([(line["text"], line.get("status"), line.get("marked"), line.get("stamp"), line["bbox"])
                           for line in result["lines"]],
                          [("上", "review", "上", "over", [290, 290, 520, 350]), ("下", None, None, None, [290, 690, 520, 750])])
-        self.assertLess(np.ptp(crops[1].astype(int), axis=2).max(), 12)  # no red is left in the crop
+        self.assertLess(np.ptp(crops[1].astype(int), axis=2).max(), 12)  # 裁切區中沒有殘留紅色
 
 
 if __name__ == "__main__":

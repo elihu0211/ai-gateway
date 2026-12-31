@@ -1,22 +1,22 @@
-"""Compare where the OCR service does its work, beside the installed services and without touching them.
+"""比較 OCR 服務在哪裡做運算，與已安裝的服務並行且不碰觸它們。
 
-    cpu           main, CoreML off
-    main-gpu      main, CoreML on: every process has its own GPU sessions, so there are fewer of them
-    port-gpu-det  this branch: one inference process holds all GPU sessions, the detector's included
-    port-cpu-det  this branch: the inference process reads the lines, every worker detects on its CPU
+cpu           main，關閉 CoreML
+main-gpu      main，開啟 CoreML：每個行程各有自己的 GPU session，因此行程數較少
+port-gpu-det  本分支：由一個推論行程持有所有 GPU session，包含偵測器
+port-cpu-det  本分支：推論行程讀取文字行，每個 worker 在自己的 CPU 上偵測
 
-Each setup gets its own service on a loopback port of its own, its own CoreML cache and documents folder under
---work, and reads the installed models without writing to them. The full SikaDeer-OCR is never loaded. Phases:
+每種配置各有一個自己的服務，使用自己的 loopback 連接埠、自己的 CoreML 快取與 --work 底下的文件資料夾，讀取已安裝的模型但
+不寫入。完整版 SikaDeer-OCR 一律不載入。階段：
 
-    prepare  first start, which compiles the CoreML shapes (not for cpu)
-    memory   peak memory of the whole service while it reads every test page, and how well it read them
-    timing   services/ocr/bench.py, --rounds times, in alternating order; only counts on an idle Mac
-    flash    hybrid-ocr with SikaDeer-Flash loaded, when --models has it
-    soak     the test pages again and again for --soak-minutes: does the memory level off? (not for cpu)
+prepare  首次啟動，編譯 CoreML 形狀（cpu 不做）
+memory   整個服務在讀完所有測試頁期間的記憶體峰值，以及讀得多好
+timing   services/ocr/bench.py，跑 --rounds 次，順序交替；只有在閒置的 Mac 上才算數
+flash    載入 SikaDeer-Flash 的 hybrid-ocr，僅在 --models 含有它時
+soak     連續 --soak-minutes 分鐘反覆讀測試頁：記憶體是否趨於平穩？（cpu 不做）
 
-Steps that are done are kept: run the same command again to fill in what failed or was taken on a busy Mac.
+已完成的步驟會保留：再次執行相同指令，即可補上失敗或在忙碌的 Mac 上取得的部分。
 
-Usage: compare.py --pages DIR --work DIR [--models DIR] [--out results.md]   (see --help)
+用法：compare.py --pages DIR --work DIR [--models DIR] [--out results.md]   （見 --help）
 """
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ class Setup:
     tree: str  # main | port
     coreml: bool
     inference: bool
-    det_shapes: list[list[int]] | None = None  # None: what the tree ships with
+    det_shapes: list[list[int]] | None = None  # None：沿用程式樹的出廠設定
 
 
 SETUPS = {
@@ -74,14 +74,14 @@ SETUPS = {
 
 
 class Failed(Exception):
-    """A step that cannot go on."""
+    """無法繼續的步驟。"""
 
 
-# --- pure parts -----------------------------------------------------------------------------------------------
+# --- 純函式部分 ---------------------------------------------------------------------------------------------
 
 
 def parse_bench(text: str) -> dict[str, Any]:
-    """What services/ocr/bench.py printed."""
+    """services/ocr/bench.py 印出的內容。"""
     head = re.search(r"concurrency (\d+), requests (\d+): (\{.*\}), total ([\d.]+)s", text)
     if not head:
         raise Failed(f"bench.py printed something else: {text[-300:]!r}")
@@ -92,7 +92,7 @@ def parse_bench(text: str) -> dict[str, Any]:
 
 
 def read_log(text: str) -> tuple[dict[str, list[int]], list[str]]:
-    """The shapes each model got onto the GPU, [built, asked for] of the worst process, and the lines that matter."""
+    """各模型放上 GPU 的形狀數，取最差行程的 [已建立, 要求數]，以及重要的訊息行。"""
     gpu: dict[str, list[int]] = {}
     for kind, built, asked in re.findall(r"CoreML: (det|rec) on the GPU for (\d+) of (\d+) shapes", text):
         if kind not in gpu or int(built) < gpu[kind][0]:
@@ -104,7 +104,7 @@ def read_log(text: str) -> tuple[dict[str, list[int]], list[str]]:
 
 
 def gpu_problems(setup: Setup, gpu: dict[str, list[int]], lines: list[str]) -> list[str]:
-    """A setup that silently ran on the CPU would look like a result."""
+    """默默跑在 CPU 上的配置，看起來卻會像有效結果。"""
     found = []
     if setup.coreml:
         for kind in ["rec"] + (["det"] if setup.det_shapes else []):
@@ -122,7 +122,7 @@ def gpu_problems(setup: Setup, gpu: dict[str, list[int]], lines: list[str]) -> l
 
 
 def settings_value(path: Path, name: str) -> str | None:
-    """One value of the installed settings.env, read only."""
+    """已安裝的 settings.env 中的一個值，唯讀。"""
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
@@ -140,7 +140,7 @@ def is_done(record: dict[str, Any] | None, signature: dict[str, Any]) -> bool:
 
 
 def plan(setups: list[str], phases: list[str], rounds: int, flash: bool) -> list[tuple[str, str, int]]:
-    """(phase, setup, round) in the order they run. Timing rounds alternate, so that a drift does not favour one."""
+    """依執行順序的 (phase, setup, round)。計時回合交替進行，避免漂移偏袒某一方。"""
     steps: list[tuple[str, str, int]] = []
     for phase in PHASES:
         if phase not in phases or (phase == "flash" and not flash):
@@ -153,11 +153,11 @@ def plan(setups: list[str], phases: list[str], rounds: int, flash: bool) -> list
     return steps
 
 
-# --- the service ----------------------------------------------------------------------------------------------
+# --- 服務 ---------------------------------------------------------------------------------------------------
 
 
 class Service:
-    """One OCR service in a process group of its own, so that all of it can be stopped, and nothing else."""
+    """在自己的行程群組中執行的一個 OCR 服務，讓它能整組停止，且不影響其他東西。"""
 
     def __init__(self, command: list[str], folder: Path, env: dict[str, str], log: Path) -> None:
         self.command, self.folder, self.env, self.log = command, folder, env, log
@@ -171,7 +171,7 @@ class Service:
     def kill(self) -> None:
         try:
             os.killpg(self.process.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):  # nothing of the group is left
+        except (ProcessLookupError, PermissionError):  # 群組中已沒有任何行程
             pass
 
     def __exit__(self, *_: object) -> None:
@@ -214,18 +214,18 @@ def read_pages(port: int, model: str, pages: dict[str, Path],
         for number, future in enumerate(concurrent.futures.as_completed(waiting), 1):
             try:
                 results[waiting[future]] = future.result()
-            except Exception as error:  # counted, so that a setup that drops pages shows it
+            except Exception as error:  # 計數起來，讓丟頁的配置現形
                 kind = str(error.code) if isinstance(error, urllib.error.HTTPError) else type(error).__name__
                 errors[kind] = errors.get(kind, 0) + 1
             if number % 20 == 0:
                 print(f"    {number}/{len(pages)} pages", flush=True)
-    finally:  # no waiting here: stopping the service is what ends the requests that are on their way
+    finally:  # 這裡不等待：停止服務正是讓進行中請求結束的方式
         pool.shutdown(wait=False, cancel_futures=True)
     return results, errors
 
 
 class Run:
-    """Everything the steps share."""
+    """各步驟共用的所有東西。"""
 
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
@@ -247,7 +247,7 @@ class Run:
             self.port_rev += "-changed"
         self.main_rev = self.git("rev-parse", args.main_rev or self.git("merge-base", "HEAD", self.main_ref()))
         self.neighbour = Neighbour(args.production_port)
-        # said in the results: with the wrong port, its work would spoil timings unnoticed
+        # 寫進結果中：若連接埠錯誤，它的工作會在不被察覺的情況下干擾計時
         answering = "watched" if self.neighbour.look()[1] else "no answer, so its requests are not seen"
         self.installed = f"port {args.production_port}: {answering}"
 
@@ -265,7 +265,7 @@ class Run:
         raise Failed("this checkout has no main branch; say which commit with --main-rev")
 
     def extract_main(self) -> None:
-        """main as a folder of its own, beside this checkout."""
+        """main 作為獨立資料夾，放在本 checkout 旁邊。"""
         folder = self.work / "main"
         stamp = folder / ".revision"
         if stamp.is_file() and stamp.read_text() == self.main_rev:
@@ -289,12 +289,12 @@ class Run:
                 "minutes": self.args.soak_minutes if phase == "soak" else None}
 
     def workers(self, setup: Setup) -> int:
-        """Fast processes, as services/ocr/worker.py of that tree decides."""
+        """快速行程數，由該程式樹的 services/ocr/worker.py 決定。"""
         each, once = (6, 0) if setup.tree == "main" and setup.coreml else (3, 9 if setup.coreml else 0)
         return self.args.workers or max(1, min(self.cores // 2, (self.memory - 8 - once) // each))
 
     def environment(self, name: str, flash: bool) -> dict[str, str]:
-        """Only what is named here: nothing of the caller's OCR_ settings reaches the test service."""
+        """只有這裡指名的項目：呼叫端的 OCR_ 設定一概不傳給測試服務。"""
         setup = SETUPS[name]
         env = {key: os.environ[key] for key in ("HOME", "PATH", "TMPDIR", "USER", "LOGNAME", "LANG")
                if key in os.environ}
@@ -302,7 +302,7 @@ class Run:
         if setup.det_shapes is not None:
             overrides["det_shapes"] = setup.det_shapes
         config = self.work / "config" / f"{name}.yaml"
-        config.write_text(json.dumps({"coreml": overrides}))  # JSON is YAML
+        config.write_text(json.dumps({"coreml": overrides}))  # JSON 也是 YAML
         tree = self.tree(setup)
         ocr = tree / "services/ocr"
         absent = self.work / "no-model-here"
@@ -321,7 +321,7 @@ class Run:
         return env
 
     def quiet(self, need_idle: bool) -> dict[str, Any]:
-        """Wait until the Mac has memory to spare, and for a timing until it is idle too; at most --wait-minutes."""
+        """等到 Mac 有多餘記憶體，計時時還要等到閒置；最多 --wait-minutes。"""
         args = self.args
         deadline = time.monotonic() + args.wait_minutes * 60
         calm, told = 0, False
@@ -366,7 +366,7 @@ class Run:
         return row
 
     def warm(self) -> None:
-        """Every worker reads something before anything is read for a result."""
+        """在任何內容被拿來當結果之前，每個 worker 都先讀一些東西。"""
         self.bench(8, min(16, self.args.requests[1]))
 
     def body(self, phase: str, name: str, record: dict[str, Any], sampler: Sampler) -> None:
@@ -387,7 +387,7 @@ class Run:
             sampler.watching.clear()
 
     def soak(self, record: dict[str, Any], sampler: Sampler) -> None:
-        """Every page again and again, and what the processes take meanwhile."""
+        """一再讀取所有頁面，以及期間各行程佔用的資源。"""
         started, pages, errors = time.monotonic(), 0, {}
         sampler.follow.set()
         while time.monotonic() - started < self.args.soak_minutes * 60 and not sampler.aborted:
@@ -431,7 +431,7 @@ class Run:
             sampler = Sampler(service.process.pid, self.limits, self.work / "footprint.json", service.kill,
                               tool=phase != "timing")
             started = time.monotonic()
-            sampler.start()  # loading the models is part of the peak
+            sampler.start()  # 載入模型也算在峰值內
             who: dict[int, str] = {}
             try:
                 self.wait_ready(service, sampler)
@@ -561,8 +561,8 @@ def interrupted(*_: object) -> None:
 
 def main() -> int:
     args = arguments()
-    for number in (signal.SIGTERM, signal.SIGHUP):  # a closed terminal must not leave the test service behind
-        if signal.getsignal(number) != signal.SIG_IGN:  # nohup: a lost connection is meant to be ignored
+    for number in (signal.SIGTERM, signal.SIGHUP):  # 關閉終端機時，測試服務不得被留下
+        if signal.getsignal(number) != signal.SIG_IGN:  # nohup：中斷連線本來就要忽略
             signal.signal(number, interrupted)
     try:
         run = Run(args)
@@ -602,6 +602,6 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except KeyboardInterrupt:  # the with blocks have stopped the test service
+    except KeyboardInterrupt:  # with 區塊已停止測試服務
         print("\nstopped; run the same command again to go on", file=sys.stderr)
         sys.exit(130)

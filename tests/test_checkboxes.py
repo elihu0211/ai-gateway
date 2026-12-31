@@ -1,4 +1,4 @@
-"""Unit tests for pure OpenCV checkbox detection."""
+"""純 OpenCV 核取方塊偵測的單元測試。"""
 import pathlib
 import sys
 import unittest
@@ -15,16 +15,16 @@ from pipeline.checkboxes import detect_checkboxes  # noqa: E402
 class CheckboxTests(unittest.TestCase):
     def _form(self) -> np.ndarray:
         canvas = np.full((300, 500, 3), 255, dtype=np.uint8)
-        # Empty checkbox at (40, 60)
+        # 位於 (40, 60) 的空白核取方塊
         cv2.rectangle(canvas, (40, 60), (70, 90), (0, 0, 0), 2)
-        # X-marked checkbox at (140, 60)
+        # 位於 (140, 60) 的打叉核取方塊
         cv2.rectangle(canvas, (140, 60), (170, 90), (0, 0, 0), 2)
         cv2.line(canvas, (146, 66), (164, 84), (0, 0, 0), 2)
         cv2.line(canvas, (164, 66), (146, 84), (0, 0, 0), 2)
-        # Solid filled checkbox at (40, 150)
+        # 位於 (40, 150) 的塗滿核取方塊
         cv2.rectangle(canvas, (40, 150), (70, 180), (0, 0, 0), 2)
         cv2.rectangle(canvas, (46, 156), (64, 174), (0, 0, 0), -1)
-        # Wide rectangle (should be ignored)
+        # 寬矩形（應忽略）
         cv2.rectangle(canvas, (240, 60), (420, 90), (0, 0, 0), 2)
         return canvas
 

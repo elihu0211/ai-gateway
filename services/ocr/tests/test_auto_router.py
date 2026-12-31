@@ -1,4 +1,4 @@
-"""Unit tests for the two-stage `auto-ocr` smart router in services/ocr/worker.py."""
+"""services/ocr/worker.py 中兩階段 `auto-ocr` 智慧路由器的單元測試。"""
 from __future__ import annotations
 
 import base64
@@ -47,19 +47,19 @@ def _clean_page() -> Image.Image:
 
 
 def _fast_pool(read: tuple, turn: int = 0) -> mock.AsyncMock:
-    """The fast pool as auto-ocr asks it: how the page is turned, and what pp-ocr read on it."""
+    """auto-ocr 所看到的 fast pool：頁面如何轉正，以及 pp-ocr 在上面讀到什麼。"""
     turned = {"rotation": turn, "model_versions": {"orientation": "sha256:cls"}}
     return mock.AsyncMock(side_effect=lambda function, *_: turned if function is jobs.page_turn else read)
 
 
 def _marked_page() -> Image.Image:
-    """A clean page wider than high, with one corner painted: which way it was turned can be told."""
+    """寬大於高的乾淨頁面，一角塗色：可以分辨被轉向哪一邊。"""
     page = np.asarray(_clean_page()).copy()
     page[0:20, 0:20] = (200, 0, 0)
     return Image.fromarray(page)
 
 
-# two columns of level writing seen on a page that lies on its side: the boxes stand tall, the lines do not
+# 側躺頁面上看到的兩欄水平文字：框是直立的，行不是
 _TALL_BOXES = [{"text": "第一行", "bbox": [left, 20, left + 20, 200], "confidence": 0.96} for left in (100, 150)]
 _COLUMNS = [{**line, "vertical": True} for line in _TALL_BOXES]
 
@@ -79,7 +79,7 @@ class AutoRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["text"], "VLM_BLUR")
         self.assertEqual(result["routed_to"], "paddleocr-vl")
         self.assertEqual(result["route_reason"], "blurry_fax")
-        self.assertEqual([call.args[0] for call in fast_mock.await_args_list], [jobs.page_turn])  # pp-ocr did not run
+        self.assertEqual([call.args[0] for call in fast_mock.await_args_list], [jobs.page_turn])  # pp-ocr 未執行
 
     async def test_grey_paper_is_read_on_the_fast_path(self) -> None:
         grey = Image.fromarray(np.minimum(np.asarray(_clean_page()), 200).astype(np.uint8))
@@ -116,7 +116,7 @@ class AutoRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["route_reason"], "vertical_layout")
 
     async def test_what_the_vision_model_read_is_the_text_of_the_document(self) -> None:
-        # sent to the model before pp-ocr read the page (no lines), and after (the lines of pp-ocr stay)
+        # 在 pp-ocr 讀頁面之前送給模型（沒有任何行），以及之後（pp-ocr 的行保留）
         for page, kept in ((_blurred(_clean_page()), []), (_clean_page(), _COLUMNS)):
             fast_result: dict[str, Any] = {"text": "PP\nPP", "lines": _COLUMNS}
             with (
@@ -153,7 +153,7 @@ class AutoRouterTests(unittest.IsolatedAsyncioTestCase):
             sent.append(page)
             return "VLM_UPRIGHT"
 
-        # after pp-ocr, which says how the page was turned; and before it, where the fast pool is asked
+        # 在 pp-ocr 之後，它說明頁面如何轉向；以及在它之前，也就是詢問 fast pool 的位置
         clean = _marked_page()
         for page, turn, fast_result in (
             (clean, 90, {"text": "PP", "lines": _COLUMNS, "rotation": 90}),
@@ -169,11 +169,11 @@ class AutoRouterTests(unittest.IsolatedAsyncioTestCase):
                 size, result = await worker.run_auto_ocr("src", ReadOptions(), _fake_request())
                 np.testing.assert_array_equal(np.asarray(sent[-1]), np.rot90(np.asarray(page), turn // 90))
                 self.assertEqual(result["rotation"], turn)
-                self.assertEqual(size, page.size)  # the size stays that of the page as it came
+                self.assertEqual(size, page.size)  # 尺寸維持原頁面的尺寸
 
     async def test_the_result_names_the_model_that_wrote_the_page(self) -> None:
         read_by_ppocr = {"text": "PP", "lines": _COLUMNS, "model_versions": {"pp_ocrv6_rec": "sha256:rec"}}
-        # before pp-ocr only the page direction was judged; after it, the lines of pp-ocr stay in the result
+        # pp-ocr 之前只判斷頁面方向；之後，pp-ocr 的行留在結果中
         for page, weights in ((_blurred(_clean_page()), "orientation"), (_clean_page(), "pp_ocrv6_rec")):
             with (
                 self.subTest(weights=weights),
@@ -184,7 +184,7 @@ class AutoRouterTests(unittest.IsolatedAsyncioTestCase):
             ):
                 _, result = await worker.run_auto_ocr("src", ReadOptions(), _fake_request())
                 self.assertEqual(set(result["model_versions"]), {weights, "paddleocr_vl"})
-                self.assertIsNone(result["model_versions"]["paddleocr_vl"])  # its service does not say which weights
+                self.assertIsNone(result["model_versions"]["paddleocr_vl"])  # 它的服務沒說用哪組權重
 
     async def test_a_faded_page_reaches_the_model_with_its_levels_spread(self) -> None:
         faded = Image.fromarray((np.asarray(_clean_page()) // 4 + 150).astype(np.uint8))
@@ -225,7 +225,7 @@ class AutoRouterTests(unittest.IsolatedAsyncioTestCase):
         opener.open.side_effect = opened
         with mock.patch.object(worker.urllib.request, "build_opener", return_value=opener):
             worker._call_mlx_vlm(page, None)
-            with mock.patch.object(worker, "VLM_MAX_IMAGE", 10_000):  # too large as PNG, and as JPEG at its own size
+            with mock.patch.object(worker, "VLM_MAX_IMAGE", 10_000):  # PNG 太大，原尺寸的 JPEG 也太大
                 noise = np.random.default_rng(0).integers(0, 256, (300, 400, 3), dtype=np.uint8)
                 worker._call_mlx_vlm(Image.fromarray(noise), None)
         uris = [payload["messages"][0]["content"][0]["image_url"]["url"] for payload in payloads]
@@ -233,7 +233,7 @@ class AutoRouterTests(unittest.IsolatedAsyncioTestCase):
         read = [Image.open(io.BytesIO(base64.b64decode(uri.partition(",")[2]))) for uri in uris]
         np.testing.assert_array_equal(np.asarray(read[0]), np.asarray(page))
         self.assertLessEqual(len(base64.b64decode(uris[1].partition(",")[2])), 10_000)
-        self.assertLess(read[1].width, 400)  # scaled down until the model service takes it
+        self.assertLess(read[1].width, 400)  # 縮小到模型服務收得下為止
 
     def test_an_empty_or_cut_off_answer_of_the_model_is_no_answer(self) -> None:
         def ask(content: str, finish_reason: str) -> str | None:

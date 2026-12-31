@@ -1,4 +1,4 @@
-// The table of operations, and the check that every call passes before one of them runs.
+// 操作表，以及每次呼叫在執行任一操作前要通過的檢查。
 #include <new>
 
 #include "ops.hpp"
@@ -9,8 +9,8 @@
 
 namespace {
 
-constexpr int32_t kLongest = 1 << 16;          // pixels a side
-constexpr int64_t kLargest = INT64_C(1) << 28;  // pixels in all: they can be counted in 32 bits, and held in memory
+constexpr int32_t kLongest = 1 << 16;          // 每邊像素數
+constexpr int64_t kLargest = INT64_C(1) << 28;  // 總像素數：可用 32 位元計數，並放得進記憶體
 
 const ocr_op* const kOps[] = {&ocr::kIllumination, &ocr::kSkew, &ocr::kUprightLines};
 const ocr_library kLibrary = {OCR_NATIVE_ABI, sizeof(kOps) / sizeof(kOps[0]), OCR_BUILD_ID, kOps};

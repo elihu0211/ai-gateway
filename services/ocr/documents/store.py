@@ -1,9 +1,8 @@
-"""Jobs and their pages in SQLite, so that work survives a restart. Standard library only.
+"""SQLite 中的工作與其頁面，讓工作能撐過重新啟動。僅用標準函式庫。
 
-One process owns the database. Every lookup made on behalf of a caller takes the owner, so one caller
-can never reach another caller's job. Uploaded files are removed as soon as a job ends; the results
-stay until the job expires. A file the disk refuses to delete is reported, and tried again at every sweep.
-Once a job is gone, what was done to it stays as a deletion record (records.py), for a time of its own.
+資料庫由一個行程擁有。代呼叫端做的每個查詢都帶擁有者，因此呼叫端永遠碰不到別人的工作。上傳的檔案在工作結束時立即移除；結
+果保留到工作過期。磁碟拒絕刪除的檔案會回報，並在每次清掃時重試。工作消失後，對它所做的事會以刪除紀錄（records.py）保留一
+段自己的期限。
 """
 from __future__ import annotations
 
@@ -56,17 +55,17 @@ create table if not exists events (
   created real not null, attempts integer not null default 0, next_attempt real not null
 );
 """
-# columns a database made by an earlier version lacks; an earlier version ignores them, so it can be gone back to
+# 較早版本建立的資料庫缺少的欄位；較早版本會忽略它們，因此可以退回舊版
 ADDED = {"sha256": "text", "file_deleted": "real", "results_deleted": "real", "delete_reason": "text",
          "page_selection": "text", "metadata": "text", "options": "text"}
 
 
 class IdempotencyConflict(Exception):
-    """The same Idempotency-Key came with a different request."""
+    """同一個 Idempotency-Key 帶著不同的請求。"""
 
 
 class NotDeleted(Exception):
-    """The uploaded file is still on the disk. The sweep tries again, and so does another delete."""
+    """上傳的檔案仍在磁碟上。清掃會再試，另一次刪除也會。"""
 
 
 class Store:
@@ -74,12 +73,12 @@ class Store:
                  record_ttl: float = float("inf")):
         self.folder, self.ttl, self.clock = Path(folder), ttl, clock
         self.record_ttl = record_ttl
-        self.notifies: Callable[[str], bool] = lambda owner: False  # whether this owner is told of finished documents
+        self.notifies: Callable[[str], bool] = lambda owner: False  # 是否通知此擁有者文件完成
         self.files, self.incoming = self.folder / "files", self.folder / "incoming"
         for path in (self.folder, self.files, self.incoming):
             path.mkdir(parents=True, exist_ok=True)
             path.chmod(0o700)
-        self.leftovers: list[Path] = []  # half uploads of an earlier run
+        self.leftovers: list[Path] = []  # 先前執行留下的半成品上傳
         self.lock = threading.RLock()
         self.db = sqlite3.connect(self.folder / "documents.db", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
@@ -104,21 +103,20 @@ class Store:
         return rows[0] if rows else None
 
     def _total(self, sql: str, *values) -> dict:
-        """The one row of a query that always gives one, such as an aggregate."""
+        """必定回傳一列的查詢（例如彙總）的那一列。"""
         row = self._one(sql, *values)
         if row is None:
             raise RuntimeError("an aggregate query gave no row")
         return row
 
-    # what callers see
+    # 呼叫端看到的
 
     def get(self, job_id: str, owner: str) -> dict | None:
         return self._one("select * from jobs where id = ? and owner = ? and expires > ?", job_id, owner, self.clock())
 
     def list(self, owner: str, limit: int, after: str | None = None, order: str = "desc",
              status: str | None = None) -> tuple[list[dict], bool]:
-        """A page of this owner's jobs by id, which begins with the time, and whether more follow. `after`: the last
-        id of the page before; it need not exist any more."""
+        """依 id（以時間開頭）取此擁有者的一頁工作，以及後面是否還有。`after`：前一頁的最後一個 id；它不必仍然存在。"""
         sql, values = "select * from jobs where owner = ? and expires > ?", [owner, self.clock()]
         if status:
             sql += " and status = ?"
@@ -131,7 +129,7 @@ class Store:
         return rows[:limit], len(rows) > limit
 
     def page_counts(self, job_ids: Sequence[str]) -> dict[str, tuple[int, int, int]]:
-        """(completed, failed, lines to review) of each job that has pages, in one query for a whole list."""
+        """每個有頁面的工作的 (completed, failed, 待複核行數)，整份清單只用一次查詢。"""
         if not job_ids:
             return {}
         marks = ",".join("?" * len(job_ids))
@@ -143,27 +141,27 @@ class Store:
         return self._all("select * from pages where job_id = ? order by number", job_id)
 
     def page_states(self, job_id: str) -> list[dict]:
-        """pages() without the results, for the frequent questions about progress."""
+        """不含結果的 pages()，供頻繁的進度詢問使用。"""
         return self._all("select number, status, review, error from pages where job_id = ? order by number", job_id)
 
     def active(self, owner: str | None = None) -> int:
-        """Jobs not finished yet, of one owner or of everybody."""
+        """尚未完成的工作，單一擁有者的或所有人的。"""
         sql = "select count(*) as n from jobs where status in ('queued', 'processing') and expires > ?"
         if owner is None:
             return self._total(sql, self.clock())["n"]
         return self._total(sql + " and owner = ?", self.clock(), owner)["n"]
 
     def record(self, job_id: str, owner: str) -> str | None:
-        """The statement about a document of this owner that is gone."""
+        """關於此擁有者已消失文件的陳述。"""
         row = self._one("select statement from deletions where job_id = ? and owner = ?", job_id, owner)
         return row["statement"] if row else None
 
     def pending_deletion(self, job_id: str, owner: str) -> bool:
-        """The owner has this job and there is no record of it yet: it is alive, or its file is still there."""
+        """擁有者有此工作而尚無紀錄：它還活著，或檔案仍在。"""
         return self._one("select id from jobs where id = ? and owner = ?", job_id, owner) is not None
 
     def replay(self, owner: str, key: str, fingerprint: str) -> dict | None:
-        """The job an earlier request with this Idempotency-Key created."""
+        """先前帶此 Idempotency-Key 的請求所建立的工作。"""
         job = self._one("select * from jobs where owner = ? and idempotency_key = ? and expires > ?",
                         owner, key, self.clock())
         if job and job["fingerprint"] != fingerprint:
@@ -174,19 +172,19 @@ class Store:
                media_type: str, size: int, sha256: str, fingerprint: str,
                idempotency_key: str | None, page_selection: str | None = None,
                metadata: str | None = None, options: str | None = None) -> tuple[dict, bool]:
-        """Takes over the uploaded file. Returns (job, created); created is False for a replay."""
+        """接手上傳的檔案。回傳 (job, created)；重播時 created 為 False。"""
         with self.lock:
             if idempotency_key:
                 existing = self.replay(owner, idempotency_key, fingerprint)
                 if existing:
                     upload.unlink(missing_ok=True)
                     return existing, False
-                # an expired job may still hold the key until the next sweep
+                # 過期工作在下次清掃前仍可能佔著這個 key
                 for row in self._all("select id from jobs where owner = ? and idempotency_key = ?",
                                      owner, idempotency_key):
                     self._remove(row["id"], "expired")
             now = self.clock()
-            # the milliseconds first, so that a list in the order of the ids is in the order of the uploads
+            # 毫秒放在最前面，讓依 id 排序的清單即為上傳順序
             job_id = f"doc_{int(now * 1000):012x}{secrets.token_hex(6)}"
             target = self.source(job_id)
             target.parent.mkdir(mode=0o700)
@@ -204,9 +202,9 @@ class Store:
             return created, True
 
     def delete(self, job_id: str, owner: str) -> bool:
-        """False when the caller has no such job. NotDeleted when its file could not be removed."""
+        """呼叫端沒有此工作時為 False。檔案無法移除時丟 NotDeleted。"""
         with self.lock:
-            # not get(): a job whose file could not be deleted has expired, and is found here to try again
+            # 不用 get()：檔案刪不掉的工作已經過期，在這裡找到它以便重試
             if not self._one("select id from jobs where id = ? and owner = ?", job_id, owner):
                 return False
             if not self._remove(job_id, "requested"):
@@ -214,8 +212,8 @@ class Store:
             return True
 
     def _remove(self, job_id: str, reason: str) -> bool:
-        """Results first, then the file, and the row only once the file is gone: it is what expire() finds.
-        The record takes the row's place. Its reason is the one of the first attempt."""
+        """先處理結果，再處理檔案，只有檔案消失後才刪列：expire() 找的就是它。紀錄取代該列。其原因為第一次嘗試時的原
+        因。"""
         with self.lock:
             with self.db:
                 self.db.execute("delete from pages where job_id = ?", (job_id,))
@@ -233,12 +231,12 @@ class Store:
                         self.db.execute("insert into deletions (job_id, owner, deleted, statement) values (?, ?, ?, ?)",
                                         (job_id, job["owner"], now, statement(job, now)))
                         self.db.execute("delete from jobs where id = ?", (job_id,))
-            # the write-ahead log still holds the deleted rows until it is truncated
+            # write-ahead log 在截斷前仍保有已刪除的列
             self.db.execute("pragma wal_checkpoint(truncate)")
         return gone
 
     def _discard(self, job_id: str) -> bool:
-        """Delete the uploaded file and note when it was gone; False when the disk refuses. The caller commits."""
+        """刪除上傳檔並記下它消失的時間；磁碟拒絕時回傳 False。由呼叫端 commit。"""
         try:
             shutil.rmtree(self.files / job_id)
         except FileNotFoundError:
@@ -251,7 +249,7 @@ class Store:
         return True
 
     def _discard_unneeded(self) -> None:
-        """Files of no unfinished job: strays of a crash, and what could not be deleted when its job ended."""
+        """不屬於任何未完成工作的檔案：當機遺留的，以及工作結束時刪不掉的。"""
         with self.lock, self.db:
             needed = {row["id"] for row in self._all("select id from jobs where status in ('queued', 'processing')")}
             for folder in self.files.iterdir():
@@ -259,7 +257,7 @@ class Store:
                     self._discard(folder.name)
 
     def _discard_leftovers(self) -> None:
-        """By name, not all of incoming/: an upload may be arriving there now."""
+        """依名稱處理，而非整個 incoming/：此刻可能正有上傳抵達那裡。"""
         kept = []
         for path in self.leftovers:
             try:
@@ -269,13 +267,12 @@ class Store:
                 kept.append(path)
         self.leftovers = kept
 
-    # what the scheduler does
+    # 排程器做的事
 
     def claim(self, lane: str) -> tuple[str, dict, int | None] | None:
-        """The next unit of work for one lane: ("split", job, None) or ("page", job, number).
+        """一條佇列道的下一個工作單位：("split", job, None) 或 ("page", job, number)。
 
-        Pages of the owner with the fewest pages in progress go first, so one long document
-        does not hold up everybody else.
+        進行中頁面最少的擁有者，其頁面先走，因此一份長文件不會拖住其他所有人。
         """
         with self.lock, self.db:
             now = self.clock()
@@ -301,7 +298,7 @@ class Store:
             return "page", row, number
 
     def set_pages(self, job_id: str, pages: int | Sequence[int]) -> None:
-        """`pages`: how many, from 1, or the numbers of those the caller chose."""
+        """`pages`：頁數（從 1 起），或呼叫端選定的頁碼。"""
         numbers = range(1, pages + 1) if isinstance(pages, int) else pages
         with self.lock, self.db:
             if not self._one("select id from jobs where id = ?", job_id):
@@ -320,7 +317,7 @@ class Store:
             self._settle(job_id)
 
     def page_failed(self, job_id: str, number: int, error: str, retry: bool) -> bool:
-        """True when the page goes back into the queue."""
+        """頁面退回佇列時為 True。"""
         with self.lock, self.db:
             page = self._one("select attempts from pages where job_id = ? and number = ?", job_id, number)
             if not page:
@@ -333,7 +330,7 @@ class Store:
             return again
 
     def give_up(self, job_id: str, error: str) -> None:
-        """Fail the pages that are left. The ones already read keep their results."""
+        """讓剩下的頁面失敗。已讀過的保留結果。"""
         with self.lock, self.db:
             left = self.db.execute("update pages set status = ?, error = ?, updated = ?"
                                    " where job_id = ? and status in (?, ?)",
@@ -342,7 +339,7 @@ class Store:
                 self._settle(job_id)
 
     def split_failed(self, job_id: str, error: str, retry: bool) -> None:
-        """The file could not be opened or its pages counted."""
+        """檔案無法開啟或無法計算頁數。"""
         with self.lock, self.db:
             job = self._one("select splits from jobs where id = ?", job_id)
             if not job:
@@ -353,7 +350,7 @@ class Store:
                 self._finish(job_id, FAILED, error)
 
     def release(self, job_id: str, number: int | None) -> None:
-        """Hand back work interrupted by a shutdown; the interruption does not count as an attempt."""
+        """交回因關機而中斷的工作；中斷不算一次嘗試。"""
         with self.lock, self.db:
             if number is None:
                 self.db.execute("update jobs set status = 'queued', splits = splits - 1"
@@ -377,12 +374,12 @@ class Store:
         self.db.execute("update jobs set status = ?, error = ?, updated = ?, expires = ? where id = ?",
                         (status, error, now, now + self.ttl, job_id))
         job = self._one("select owner from jobs where id = ?", job_id)
-        if job and self.notifies(job["owner"]):  # in the transaction that finishes it, so that a crash loses neither
+        if job and self.notifies(job["owner"]):  # 在完成它的同一筆交易中，因此當機兩者都不會遺失
             self.db.execute("insert into events (id, job_id, owner, type, created, next_attempt) values (?, ?, ?, ?, ?, ?)",
                             (f"evt_{secrets.token_hex(12)}", job_id, job["owner"], f"document.{status}", now, now))
         self._discard(job_id)
 
-    # what the webhooks do
+    # webhook 做的事
 
     def due_events(self, limit: int) -> list[dict]:
         return self._all("select * from events where next_attempt <= ? order by next_attempt limit ?", self.clock(), limit)
@@ -397,8 +394,7 @@ class Store:
                             (next_attempt, event_id))
 
     def recover(self) -> None:
-        """After a restart: whatever was in progress is waiting again, and stray files are removed. One that cannot
-        be deleted does not keep the service from starting."""
+        """重新啟動後：原本進行中的重新回到等待，零散檔案移除。刪不掉的檔案不會阻止服務啟動。"""
         with self.lock, self.db:
             self.db.execute("update pages set status = 'pending' where status = 'processing'")
             self.db.execute("update jobs set status = 'queued' where status = 'processing' and pages is null")

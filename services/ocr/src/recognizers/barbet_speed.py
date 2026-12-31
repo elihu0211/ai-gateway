@@ -1,9 +1,8 @@
-"""The full model's decoding made faster on the Apple GPU without changing what it computes.
+"""讓完整模型在 Apple GPU 上解碼更快且不改變其計算。
 
-The decoder's code is one of the model's files, which fetch.sh checks by hash, and the generation loop belongs to the
-sikadeer_ocr package, so both are replaced here, on the loaded model. Each replacement does the same floating-point
-operations on the same values; what differs is how many go to the GPU in one call, how often the same one is done and
-when the CPU waits. Tokens and probabilities stay the same to the bit.
+decoder 的程式碼是模型檔之一（fetch.sh 以雜湊檢查），生成迴圈屬於 sikadeer_ocr 套件，因此兩者都在這裡、在已載入模型上替
+換。每個替換對相同值做相同浮點運算；不同的是一次呼叫送多少到 GPU、相同運算做幾次以及 CPU 何時等待。token 與機率逐位元相
+同。
 """
 from __future__ import annotations
 
@@ -15,10 +14,10 @@ import torch
 import torch.nn.functional as F
 from sikadeer_ocr.model import find_loop
 
-SCAN_RUN = 64  # positions x batch whose states are kept at once: about 50 MB
+SCAN_RUN = 64  # 同時保留狀態的 positions x batch：約 50 MB
 
-# The recurrence of the selective scan, state = state * decay + input, one thread for each element of the state. In
-# FP32 like the loop it replaces, and with no fused multiply-add, which would round once where the loop rounds twice.
+# selective scan 的遞迴 state = state * decay + input，每個 state 元素一個執行緒。如所取代的迴圈用 FP32，且不用 fused
+# multiply-add（它只捨入一次，迴圈捨入兩次）。
 RECURRENCE = """
 #include <metal_stdlib>
 using namespace metal;
@@ -38,8 +37,7 @@ kernel void recur(device float* states, device const float* decay, device const 
 
 
 def speed_up(model: Any) -> None:
-    """For a model loaded on the Apple GPU. On the CPU these gain nothing, and its vector instructions would not give
-    the same bits."""
+    """用於載入在 Apple GPU 的模型。在 CPU 上這些沒有收益，且其向量指令不會給出相同位元。"""
     decoder = model.llm.model
     decode_ahead(model)
     scan_in_kernel(decoder)
@@ -58,15 +56,15 @@ def scan_in_kernel(decoder: Any) -> None:
 
 
 def share_rotary(decoder: Any) -> None:
-    """Every attention layer computes the same cosines and sines for the same positions: once a pass is enough.
-    With RoPE scaling the layers may differ, so then each keeps its own."""
+    """每個 attention 層對相同位置計算相同的 cos 與 sin：每次 pass 一次就夠。有 RoPE scaling 時各層可能不同，屆時各自
+    保留。"""
     if decoder.config.rope_scaling:
         return
     rotaries = [layer.mixer.rotary_emb for layer in decoder.layers if layer.layer_type != "mamba"]
-    last: list[Any] = [None, None, None]  # positions, dtype and what they gave
+    last: list[Any] = [None, None, None]  # positions、dtype 與其結果
 
     def forward(position_ids: torch.Tensor, dtype: torch.dtype, *, scaling_branch: str | None = None) -> Any:
-        if position_ids is not last[0] or dtype != last[1]:  # every pass makes its own positions
+        if position_ids is not last[0] or dtype != last[1]:  # 每次 pass 自建 positions
             result = type(rotaries[0]).forward(rotaries[0], position_ids, dtype, scaling_branch=scaling_branch)
             last[:] = position_ids, dtype, result
         return last[2]
@@ -78,12 +76,11 @@ def share_rotary(decoder: Any) -> None:
 def _selective_scan(recurrence: Any, self: Any, x: torch.Tensor, b_proj: torch.Tensor, c_proj: torch.Tensor,
                     dt: torch.Tensor, z: torch.Tensor,
                     initial_state: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor]:
-    """BarbetMambaMixer._selective_scan, which sends the GPU about a dozen small operations for every position of a
-    prompt, each waiting for the one before. Here the recurrence is one kernel for a run of positions, and the rest,
-    which does not depend on the order, is computed for the whole run at once."""
+    """BarbetMambaMixer._selective_scan：對 prompt 每個位置送約十多個小運算到 GPU，各自等前一個。這裡遞迴是對一段位置的單一
+    kernel，其餘與順序無關者整段一次算完。"""
     original = type(self)._selective_scan
     batch, length, _ = x.shape
-    if length == 1:  # a decoding step: nothing to gain
+    if length == 1:  # 解碼步驟：沒有可得的
         return original(self, x, b_proj, c_proj, dt, z, initial_state)
     dtype = x.dtype
     xs = x.view(batch, length, self.num_heads, self.head_dim)
@@ -104,7 +101,7 @@ def _selective_scan(recurrence: Any, self: Any, x: torch.Tensor, b_proj: torch.T
         values = xs[:, part]
         inputs = (step[:, :, :, None, None] * bs[:, part].index_select(2, group_for_head)[:, :, :, None, :]
                   * values[:, :, :, :, None])
-        if not (decay.dtype == inputs.dtype == torch.float32):  # autocast runs softplus in FP32; without it, BF16
+        if not (decay.dtype == inputs.dtype == torch.float32):  # autocast 以 FP32 執行 softplus；沒有它則 BF16
             return original(self, x, b_proj, c_proj, dt, z, initial_state)
         states = torch.empty_like(inputs)
         size = self.head_dim * self.d_state
@@ -118,17 +115,17 @@ def _selective_scan(recurrence: Any, self: Any, x: torch.Tensor, b_proj: torch.T
 
 
 class _Sent:
-    """The tokens of a step on their way to the CPU, so that the next step can be encoded in the meantime."""
+    """某步的 token 正傳往 CPU，使下一步可同時編碼。"""
 
     def __init__(self, probs: torch.Tensor, tokens: torch.Tensor):
         self.next = tokens
-        # non_blocking: the GPU writes straight into these, so they are not to be read before the event is done
+        # non_blocking：GPU 直接寫入，事件完成前不得讀取
         self.probs = probs.to("cpu", non_blocking=True)
         self.tokens = tokens.to("cpu", non_blocking=True)
         self.event = None
         if tokens.device.type == "mps":
             self.event = torch.mps.Event()
-            self.event.record()  # commits: the GPU starts on everything encoded so far
+            self.event.record()  # commit：GPU 開始執行目前已編碼的全部
 
     def read(self) -> tuple[list[int], list[float]]:
         if self.event is not None:
@@ -139,11 +136,10 @@ class _Sent:
 @torch.no_grad()
 def _generate(self: Any, images: torch.Tensor, sizes: torch.Tensor, tasks: list[str], max_new_tokens: int = 1024,
               caps: list[int] | None = None, guard: bool = True, return_info: bool = False) -> Any:
-    """SikaDeerOCR.generate, except that the GPU gets the next step before the CPU reads this one's tokens, and that
-    one read serves the whole batch instead of two for every sample. The step encoded after the last token is thrown
-    away."""
+    """SikaDeerOCR.generate，但 GPU 在 CPU 讀此步 token 前就拿到下一步，且整批讀一次，而非每個樣本兩次。最後 token 之後編碼
+    的步驟丟棄。"""
     plen = [len(self.prompt_ids(t)) for t in tasks]
-    if len(set(plen)) > 1:  # instructions of different lengths: decode per length
+    if len(set(plen)) > 1:  # 指令長度不同：依長度分別解碼
         texts, infos = [None] * len(tasks), [None] * len(tasks)
         for n in sorted(set(plen)):
             ks = [k for k, m in enumerate(plen) if m == n]

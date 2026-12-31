@@ -1,4 +1,4 @@
-"""Stage 0: what the pipeline is given of each kind of image file. Writing has to stay apart from its ground."""
+"""第 0 階段：每種影像檔交給管線的內容。文字必須與底色分得開。"""
 import io
 import pathlib
 import sys
@@ -11,15 +11,15 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "services" 
 
 from pipeline.pixels import to_rgb  # noqa: E402
 
-SIZE = (120, 40)  # width and height
-STROKE = np.zeros(SIZE[::-1], bool)  # where the writing is
+SIZE = (120, 40)  # 寬與高
+STROKE = np.zeros(SIZE[::-1], bool)  # 文字所在位置
 for left in range(20, 100, 16):
     STROKE[10:30, left:left + 8] = True
-INK, PAPER = (20, 24), (2, 2)  # a pixel of the writing, and one of the ground
+INK, PAPER = (20, 24), (2, 2)  # 一個文字像素與一個底色像素
 
 
 def stored(image, format="PNG", **options):
-    """The image as a file of this format holds it."""
+    """此格式檔案所保存的影像。"""
     out = io.BytesIO()
     image.save(out, format, **options)
     return Image.open(io.BytesIO(out.getvalue()))
@@ -30,7 +30,7 @@ def grey(ink, paper, dtype: type = np.uint8):
 
 
 def with_alpha(colour, shown):
-    """One colour everywhere; only where `shown` is it to be seen."""
+    """全部同一顏色；只有 `shown` 處看得到。"""
     image = Image.new("RGB", SIZE, colour)
     image.putalpha(Image.fromarray(np.where(shown, 255, 0).astype(np.uint8)))
     return image
@@ -38,7 +38,7 @@ def with_alpha(colour, shown):
 
 class Pixels(unittest.TestCase):
     def levels(self, image):
-        """-> (the level of the writing, the level of its ground) of what the pipeline gets"""
+        """-> 管線拿到的 (文字灰階，底色灰階)"""
         page = to_rgb(image)
         self.assertEqual(page.mode, "RGB")
         pixels = np.asarray(page)
@@ -61,7 +61,7 @@ class Pixels(unittest.TestCase):
         page.putalpha(with_alpha((0, 0, 0), corners).getchannel("A"))
         pixels = np.asarray(to_rgb(stored(page)))
         self.assertEqual((int(pixels[INK].mean()), int(pixels[20, 2].mean())), (250, 10))
-        self.assertEqual(int(pixels[0, 0].mean()), 255)  # dark page or not, a corner cut away is paper
+        self.assertEqual(int(pixels[0, 0].mean()), 255)  # 是否為深色頁，切掉一角即紙張
 
     def test_an_alpha_channel_with_nothing_in_it_changes_nothing(self):
         page = grey(0, 255).convert("RGBA")
@@ -74,7 +74,7 @@ class Pixels(unittest.TestCase):
         self.assertEqual(self.levels(stored(palette, transparency=0)), (0, 255))
 
     def test_a_colour_that_stands_for_transparency_is_paper_too(self):
-        """Grey and RGB files can name one colour as transparent; here it is nearly the black of the writing."""
+        """灰階與 RGB 檔可指定一個透明色；這裡它幾乎是文字的黑色。"""
         ground = grey(0, 7)
         self.assertEqual(self.levels(stored(ground, transparency=7)), (0, 255))
         self.assertEqual(self.levels(stored(ground.convert("RGB"), transparency=(7, 7, 7))), (0, 255))
@@ -85,7 +85,7 @@ class Pixels(unittest.TestCase):
         self.assertEqual(self.levels(stored(grey(3000, 60000, np.int32), "TIFF")), (11, 234))
 
     def test_the_bits_a_file_uses_decide_and_not_those_it_has_room_for(self):
-        self.assertEqual(self.levels(stored(grey(3000 >> 4, 60000 >> 4, np.uint16))), (11, 234))  # 12 bits of 16
+        self.assertEqual(self.levels(stored(grey(3000 >> 4, 60000 >> 4, np.uint16))), (11, 234))  # 16 位元中的 12
 
     def test_floating_point_levels_are_read_as_0_to_1_or_as_whole_levels(self):
         self.assertEqual(self.levels(stored(grey(0.05, 0.9, np.float32), "TIFF")), (13, 230))
@@ -100,7 +100,7 @@ class Pixels(unittest.TestCase):
     def test_a_photo_is_turned_as_its_exif_tag_says(self):
         photo = grey(0, 255).convert("RGB")
         exif = photo.getexif()
-        exif[0x0112] = 6  # the camera was held on its side
+        exif[0x0112] = 6  # 相機是側著拿的
         self.assertEqual(to_rgb(stored(photo, "JPEG", exif=exif)).size, STROKE.shape)
 
 

@@ -1,8 +1,7 @@
-"""Red ink: the stamps and seals that are red.
+"""紅色墨跡：紅色的印章與戳記。
 
-Found by colour alone, with no model: a Taiwan company or personal seal is nearly always red, and the layout
-model does not recognise every one of them. What is found is a compact patch of red that is large enough to be
-a stamp. That also catches a red logo or a block of red text; it does not catch a blue or a black stamp.
+只靠顏色找，不用模型：臺灣的公司章或個人章幾乎都是紅色，版面模型也無法認出每一個。找到的是一塊緊密的紅色
+區域，大到足以是印章。這也會抓到紅色標誌或整段紅字；抓不到藍色或黑色的章。
 """
 from __future__ import annotations
 
@@ -15,28 +14,28 @@ from PIL import Image
 
 from redaction.shapes import Box, Ink
 
-# OpenCV hue runs 0 to 179, and red wraps around its ends, so the window is the first 8 and the last 7 steps:
-# within 16 degrees of pure red. Wider takes in the orange and brown of skin and wood. A faded stamp is still red but
-# pale, so the saturation floor is not high; the value floor keeps shadows out.
+# OpenCV 的色相範圍是 0 到 179，紅色跨在兩端，所以窗口取最前 8 級與最後 7 級：
+# 即距純紅 16 度內。放寬會納入皮膚與木頭的橘、棕色。褪色的章仍是紅的但偏淡，
+# 所以飽和度下限不高；明度下限用來排除陰影。
 HUE_LOW, HUE_HIGH = 8, 172
 MIN_SATURATION, MIN_VALUE = 100, 60
 
-WORKING_SIDE = 1000  # the longer side the page is shrunk to for the search: it is the shape that matters
-MIN_SIDE = 0.03  # a stamp is at least this share of the shorter side of the page, in both directions
-MAX_ELONGATION = 4  # and no more than this much longer than wide: a red line of text is much more
-MIN_INK = 0.04  # share of the patch that is red ink: the strokes of a seal are sparse, but not that sparse
-MAX_AREA = 0.5  # share of the page: a page that is red all over has no stamp on it
+WORKING_SIDE = 1000  # 搜尋前把頁面長邊縮到此值：重要的是形狀
+MIN_SIDE = 0.03  # 印章在兩個方向上至少占頁面短邊的這個比例
+MAX_ELONGATION = 4  # 長寬比不超過此值：一行紅字會長得多
+MIN_INK = 0.04  # 區塊中紅墨所占比例：印章筆畫稀疏，但不會稀疏到這種程度
+MAX_AREA = 0.5  # 占頁面比例：整頁都紅的頁面上沒有印章
 
 
 def red_ink(hsv: NDArray[np.uint8]) -> Ink:
-    """255 where the pixel (in HSV, as OpenCV has it) is red enough to be a stamp's ink, 0 elsewhere."""
+    """像素（OpenCV 的 HSV）紅到足以是印章墨色者為 255，否則為 0。"""
     low = cv2.inRange(hsv, (0, MIN_SATURATION, MIN_VALUE), (HUE_LOW, 255, 255))
     high = cv2.inRange(hsv, (HUE_HIGH, MIN_SATURATION, MIN_VALUE), (179, 255, 255))
     return np.asarray(cv2.bitwise_or(low, high), dtype=np.uint8)
 
 
 def red_boxes(image: Image.Image) -> list[Box]:
-    """Boxes, in pixels of `image`, of the compact patches of red ink on it that are large enough to be a stamp."""
+    """`image` 上大到足以是印章的緊密紅墨區塊，以像素框表示。"""
     width, height = image.size
     shrink = min(1.0, WORKING_SIDE / max(width, height))
     small = image.convert("RGB")
@@ -45,11 +44,11 @@ def red_boxes(image: Image.Image) -> list[Box]:
     red = red_ink(np.asarray(cv2.cvtColor(np.asarray(small), cv2.COLOR_RGB2HSV), dtype=np.uint8))
 
     h, w = red.shape
-    # the ring, the characters and the star of one seal are apart: join them across a gap of about 1.5% of the page
+    # 一枚章的外圈、字與星是分開的：把相距約頁面 1.5% 內的部分接起來
     gap = max(2, round(0.015 * min(h, w)))
     joined = cv2.morphologyEx(red, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * gap + 1,) * 2))
     count, _, found_stats, _ = cv2.connectedComponentsWithStats(joined, connectivity=8)
-    stats = np.asarray(found_stats, dtype=np.int64)  # one row per patch: x, y, width, height, area
+    stats = np.asarray(found_stats, dtype=np.int64)  # 每個區塊一列：x、y、寬、高、面積
 
     found: list[Box] = []
     for i in range(1, count):
@@ -60,10 +59,10 @@ def red_boxes(image: Image.Image) -> list[Box]:
             continue
         if cv2.countNonZero(red[y:y + bh, x:x + bw]) < MIN_INK * bw * bh:
             continue
-        # back to the pixels of the page, rounded outwards; the closing did not grow the patch beyond its ink
+        # 換回頁面像素，向外取整；閉運算沒有讓區塊超出其墨跡
         found.append((max(0, math.floor(x / shrink)), max(0, math.floor(y / shrink)),
                       min(width, math.ceil((x + bw) / shrink)), min(height, math.ceil((y + bh) / shrink))))
-    # a patch inside another one (a star in a ring that the closing did not reach) is painted with its ring anyway
+    # 位在另一區塊內的區塊（閉運算沒接到的圈中星）本來就會隨外圈一起塗掉
     found = [box for box in found if not any(other != box and other[0] <= box[0] and other[1] <= box[1]
                                              and other[2] >= box[2] and other[3] >= box[3] for other in found)]
     return sorted(found, key=lambda box: (box[1], box[0]))

@@ -1,8 +1,7 @@
 #!/bin/bash
-# Packs what the test host needs into one file: a git bundle of main (origin's, when there is one) and this branch, and
-# the test pages.
-# The pages stay out of git. Commit first: the bundle holds commits only.
-# Usage: services/ocr/comparison/make_kit.sh PAGES_DIR OUT.tar      PAGES_DIR holds pages/ and pages80/
+# 把測試主機需要的東西打包成單一檔案：main（有 origin 的就用 origin 的）與本分支的 git bundle，以及測試頁。
+# 測試頁不進 git。請先 commit：bundle 只包含 commit。
+# 用法：services/ocr/comparison/make_kit.sh PAGES_DIR OUT.tar      PAGES_DIR 內含 pages/ 與 pages80/
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../../.." && pwd)"
@@ -18,11 +17,11 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 main=refs/remotes/origin/main
 git -C "$root" rev-parse -q --verify "$main" >/dev/null || main=refs/heads/main
-# through a repository of its own, where origin's main can have the name a clone looks for
+# 透過另建的 repository，讓 origin 的 main 能使用 clone 時會尋找的名稱
 git init -q --bare "$stage/repo"
 git -C "$stage/repo" fetch -q "$root" "$main:refs/heads/main" "refs/heads/$branch:refs/heads/$branch"
 git -C "$stage/repo" bundle create -q "$stage/repo.bundle" refs/heads/main "refs/heads/$branch"
-# no AppleDouble files or extended attributes: the archive holds the pages and nothing about this Mac
+# 不含 AppleDouble 檔案或延伸屬性：封存檔只放測試頁，不帶任何關於這台 Mac 的資訊
 COPYFILE_DISABLE=1 tar --no-xattrs --uid 0 --gid 0 --uname "" --gname "" -czf "$stage/pages.tar.gz" \
   -C "$pages" --exclude .DS_Store pages pages80
 cp "$here/start.sh" "$stage/start.sh"

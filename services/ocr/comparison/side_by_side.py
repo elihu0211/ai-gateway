@@ -1,12 +1,11 @@
-"""Two documents on one image: character error rate of pairs of your own pages set side by side, against the same pages
-read alone. The loss is what the reading order (pipeline/layout.py) and the smaller scale cost.
+"""一張圖上放兩份文件：把你自己的頁面兩兩並排時的字元錯誤率，與單獨讀同樣頁面相比。損失即為閱讀順序（pipeline/layout.py）與
+較小比例尺的代價。
 
-    uv run --project services/ocr python services/ocr/comparison/side_by_side.py labels.jsonl [more.jsonl] [--right-first]
+uv run --project services/ocr python services/ocr/comparison/side_by_side.py labels.jsonl [more.jsonl] [--right-first]
 
-One {"image": "page.png", "text": "full ground truth"} a line, as for evaluate.py. Every page is paired with the next one,
-the last with the first, in two ways: `flush`, scaled to one height with nothing between them, and `bed`, at their own
-size on a grey ground, one lower than the other and both a little askew. --right-first is for vertical writing, whose
-right page is read first. Numbers only: nothing that was read is printed.
+每行一個 {"image": "page.png", "text": "full ground truth"}，格式同 evaluate.py。每一頁與下一頁配對，最後一頁與第一頁配
+對，有兩種方式：`flush` 縮放到同一高度、中間不留空隙；`bed` 保持原尺寸放在灰色底上，一高一低且都稍微歪斜。--right-first
+用於直書，右頁先讀。只輸出數字：不印出任何讀到的內容。
 """
 from __future__ import annotations
 
@@ -25,7 +24,7 @@ from evaluate import as_read  # noqa: E402
 from pipeline.dual_read_engine import DualReadEngine  # noqa: E402
 from trainer_ctc import character_errors, load_rgb, read_manifest  # noqa: E402
 
-GROUND, GAP, LOWER, ASKEW = 235, 60, 150, 0.6  # of `bed`: grey level, pixels, pixels, degrees
+GROUND, GAP, LOWER, ASKEW = 235, 60, 150, 0.6  # `bed` 的參數：灰階值、像素、像素、度
 
 
 def flush(left: np.ndarray, right: np.ndarray) -> np.ndarray:

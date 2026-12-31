@@ -1,13 +1,11 @@
-"""Characters found, reading order and time of scanned pages whose exact text is known, read by a running service.
+"""掃描頁面（確切文字已知）由執行中的服務讀取時的字元找回率、閱讀順序與耗時。
 
-    uv run --project services/ocr python services/ocr/comparison/scans.py --truth truth/ scan.pdf [more.pdf]
+uv run --project services/ocr python services/ocr/comparison/scans.py --truth truth/ scan.pdf [more.pdf]
 
-`truth/` holds one file a page, 1.txt, 2.txt, ... . Each PDF is read twice, the two ways callers do it: whole, with
-POST /v1/ocr (`file`), and page by page as an image with character boxes, with POST /v1/chat/completions (`chat`).
-Spaces, line breaks and full or half width do not count.
+`truth/` 每頁一個檔案：1.txt、2.txt、……。每個 PDF 以呼叫端的兩種方式各讀一次：整份用 POST /v1/ocr（`file`），以及逐頁作
+為帶字元框的圖片用 POST /v1/chat/completions（`chat`）。空格、換行與全形半形不計。
 
-recall: characters of the truth that are anywhere in the answer. order: those that are there in the order of the
-truth (longest common subsequence). precision: characters of the answer that are in the truth.
+recall：正解中出現在回答任何位置的字元。order：依正解順序出現的字元（最長共同子序列）。precision：回答中屬於正解的字元。
 """
 from __future__ import annotations
 
@@ -35,7 +33,7 @@ def squash(text: str) -> str:
 
 
 def common(a: str, b: str) -> int:
-    """Length of the longest common subsequence (Hyyrö's bit vectors)."""
+    """最長共同子序列的長度（Hyyrö 位元向量）。"""
     masks: dict[str, int] = collections.defaultdict(int)
     for i, c in enumerate(a):
         masks[c] |= 1 << i

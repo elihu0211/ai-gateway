@@ -1,5 +1,5 @@
-// Native macOS PDF sandbox child process matching lib/aigw/pdfchild.py's JSON-line + RGB protocol.
-// Compile: swiftc -O lib/aigw/pdfchild.swift -o lib/aigw/pdfchild-native
+// 原生 macOS 的 PDF 沙箱子程序，協定與 lib/aigw/pdfchild.py 相同（逐行 JSON 加 RGB）。
+// 編譯：swiftc -O lib/aigw/pdfchild.swift -o lib/aigw/pdfchild-native
 import Accelerate
 import CoreGraphics
 import Darwin
@@ -419,7 +419,7 @@ let outFd = dup(STDOUT_FILENO)
 guard outFd >= 0 else { exit(1) }
 dup2(STDERR_FILENO, STDOUT_FILENO)
 
-// Load libpdfium.dylib before entering the sandbox so no extra file-read rules are needed.
+// 進沙箱前先載入 libpdfium.dylib，就不需要額外的讀檔規則。
 private let pdfium: PdfiumBackend? = {
     guard let libPath = ProcessInfo.processInfo.environment["PDFIUM_LIB"], !libPath.isEmpty else {
         return nil

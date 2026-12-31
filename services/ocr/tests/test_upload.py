@@ -1,6 +1,5 @@
-"""POST /v1/ocr: a file uploaded as multipart or inline, an image or a short PDF, and the `document` of Mistral's
-OCR API, which is how the gateway passes a file on. The reading is a stand-in; the pages are really counted and
-rendered.
+"""POST /v1/ocr：以 multipart 或 inline 上傳的檔案、影像或短 PDF，以及 Mistral OCR API 的 `document`（閘道就是這樣轉
+交檔案的）。讀取用替身；頁面確實有計數與算繪。
 
     uv run --project services/ocr python -m unittest discover -s services/ocr/tests
 """
@@ -29,11 +28,11 @@ from aigw import document  # noqa: E402
 from aigw.queueing import Rejected  # noqa: E402
 from documents.render import MAX_SELECTION, PageRef  # noqa: E402
 
-rendered: list[str] = []  # the temporary files the pages were rendered from
+rendered: list[str] = []  # 頁面算繪所用的暫存檔
 
 
 def reading(job: Any) -> tuple[tuple[int, int], dict]:
-    """Stands in for pp-ocr: says how large the page was that it was given."""
+    """pp-ocr 的替身：回報拿到的頁面多大。"""
     if isinstance(job.source, PageRef):
         rendered.append(job.source.path)
     image = jobs.load(job.source)
@@ -82,7 +81,7 @@ class Upload(Served):
         data = file_of("PNG")
         out = await post(*multipart(data, model="pp-ocr"))
         self.assertEqual((out["source"]["media_type"], out["pages"][0]["text"]), ("image/png", "144x72"))
-        self.assertEqual(rendered, [])  # an image is not written to disk
+        self.assertEqual(rendered, [])  # 影像不寫入磁碟
 
     async def test_places_to_be_stamped(self):
         asked = []
@@ -112,7 +111,7 @@ class Upload(Served):
         text = "A123456789"
 
         def numbered(job):
-            self.assertTrue(job.options.char_boxes)  # without them the whole line would be the place
+            self.assertTrue(job.options.char_boxes)  # 沒有它們，整行就是位置
             image = jobs.load(job.source)
             chars = [{"text": c, "confidence": 1.0, "polygon": [[10 + 8 * i, 20], [18 + 8 * i, 20], [18 + 8 * i, 32],
                                                                 [10 + 8 * i, 32]]} for i, c in enumerate(text)]
@@ -131,7 +130,7 @@ class Upload(Served):
             self.assertNotIn(text, json.dumps(out["redactions"]))
             self.assertEqual(out["redact_entities"], ["tw_id", "name"])
             self.assertIn({"page": 1, "code": "names_unchecked"}, out["warnings"])
-            self.assertNotIn("chars", out["pages"][0]["lines"][0])  # not asked for
+            self.assertNotIn("chars", out["pages"][0]["lines"][0])  # 未要求
             both = await post(*multipart(file_of("PNG"), redact_entities="phone", char_boxes="true"))
             self.assertEqual((both["redactions"], both["redact_entities"]), ([], ["phone"]))
             self.assertFalse([w for w in both["warnings"] if w["code"].endswith("s_unchecked")])
@@ -182,13 +181,13 @@ class Upload(Served):
             self.assertEqual(raised.exception.status_code, status)
 
     async def test_what_is_not_base64_is_refused(self):
-        for payload in ("AAA", "A*A=", "\u00e9"):  # Python has another exception for text that is not ASCII
+        for payload in ("AAA", "A*A=", "\u00e9"):  # 非 ASCII 文字時 Python 會丟另一種例外
             with self.assertRaises(HTTPException) as raised:
                 await post(json.dumps({"file": f"data:image/png;base64,{payload}"}).encode(), "application/json")
             self.assertEqual(raised.exception.status_code, 400, payload)
 
     async def test_a_long_page_list_is_refused_before_it_is_read(self):
-        """Millions of numbers fit in a request; taking them apart held up the service and took gigabytes."""
+        """一個要求裝得下數百萬個數字；拆解它們曾讓服務停頓並耗掉數 GB。"""
         uri = "data:image/png;base64," + base64.b64encode(file_of("PNG")).decode()
         inline = {"file": uri}
         source = {"document": {"type": "image_url", "image_url": uri}, "task": "text"}
@@ -210,7 +209,7 @@ class Upload(Served):
 
 
 class PagesAtOnce(Served):
-    """The pages of one file are read side by side, as many as the pool has processes."""
+    """同一檔案的頁面並行讀取，數量等於 pool 的程序數。"""
 
     def setUp(self):
         super().setUp()
@@ -225,7 +224,7 @@ class PagesAtOnce(Served):
             nonlocal under_way, most
             under_way += 1
             most = max(most, under_way)
-            await asyncio.sleep(0.02 * (6 - source.number))  # the later a page, the sooner it is done
+            await asyncio.sleep(0.02 * (6 - source.number))  # 越後面的頁越早完成
             under_way -= 1
             order.append(source.number)
             line = {"text": str(source.number), "confidence": 1.0, "bbox": [0, 0, 10, 10]}
@@ -253,7 +252,7 @@ class PagesAtOnce(Served):
         with mock.patch.object(worker, "read_one", read_one), self.assertRaises(HTTPException) as raised:
             await post(*multipart(file_of("PDF", 4)))
         self.assertEqual(raised.exception.status_code, 429)
-        self.assertEqual((started, given_up), ([1, 2], [1]))  # pages 3 and 4 never took a place in the queue
+        self.assertEqual((started, given_up), ([1, 2], [1]))  # 第 3、4 頁從未佔用佇列位置
 
     async def test_every_page_is_asked_for_the_places_to_be_stamped(self):
         asked = []
@@ -265,13 +264,13 @@ class PagesAtOnce(Served):
         with mock.patch.object(worker, "read_one", read_one):
             out = await post(*multipart(file_of("PDF", 2), stamp_fields="公司章"))
         self.assertEqual(sorted(asked), [(1, ["公司章"]), (2, ["公司章"])])
-        self.assertEqual([found["field"] for found in out["stamp_checks"]], ["公司章"])  # one for the file
+        self.assertEqual([found["field"] for found in out["stamp_checks"]], ["公司章"])  # 整個檔案一個
 
     async def test_an_image_is_handed_on_as_the_bytes_it_came_in(self):
         data, read = file_of("PNG"), {"width": 9, "height": 9, "engine": "pp-ocr", "text": "", "lines": []}
         with mock.patch.object(worker, "read_one", mock.AsyncMock(return_value=read)) as reading:
             await post(*multipart(data))
-        self.assertEqual(reading.call_args.args[1], data)  # and not as text that has to be decoded again
+        self.assertEqual(reading.call_args.args[1], data)  # 而且不是必須再解碼一次的文字
 
     def test_the_answer_is_written_as_fastapi_would_write_it(self):
         read = {"width": 100, "height": 50, "text": "甲\n\"乙\"", "engine": "pp-ocr", "seconds": 0.125,
@@ -280,11 +279,11 @@ class PagesAtOnce(Served):
         out = document.ocr([read], "image/png", b"x", "text")
         self.assertEqual(worker.as_json(out), JSONResponse(out).body)
         with self.assertRaises(ValueError):
-            worker.as_json({"confidence": float("nan")})  # not JSON: better no answer than one no client can read
+            worker.as_json({"confidence": float("nan")})  # 不是 JSON：寧可沒有回應，也不要任何用戶端都讀不了的回應
 
 
 class MistralFormat(Served):
-    """What the gateway's /v1/ocr sends and needs back."""
+    """閘道的 /v1/ocr 送出什麼、需要收回什麼。"""
 
     async def ask(self, data: bytes, kind: str = "application/pdf", **options: Any) -> dict:
         field = "document_url" if kind == "application/pdf" else "image_url"
@@ -305,7 +304,7 @@ class MistralFormat(Served):
         for asked in ([0, 2], "0,2", [2, 0]):
             out = await self.ask(file_of("PDF", 4), task="text", pages=asked)
             self.assertEqual([(page["index"], page["page"]) for page in out["pages"]], [(0, 1), (2, 3)], asked)
-        out = await self.ask(file_of("PDF", 4), task="text", pages=3)  # the gateway sends a single one as a number
+        out = await self.ask(file_of("PDF", 4), task="text", pages=3)  # 閘道把單一值以數字送出
         self.assertEqual([page["index"] for page in out["pages"]], [3])
         out = await self.ask(file_of("PDF", 4), task="text", pages="1-2, 3")
         self.assertEqual([page["index"] for page in out["pages"]], [1, 2, 3])

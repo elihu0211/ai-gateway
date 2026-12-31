@@ -1,4 +1,4 @@
-"""Unit tests for scripts/soak.py (no live services required)."""
+"""scripts/soak.py 的單元測試（不需要執行中的服務）。"""
 import importlib.util
 import pathlib
 import sys

@@ -1,8 +1,7 @@
-# Source: services/, gateway/config.yaml, lib/aigw/queueing.py, scripts/ (checked 2026-12-26)
-# The auto-ocr edge was checked 2026-12-29 against services/ocr/worker.py, the webhook edge against
-# services/ocr/documents/webhooks.py
-# The preparation band was checked 2026-12-29 against services/ocr/src/pipeline/dewarp.py
-# Redraw: uv run <draw-layered-diagrams>/scripts/draw.py docs/assets
+# 來源：services/、gateway/config.yaml、lib/aigw/queueing.py、scripts/（2026-12-26 核對）
+# auto-ocr 連線於 2026-12-29 依 services/ocr/worker.py 核對，webhook 連線依 services/ocr/documents/webhooks.py
+# 前處理帶狀區於 2026-12-29 依 services/ocr/src/pipeline/dewarp.py 核對
+# 重繪：uv run <draw-layered-diagrams>/scripts/draw.py docs/assets
 title: 一個請求怎麼走
 subtitle: （全部原生跑在一台 Mac Studio M5 Max 48 GB）
 footer: 模型跑在自己的 Mac 上，輸入與結果不寫進紀錄

@@ -1,4 +1,4 @@
-"""banned_chars and char_boxes on /v1/chat/completions: who may ask, and what reaches the worker.
+"""/v1/chat/completions 上的 banned_chars 與 char_boxes：誰可以要求，以及什麼會傳到 worker。
 
     uv run --project services/ocr python -m unittest discover -s services/ocr/tests
 """
@@ -25,7 +25,7 @@ IMAGE = "data:image/png;base64,AAAA"
 
 
 class Asked:
-    """Just enough of a Request: a body, and a caller who stays."""
+    """剛好夠用的 Request：一個內容，以及不會離開的呼叫端。"""
 
     headers: dict[str, str] = {}
 
@@ -42,7 +42,7 @@ class Asked:
 
 
 def request(**fields: Any) -> Any:
-    """An Asked, which has what the handler reads of a Request, as one."""
+    """一個 Asked，具備 handler 會讀取的 Request 屬性。"""
     return Asked(**fields)
 
 
@@ -111,7 +111,7 @@ class Streaming(unittest.IsolatedAsyncioTestCase):
 
 
 class SchemaOutput(unittest.IsolatedAsyncioTestCase):
-    """`response_format` of type json_schema: the fields that were read, as one object."""
+    """類型為 json_schema 的 `response_format`：讀出的欄位合成一個物件。"""
 
     WANTED = {"type": "json_schema", "json_schema": {"name": "form", "schema": {
         "type": "object", "properties": {"姓名": {"type": "string"}, "車號": {"type": "string"}}}}}
@@ -131,7 +131,7 @@ class SchemaOutput(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_content_is_the_object_and_the_warnings_are_listed(self):
         reply, seen = await self.ask()
-        self.assertEqual(seen, [jobs.pp_ocr_described])  # no task given: the layout models find the fields
+        self.assertEqual(seen, [jobs.pp_ocr_described])  # 未指定任務：由版面模型找出欄位
         self.assertEqual(json.loads(reply["choices"][0]["message"]["content"]), {"姓名": "王小明", "車號": None})
         self.assertEqual(reply["warnings"], [{"page": 1, "code": "annotation_missing", "field": "車號"}])
 
@@ -164,7 +164,7 @@ class ThirdReading(unittest.TestCase):
 class Payloads(unittest.TestCase):
     def test_a_bare_source_reads_with_the_defaults(self):
         from documents.render import PageRef
-        page = PageRef("/tmp/x.pdf", "application/pdf", 1, 200)  # a NamedTuple: it must not be taken for a Read
+        page = PageRef("/tmp/x.pdf", "application/pdf", 1, 200)  # NamedTuple：不可被當成 Read
         self.assertEqual(jobs.unpack(page), (page, ReadOptions()))
         self.assertEqual(jobs.unpack(jobs.Read(page, ReadOptions("a"))), (page, ReadOptions("a")))
 

@@ -1,1 +1,1 @@
-"""Code shared by the model services."""
+"""各模型服務共用的程式。"""

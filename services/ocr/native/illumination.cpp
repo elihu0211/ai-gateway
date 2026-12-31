@@ -1,5 +1,4 @@
-// Flattens the light on a page: every pixel is multiplied by what brings the background around it to one tone. The
-// background comes small and is scaled up on the way, so that no copy of the page in floating point is needed.
+// 攤平頁面的光線：每個像素乘上能把周圍背景拉到單一色調的係數。背景以小圖傳入，途中放大，因此不需要整頁的浮點副本。
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -8,14 +7,14 @@
 
 namespace {
 
-constexpr float kDarkest = 16.0f;  // a darker background would raise noise to full strength
+constexpr float kDarkest = 16.0f;  // 更暗的背景會把雜訊放大到全強度
 
-struct Between {  // the two places of the small image a pixel lies between, and how near it is to the second
+struct Between {  // 像素落在小圖的哪兩個位置之間，以及離第二個有多近
   int32_t first, second;
   float share;
 };
 
-// Where pixel `at` of `size` lies on a side of `small` pixels, as cv2.resize places it for INTER_LINEAR.
+// `size` 中的像素 `at` 在有 `small` 個像素的邊上的位置，與 cv2.resize 的 INTER_LINEAR 放置方式相同。
 Between between(int32_t at, int32_t size, int32_t small) {
   const float scale = static_cast<float>(small) / static_cast<float>(size);
   const float place = std::clamp((static_cast<float>(at) + 0.5f) * scale - 0.5f, 0.0f, static_cast<float>(small - 1));

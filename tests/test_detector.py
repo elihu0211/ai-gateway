@@ -1,4 +1,4 @@
-"""Lines as close as their characters: when the page is looked at again, and what is taken from which look."""
+"""行距近如字距：何時重看頁面，以及每次各取什麼。"""
 import pathlib
 import sys
 import tempfile
@@ -17,7 +17,7 @@ PRESSED, HARDER = detector.SQUEEZE
 
 
 def level(*lines, squeeze=1.0, sure=0.9):
-    """(x0, y0, x1, y1) in page coordinates -> the map of a page pressed together from the sides."""
+    """頁面座標中的 (x0, y0, x1, y1) -> 從兩側擠壓的頁面分布圖。"""
     found = np.zeros((640, round(960 * squeeze)), np.float32)
     for x0, y0, x1, y1 in lines:
         found[y0:y1, round(x0 * squeeze):round(x1 * squeeze)] = sure
@@ -26,7 +26,7 @@ def level(*lines, squeeze=1.0, sure=0.9):
 
 ROWS = [(300, 100 + 24 * n, 800, 112 + 24 * n) for n in range(10)]
 COLUMNS = [(300 + 24 * n, 100, 312 + 24 * n, 328) for n in range(21)]
-HEADING, NOTE = (100, 20, 500, 40), (40, 100, 200, 112)  # with space around them
+HEADING, NOTE = (100, 20, 500, 40), (40, 100, 200, 112)  # 周圍留白
 
 
 class Detector(unittest.TestCase):
@@ -38,7 +38,7 @@ class Detector(unittest.TestCase):
                 return detector.TextDetector(pathlib.Path(folder), Options(2048, None, None, None), 1)
 
     def look(self, *maps):
-        """-> (the boxes around the lines found, the sizes of the pages the model was given)"""
+        """-> (找到的行的框，模型拿到的各頁面尺寸)"""
         reader = self.reader()
         given = []
 
@@ -99,7 +99,7 @@ class Detector(unittest.TestCase):
         moved = [(x0, y0 + 6, x1, y1 + 6) for x0, y0, x1, y1 in ROWS]
         found, given = self.look(level(*ROWS, *COLUMNS, *low, *upright), level(*ROWS, *low, *upright, squeeze=PRESSED),
                                  level(*moved, *low, squeeze=HARDER))
-        self.assertLines(found, ROWS + low)  # the upper rows from the second look, the lower ones from the third
+        self.assertLines(found, ROWS + low)  # 上面幾列取自第二次，下面幾列取自第三次
         self.assertEqual(given, [(960, 640), (480, 640), (384, 640)])
 
     def test_among_columns_the_page_is_pressed_from_above(self):
@@ -120,16 +120,16 @@ class Detector(unittest.TestCase):
 
     def test_the_page_asked_about_last_is_not_looked_at_again(self):
         reader, other = self.reader(), PAGE.copy()
-        other[0, 0] = 0  # one pixel is another page
+        other[0, 0] = 0  # 差一個像素就是另一頁
         with mock.patch.object(reader, "probability_map", return_value=level(HEADING, *ROWS)) as looked:
             first = reader(PAGE)
-            first[0][:] = 0  # what a caller does with its answer stays its own
+            first[0][:] = 0  # 呼叫端對拿到的答案做什麼是它自己的事
             again = reader(PAGE.copy())
             self.assertEqual(looked.call_count, 1)
             self.assertLines(sorted([*p.min(0).tolist(), *p.max(0).tolist()] for p in again), [HEADING, *ROWS])
             reader(other)
             self.assertEqual(looked.call_count, 2)
-            reader(PAGE)  # only the last page is remembered
+            reader(PAGE)  # 只記得最後一頁
             self.assertEqual(looked.call_count, 3)
 
     def test_the_same_pixels_in_another_shape_are_another_page(self):
@@ -141,10 +141,10 @@ class Detector(unittest.TestCase):
 
 
 class Closer(unittest.TestCase):
-    """A page larger than the detector takes at once: looked at reduced, or, where asked, larger and in pieces."""
+    """大於偵測器一次能吃下的頁面：縮小來看，或在要求時放大分塊看。"""
 
     def looked(self, reader, *pages):
-        """-> the sizes the model was given, a look at a time"""
+        """-> 模型拿到的尺寸，一次一個"""
         empty = lambda pixels: np.zeros(pixels.shape[:2], np.float32)  # noqa: E731
         with mock.patch.object(reader, "probability_map", side_effect=empty) as asked:
             for page, look in pages:
@@ -164,7 +164,7 @@ class Closer(unittest.TestCase):
         wide = np.zeros((1024, 4096, 3), np.uint8)
         self.assertEqual(self.looked(Detector().reader(), (wide, None), (wide, 1.0), (wide, 1.0), (wide, 2.0)),
                          [(512, 2048), (1024, 4096)])
-        self.assertEqual(self.looked(Detector().reader(), (PAGE, None), (PAGE, 1.0)), [(640, 960)])  # in full already
+        self.assertEqual(self.looked(Detector().reader(), (PAGE, None), (PAGE, 1.0)), [(640, 960)])  # 已是全尺寸
 
     def test_what_the_model_cannot_take_at_once_it_is_given_in_pieces(self):
         reader = Detector().reader()
@@ -173,14 +173,14 @@ class Closer(unittest.TestCase):
 
         def looked_at(part):
             given.append(part.shape[:2])
-            return part[:, :, 0].copy()  # a map that shows where on the page each of its pixels came from
+            return part[:, :, 0].copy()  # 顯示每個像素來自頁面何處的分布圖
 
         with mock.patch.object(reader, "looked_at", side_effect=looked_at):
             np.testing.assert_array_equal(reader.probability_map(pixels), pixels[:, :, 0])
             self.assertEqual(len(given), 3)
             self.assertTrue(all(max(shape) <= 2048 and not shape[0] % 32 and not shape[1] % 32 for shape in given))
             reader.probability_map(pixels[:, :2048])
-            self.assertEqual(given[3:], [(1024, 2048)])  # as large as the detector takes: at once, as ever
+            self.assertEqual(given[3:], [(1024, 2048)])  # 與偵測器能吃下的一樣大：照常一次看完
 
     def test_the_pieces_cover_the_side_and_what_is_kept_of_each_lies_away_from_its_cut_edges(self):
         self.assertEqual(detector.pieces(2048, 2048), [(0, 2048, 0, 2048)])
@@ -191,20 +191,20 @@ class Closer(unittest.TestCase):
                 self.assertTrue(end - start <= 2048 and not start % 32 and not end % 32, (length, found))
                 self.assertTrue(first == 0 or first - start >= 32, (length, found))
                 self.assertTrue(last == length or end - last >= 32, (length, found))
-            self.assertEqual([piece[2] for piece in found[1:]], [piece[3] for piece in found[:-1]])  # no gap
+            self.assertEqual([piece[2] for piece in found[1:]], [piece[3] for piece in found[:-1]])  # 沒有缺口
 
 
 class Normalised(unittest.TestCase):
     def test_the_table_gives_what_the_formula_gives_to_the_last_bit(self):
         levels = np.arange(256, dtype=np.uint8)
-        image = np.stack([np.roll(levels, shift) for shift in (0, 85, 170)], -1).reshape(16, 16, 3)  # RGB, every level
+        image = np.stack([np.roll(levels, shift) for shift in (0, 85, 170)], -1).reshape(16, 16, 3)  # RGB，每個灰階
         as_before = (image[:, :, ::-1].astype(np.float32) / 255 - detector.MEAN) / detector.STD
         np.testing.assert_array_equal(detector.cv2.LUT(image, detector.LEVELS)[:, :, ::-1], as_before)
 
     def test_the_model_is_given_the_page_as_bgr(self):
         reader = Detector().reader()
         page = np.zeros((64, 64, 3), np.uint8)
-        page[:, :, 0] = 255  # red
+        page[:, :, 0] = 255  # 紅色
         with mock.patch.object(reader, "probability_map", return_value=np.zeros((64, 64), np.float32)) as looked:
             reader(page)
         given = looked.call_args.args[0]

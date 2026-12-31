@@ -1,35 +1,33 @@
-"""Stage 0: whatever an image file holds, as the page the pipeline reads: upright, RGB, 8 bits, on paper.
+"""第 0 階段：把影像檔的內容變成流程讀取的頁面：正立、RGB、8 位元、在紙上。
 
-Pillow's own `convert("RGB")` is not enough for two kinds of file that scanners and screens write. It drops
-transparency and shows what was stored under it, which is black as a rule: writing on a transparent ground comes
-out black on black. And it cuts 16 bits off at 255, which leaves a blank white page.
+Pillow 自己的 `convert("RGB")` 對掃描器與螢幕寫出的兩類檔案不足。它丟掉透明度並顯示其下儲存的內容，通常是黑色：透明底上
+的文字變成黑底黑字。它還把 16 位元截在 255，留下空白白頁。
 """
 from __future__ import annotations
 
 import numpy as np
 from PIL import Image, ImageOps
 
-OPAQUE = 128  # of 255: a pixel that shows more of itself than of what lies under it
-LIGHT = 128  # of 255: lighter writing than this needs a dark ground to be seen
-SMALL = 256  # the longer side of the copy that the ground is chosen on
+OPAQUE = 128  # 255 為滿分：像素自身顯示比底下多
+LIGHT = 128  # 255 為滿分：比此值淺的文字需要深色底才看得見
+SMALL = 256  # 用於選底色的副本長邊
 
 
 def _ground(image: Image.Image) -> int:
-    """The grey to lay a picture with transparency on: white paper, or black when the ground is the transparency
-    itself and what is written on it is light (a logo made for a dark page)."""
+    """鋪透明圖片用的灰：白紙；當透明本身是底且其上文字是淺色（為深色頁面做的 logo）時用黑。"""
     shrink = max(1, max(image.size) // SMALL)
     small = image.reduce(shrink) if shrink > 1 else image
     alpha = np.asarray(small.getchannel("A"))
     shown = alpha >= OPAQUE
-    if not shown.any() or 2 * np.count_nonzero(shown) > shown.size:  # transparent corners or margins: paper around it
+    if not shown.any() or 2 * np.count_nonzero(shown) > shown.size:  # 透明角落或邊距：周圍是紙
         return 255
     return 0 if float(np.asarray(small.convert("L"))[shown].mean()) > LIGHT else 255
 
 
 def _on_paper(image: Image.Image) -> Image.Image:
-    """An image with an alpha channel -> RGB, laid on a ground that its writing shows on."""
+    """帶 alpha 通道的影像 -> RGB，鋪在能顯示其文字的底上。"""
     alpha = image.getchannel("A")
-    if alpha.getextrema()[0] == 255:  # an alpha channel with nothing in it, as most screenshots have
+    if alpha.getextrema()[0] == 255:  # 空無內容的 alpha 通道，多數截圖皆如此
         return image.convert("RGB")
     page = Image.new("RGB", image.size, (_ground(image),) * 3)
     page.paste(image.convert("RGB"), mask=alpha)
@@ -37,29 +35,28 @@ def _on_paper(image: Image.Image) -> Image.Image:
 
 
 def _eight_bits(image: Image.Image) -> Image.Image:
-    """Grey levels of more than 8 bits, or as floating point -> 8 bits. The levels a file uses decide: 12 bits in a
-    16 bit file are common, and cutting 8 bits off them would leave a page nearly black."""
+    """超過 8 位元或浮點的灰階 -> 8 位元。由檔案實際使用的階調決定：16 位元檔中常見 12 位元，截掉 8 位元會讓頁面幾乎
+    全黑。"""
     levels = np.asarray(image)
     if image.mode == "F":
         levels = np.nan_to_num(levels, nan=0.0, posinf=0.0, neginf=0.0)
         highest = float(levels.max(initial=0.0))
-        if highest <= 1.0:  # from 0 to 1
+        if highest <= 1.0:  # 0 到 1
             return Image.fromarray(np.clip(np.rint(levels * 255), 0, 255).astype(np.uint8))
         levels = np.clip(levels, 0, 2.0 ** 31 - 1).astype(np.int32)
-    # the smallest whole number of bits that holds the lightest level; a level below 0 is black
+    # 能容納最亮階調的最小整數位元數；低於 0 的階調為黑
     bits = max(8, int(levels.max(initial=0)).bit_length())
     return Image.fromarray((np.clip(levels, 0, None) >> (bits - 8)).astype(np.uint8))
 
 
 def to_rgb(image: Image.Image) -> Image.Image:
-    """An opened image -> an RGB image of 8 bits, turned as its EXIF tag says.
+    """開啟的影像 -> 8 位元 RGB 影像，依其 EXIF 標籤旋轉。
 
-    Transparency is laid on paper, levels beyond 8 bits are brought down to 8, and every other mode (palette, CMYK,
-    1 bit, grey) is what Pillow makes of it."""
+    透明鋪在紙上，超過 8 位元的階調降到 8 位元，其他模式（palette、CMYK、1 位元、灰階）依 Pillow 的處理。"""
     image = ImageOps.exif_transpose(image)
-    if image.mode in ("P", "L", "RGB") and "transparency" in image.info:  # a colour that stands for "nothing here"
+    if image.mode in ("P", "L", "RGB") and "transparency" in image.info:  # 代表「此處什麼都沒有」的顏色
         image = image.convert("RGBA")
-    if image.mode in ("RGBa", "La"):  # colours multiplied by their alpha
+    if image.mode in ("RGBa", "La"):  # 顏色已乘上 alpha
         image = image.convert("RGBA" if image.mode == "RGBa" else "LA")
     if image.mode in ("RGBA", "LA", "PA"):
         return _on_paper(image if image.mode != "PA" else image.convert("RGBA"))

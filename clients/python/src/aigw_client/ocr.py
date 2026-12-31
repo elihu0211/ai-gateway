@@ -1,4 +1,4 @@
-"""Read an image, or a whole PDF, through the gateway: typed results, retries on the statuses that pass."""
+"""透過閘道讀取一張影像或整份 PDF：具型別的結果，遇到暫時性的狀態碼會重試。"""
 from __future__ import annotations
 
 import base64
@@ -16,17 +16,17 @@ from dataclasses import dataclass
 from email.message import Message
 from typing import IO, Any
 
-# 520 to 524 and 530 are Cloudflare's: it got no usable answer from the gateway behind it, or its tunnel was down (530).
-# Not 525 and 526: a TLS handshake or a certificate that fails behind it is a setting somebody has to correct
+# 520 到 524 與 530 是 Cloudflare 的：它從後方的閘道拿不到可用的回應，或它的 tunnel 斷了（530）。
+# 不含 525 與 526：後方的 TLS 交握或憑證失敗是必須有人修正的設定
 RETRY_STATUS = frozenset({429, 502, 503, 504, 520, 521, 522, 523, 524, 530})
-# the gateway renames the service's Retry-After on its way out
+# 閘道送出時會把服務的 Retry-After 改名
 RETRY_AFTER = ("Retry-After", "llm_provider-retry-after")
 
 
 class GatewayError(Exception):
-    """Anything that kept a page from being read.
+    """任何讓頁面沒能讀成的情況。
 
-    status: the HTTP status, None when there was no answer; str() begins with it, `message` is without it. retry_after: seconds the gateway asked to wait."""
+    status：HTTP 狀態，沒有任何回應時為 None；str() 以它開頭，`message` 則不含它。retry_after：閘道要求等待的秒數。"""
 
     def __init__(self, message: str, status: int | None = None, retry_after: float | None = None):
         super().__init__(message)
@@ -37,32 +37,30 @@ class GatewayError(Exception):
 
 
 class RateLimited(GatewayError):
-    """429: the queue is full."""
+    """429：佇列已滿。"""
 
 
 class Unavailable(GatewayError):
-    """The gateway or its workers could not answer: 502, 503, 504, 520 to 524, 530, no connection, a timeout, or an answer that
-    was cut off on its way."""
+    """閘道或其 worker 無法回應：502、503、504、520 到 524、530、無法連線、逾時，或回應在途中被截斷。"""
 
 
 class Untrusted(GatewayError):
-    """The certificate did not verify: the root is missing or another one, or something on the way opens TLS.
+    """憑證驗證失敗：根憑證缺少或不是同一張，或路徑上有東西拆開了 TLS。
 
-    Nothing was sent, neither the key nor the page, and trying again would not change it."""
+    什麼都沒送出，金鑰和頁面都沒有，重試也不會改變結果。"""
 
 
 class Unauthorized(GatewayError):
-    """401 or 403: the key is wrong or may not use the model. Or no HTTP status: the gateway did not accept the client
-    certificate, or asked for one that was not given."""
+    """401 或 403：金鑰錯誤或無權使用該模型。或沒有 HTTP 狀態：閘道不接受用戶端憑證，或要求憑證但沒有提供。"""
 
 
 class Rejected(GatewayError):
-    """The request was refused and will be refused again: fix it. A redirect (3xx) is one of these: it is not followed,
-    so base_url or what stands in front of the gateway has to change."""
+    """要求被拒絕，而且再送仍會被拒絕：請修正它。重新導向（3xx）屬於此類：不會跟隨，所以必須改 base_url 或閘道前方的
+    設定。"""
 
 
 class InvalidResponse(GatewayError):
-    """A 200 whose body is not the documented result."""
+    """回 200 但內容不是文件所載的結果。"""
 
 
 @dataclass(frozen=True)
@@ -79,16 +77,16 @@ class Line:
     bbox: tuple[int, int, int, int]
     polygon: tuple[tuple[int, int], ...]
     vertical: bool
-    status: str | None  # hybrid-ocr: agreed | resolved | review; pp-ocr: review for a line under a stamp or another sheet
-    marked: str | None  # hybrid-ocr: the text with ⟦…⟧ where a person should look
-    chars: tuple[Char, ...] | None  # one per character of `text` when the reading asked for char_boxes, else None
-    alternatives: tuple[str, ...] = ()  # hybrid-ocr: what each reader read of the line, where that is not `text`
+    status: str | None  # hybrid-ocr：agreed | resolved | review；pp-ocr：被印章或另一張紙壓住的行標 review
+    marked: str | None  # hybrid-ocr：需要人工查看處以 ⟦…⟧ 標示的文字
+    chars: tuple[Char, ...] | None  # 讀取時要求 char_boxes 則 `text` 每個字元一個，否則為 None
+    alternatives: tuple[str, ...] = ()  # hybrid-ocr：各讀取器對這一行讀到的內容，僅在與 `text` 不同時提供
 
 
 @dataclass(frozen=True)
 class Region:
-    type: str  # doc_title, paragraph_title, text, table, seal, image, header_image, ...
-    bbox: tuple[int, int, int, int]  # [x0, y0, x1, y1] in the coordinates of the image as sent
+    type: str  # doc_title、paragraph_title、text、table、seal、image、header_image、……
+    bbox: tuple[int, int, int, int]  # [x0, y0, x1, y1]，以送出影像的座標表示
     score: float
     text: str
 
@@ -101,51 +99,51 @@ class Reading:
     height: int
     engine: str
     seconds: float
-    review: int  # lines still to review
-    decoder: str | None  # what happened to the disputed lines (hybrid-ocr)
-    truncated: bool  # the model's output ran too long: review the page
-    regions: tuple[Region, ...] = ()  # layout regions in reading order: the markdown and json tasks, else empty
-    dewarped: bool = False  # the page was taken for a photograph and made flat before it was read
+    review: int  # 仍待複查的行
+    decoder: str | None  # 有爭議的行怎麼處理（hybrid-ocr）
+    truncated: bool  # 模型輸出過長：請複查該頁
+    regions: tuple[Region, ...] = ()  # 版面區域，依閱讀順序：markdown 與 json 任務才有，否則為空
+    dewarped: bool = False  # 頁面被判定為拍照影像，讀取前已先壓平
 
 
 @dataclass(frozen=True)
 class DocumentLine:
     text: str
-    confidence: float | None  # None: the engine gives none
-    bbox: tuple[int, int, int, int]  # [x0, y0, x1, y1] in pixels of the page as sent, before it was turned
-    review: bool  # a person has to check it
-    alternatives: tuple[str, ...]  # what each reader read, when they disagree about the line
-    # hybrid-ocr: agreed | resolved | review, how its two readers compare; it does not replace `review`.
-    # None: one reader, or a gateway that does not give it yet
+    confidence: float | None  # None：引擎不提供
+    bbox: tuple[int, int, int, int]  # [x0, y0, x1, y1]，以送出頁面的像素表示，為旋轉前的座標
+    review: bool  # 需要人工檢查
+    alternatives: tuple[str, ...]  # 各讀取器對該行意見不一時，各自讀到的內容
+    # hybrid-ocr：agreed | resolved | review，兩個讀取器比較的結果；它不取代 `review`。
+    # None：只有一個讀取器，或閘道尚未提供
     status: str | None = None
 
 
 @dataclass(frozen=True)
 class Page:
-    page: int  # its number in the file as sent, from 1
+    page: int  # 在送出檔案中的頁碼，從 1 起算
     width: int
     height: int
-    rotation: int  # degrees it was turned counter-clockwise to stand upright
-    text: str  # empty with the task kv, which reads fields only
-    lines: tuple[DocumentLine, ...]  # empty when the engine has no lines (sikadeer-ocr)
-    review: bool  # a person has to check the whole page: the doubt has no line, or the reading was cut off
+    rotation: int  # 為轉正而逆時針旋轉的角度
+    text: str  # 任務為 kv 時為空，它只讀欄位
+    lines: tuple[DocumentLine, ...]  # 引擎沒有行時為空（sikadeer-ocr）
+    review: bool  # 整頁需要人工檢查：疑點沒有對應的行，或讀取被截斷
 
 
 @dataclass(frozen=True)
 class Redaction:
-    page: int  # its number in the file as sent, from 1
-    type: str  # tw_id, arc, passport, phone, ...
-    bbox: tuple[int, int, int, int]  # what to cover, in pixels of the page as sent, before it was turned
+    page: int  # 在送出檔案中的頁碼，從 1 起算
+    type: str  # tw_id、arc、passport、phone、……
+    bbox: tuple[int, int, int, int]  # 需遮蓋的範圍，以送出頁面的像素表示，為旋轉前的座標
 
 
 @dataclass(frozen=True)
 class Document:
-    model: str  # the engine that read it
+    model: str  # 讀取它的引擎
     pages: tuple[Page, ...]
-    redactions: tuple[Redaction, ...] = ()  # where the personal data asked for stands; nothing is covered or left out
+    redactions: tuple[Redaction, ...] = ()  # 所要求的個人資料位置；沒有任何內容被遮蓋或省略
 
 
-# what the service sends is JSON: the values below are checked as they are read, and a wrong shape is an InvalidResponse
+# 服務送來的是 JSON：下面的值在讀取時逐一檢查，形狀不對就是 InvalidResponse
 def _points(value: Iterable[Any]) -> tuple[tuple[int, int], ...]:
     return tuple((int(x), int(y)) for x, y in value)
 
@@ -172,10 +170,9 @@ def _region(raw: Mapping[str, Any]) -> Region:
 
 
 def parse(body: Mapping[str, Any], char_boxes: bool = False) -> Reading:
-    """The body of a chat completion made with response_format json_object -> a Reading.
+    """以 response_format json_object 做的 chat completion 內容 -> Reading。
 
-    With char_boxes every line must carry one box per character of its text: the boxes belong to the text, so
-    a line without them is a broken answer, not one to make up for here."""
+    有 char_boxes 時，每一行的文字每個字元都必須有一個框：框屬於文字，缺框的行代表回應損壞，不在這裡補救。"""
     try:
         choice = body["choices"][0]
         result = json.loads(choice["message"]["content"])
@@ -186,7 +183,7 @@ def parse(body: Mapping[str, Any], char_boxes: bool = False) -> Reading:
 
 
 def parse_result(result: Mapping[str, Any], char_boxes: bool = False, truncated: bool = False) -> Reading:
-    """The result itself, as the content of that chat completion holds it -> a Reading."""
+    """結果本身，即該 chat completion 內容所含的物件 -> Reading。"""
     try:
         lines = tuple(_line(raw) for raw in result["lines"])
         if char_boxes:
@@ -205,7 +202,7 @@ def parse_result(result: Mapping[str, Any], char_boxes: bool = False, truncated:
 
 
 def _get(raw: Mapping[str, Any], name: str, *kinds: type) -> Any:
-    """A field of document.v1. An error names the field and never its value, which could be text of the page."""
+    """document.v1 的一個欄位。錯誤訊息只指出欄位名稱，絕不含其值，因為值可能是頁面文字。"""
     value = raw[name]
     if not isinstance(value, kinds):
         raise TypeError(f"{name} is not {' or '.join(kind.__name__ for kind in kinds)}")
@@ -222,8 +219,8 @@ def _document_line(raw: Mapping[str, Any], alternatives: Mapping[str, tuple[str,
 
 
 def _page(raw: Mapping[str, Any], review: Iterable[Mapping[str, Any]], truncated: bool) -> Page:
-    """review: the entries of this page."""
-    if raw["status"] != "ok":  # /v1/ocr answers with an error instead; it may not pass for an empty page
+    """review：本頁的項目。"""
+    if raw["status"] != "ok":  # /v1/ocr 會改以錯誤回應；不可把它當成空白頁
         raise ValueError("a page was not read")
     alternatives: dict[str, tuple[str, ...]] = {}
     for entry in review:
@@ -244,10 +241,9 @@ def _redaction(raw: Mapping[str, Any]) -> Redaction:
 
 
 def parse_document(body: Mapping[str, Any], redact: Collection[str] = ()) -> Document:
-    """The answer of POST /v1/ocr, a document.v1 object -> a Document.
+    """POST /v1/ocr 的回應，即 document.v1 物件 -> Document。
 
-    redact: the kinds of personal data that were asked for. A gateway from before the option ignores it, and its
-    empty list would pass for a page without any: that is a broken answer."""
+    redact：所要求的個人資料種類。舊版閘道會忽略此選項，它回的空清單會被當成頁面沒有任何個資：那是損壞的回應。"""
     try:
         if redact and set(_get(body, "redact_entities", list)) != set(redact):
             raise ValueError("the personal data asked for was not looked for")
@@ -277,21 +273,19 @@ def retry_after(headers: Mapping[str, str] | Message[str, str] | None) -> float 
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
-    """A redirect is an answer to report, not an address to go to. urllib would repeat the call there with every
-    header it was given, so the key and a service token would reach a host that nobody configured, and whatever that
-    host answered would pass for the gateway's reading."""
+    """重新導向是要回報的回應，不是要前往的位址。urllib 會帶著收到的所有 header 在那裡重送要求，金鑰與 service token
+    就會送到沒人設定過的主機，而該主機回的任何內容都會被當成閘道的讀取結果。"""
 
     def http_error_302(self, req: urllib.request.Request, fp: IO[bytes], code: int, msg: str,
                        headers: http.client.HTTPMessage) -> None:
-        # nobody takes it, so urllib raises the HTTPError of the redirect itself, and never reads where it points
+        # 沒有人接手，因此 urllib 會拋出重新導向本身的 HTTPError，且從不讀取它指向何處
         return None
 
     http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
 
 def redirected(status: int, location: str | None) -> str:
-    """What to say about a redirect. Of where it points only the host: the rest of the address can carry a token of
-    the proxy that sent it."""
+    """重新導向時要怎麼說。指向的位置只提主機名：位址其餘部分可能帶有發出它的 proxy 的 token。"""
     try:
         host = urllib.parse.urlsplit(location or "").hostname
     except ValueError:
@@ -305,23 +299,23 @@ NO_CLIENT_CERTIFICATE = "the gateway did not accept the client certificate, or n
 
 
 def refused_client_certificate(error: BaseException) -> bool:
-    """The gateway's alert about our certificate, or about having none. TLS 1.3 sends it after the handshake, so it
-    can arrive while the answer is read, outside of URLError."""
+    """閘道針對我方憑證（或缺少憑證）發出的 alert。TLS 1.3 在交握之後才送出，所以可能在讀取回應時、於 URLError 之外出
+    現。"""
     cause = error.reason if isinstance(error, urllib.error.URLError) else error
     alert = str(cause.reason) if isinstance(cause, ssl.SSLError) else ""
     return "ALERT" in alert and ("CERTIFICATE" in alert or "UNKNOWN_CA" in alert)
 
 
-ALERT_WAIT = 2.0  # seconds; the alert follows the handshake at once, and a gateway that has none says nothing
+ALERT_WAIT = 2.0  # 秒；alert 緊接著交握送到，沒有 alert 的閘道什麼都不會說
 
 
 class _Listener(http.client.HTTPSConnection):
-    """A connection that only listens: it sends nothing after the handshake, not even the request."""
+    """只接聽的連線：交握後什麼都不送，連要求也不送。"""
 
     def connect(self) -> None:
         super().connect()
         self.sock.settimeout(ALERT_WAIT)
-        self.sock.recv(1)  # raises the alert
+        self.sock.recv(1)  # 拋出該 alert
         raise ConnectionError("no alert")
 
 
@@ -335,18 +329,17 @@ class _Listen(urllib.request.HTTPSHandler):
 
 
 class OcrClient:
-    """base_url: where `/v1/chat/completions` and `/v1/ocr` live, without the path.
+    """base_url：`/v1/chat/completions` 與 `/v1/ocr` 所在位置，不含路徑。
 
-    ca_file: the root certificate (PEM) of a gateway whose certificate comes from an authority of your own. It is then
-    the only one trusted: not the certificates of the system, nor SSL_CERT_FILE and SSL_CERT_DIR, so a firewall that
-    inspects TLS cannot stand in for the gateway even on a computer that trusts the firewall's own root.
-    client_cert: the certificate (PEM) of this caller, for a gateway that asks for one (mutual TLS). client_key: its
-    key, unless the same file holds both.
-    headers: sent with every request, for example the two of a Cloudflare Access service token.
-    max_wait: the longest wait before a retry, in seconds, whatever the gateway asks for in Retry-After.
-    sleep and random: replaceable, so tests need no waiting.
+    ca_file：憑證由你自己的憑證機構簽發的閘道所用的根憑證（PEM）。此時它是唯一受信任的：不含系統憑證，也不含
+    SSL_CERT_FILE 與 SSL_CERT_DIR，因此即使電腦信任防火牆自己的根憑證，檢查 TLS 的防火牆也無法冒充閘道。
+    client_cert：本呼叫端的憑證（PEM），供要求憑證（mutual TLS）的閘道使用。client_key：其私鑰，除非同一個檔案兩者
+    都有。
+    headers：每個要求都會帶上，例如 Cloudflare Access service token 的兩個 header。
+    max_wait：重試前最長等待秒數，不論閘道的 Retry-After 要求多久。
+    sleep 與 random：可替換，讓測試不必真的等待。
 
-    The key and `headers` go to base_url only: a redirect is never followed, it is raised as Rejected."""
+    金鑰與 `headers` 只送到 base_url：重新導向從不跟隨，而是以 Rejected 拋出。"""
 
     def __init__(self, base_url: str, api_key: str, *, model: str = "hybrid-ocr", timeout: float = 600.0,
                  max_retries: int = 4, backoff: float = 1.0, max_wait: float = 60.0,
@@ -387,7 +380,7 @@ class OcrClient:
             body["banned_chars"] = banned_chars
         if char_boxes:
             body["char_boxes"] = True
-        if not dewarp:  # left out otherwise, so that a gateway from before the field takes the request
+        if not dewarp:  # 否則省略，讓沒有這個欄位的舊版閘道仍接受要求
             body["dewarp"] = False
         return json.dumps(body).encode("utf-8")
 
@@ -399,10 +392,10 @@ class OcrClient:
             with self.opener.open(request, timeout=self.timeout) as reply:
                 return json.loads(reply.read())
         except urllib.error.HTTPError as error:
-            with error:  # closes the connection, also for a redirect, whose body nobody reads
+            with error:  # 關閉連線，重新導向也一樣，它的內容沒有人讀
                 raise self._error(error) from error
-        # Everything the network can do to a call, while it is sent and while the answer is read. urllib wraps only
-        # what happens before the answer begins: a body cut short or a status line that is not HTTP arrives as it is
+        # 網路在送出與讀取回應期間可能對呼叫造成的一切狀況。urllib 只包裝回應開始前發生的事：內容被截短或狀態列不是 HTTP
+        # 時，例外會原樣冒出
         except (OSError, http.client.HTTPException) as error:
             if refused_client_certificate(error):
                 raise Unauthorized(NO_CLIENT_CERTIFICATE) from error
@@ -411,16 +404,15 @@ class OcrClient:
             reason = getattr(error, "reason", None)
             if isinstance(reason, ssl.SSLCertVerificationError):
                 raise Untrusted(f"the certificate of the gateway did not verify: {reason.verify_message}") from error
-            # http.client quotes what it received in its message: name the kind only
+            # http.client 會在訊息中引用收到的內容：只寫例外種類名稱
             said = error if isinstance(error, OSError) else type(error).__name__
             raise Unavailable(f"no answer from the gateway: {said}") from error
         except ValueError as error:
             raise InvalidResponse(f"the answer is not JSON: {error}") from error
 
     def _ask_why(self, url: str) -> None:
-        """A gateway that refuses the client certificate says so and closes at once. When our request is still on its
-        way then, sending it fails and the alert cannot be read any more. The same can happen to any other request,
-        however small, so connect again and only listen."""
+        """拒絕用戶端憑證的閘道說完就立刻關閉。若此時我們的要求仍在傳送中，傳送會失敗，alert 就再也讀不到了。任何其他
+        要求不論多小都可能發生同樣情況，所以重新連線並只接聽。"""
         if not url.lower().startswith("https://"):
             return
         try:
@@ -447,7 +439,7 @@ class OcrClient:
         return Rejected(message, status)
 
     def _send(self, url: str, payload: bytes) -> Mapping[str, Any]:
-        """The answer, asked for again when it is an error that passes."""
+        """回應；遇到會自行消失的錯誤時重新要求。"""
         for attempt in range(self.max_retries + 1):
             try:
                 return self._once(url, payload)
@@ -457,31 +449,29 @@ class OcrClient:
                 wait = error.retry_after
                 if wait is None:
                     wait = self.backoff * 2 ** attempt * (0.5 + self.jitter())
-                # a proxy on the way can ask for a day, or for more than time.sleep() takes
+                # 路徑上的 proxy 可能要求等一天，或超過 time.sleep() 能接受的值
                 self.sleep(min(wait, self.max_wait))
         raise AssertionError("unreachable")  # pragma: no cover
 
     def read(self, image: bytes, media_type: str = "image/png", *, banned_chars: str = "",
              char_boxes: bool = False, task: str = "text", dewarp: bool = True) -> Reading:
-        """One image -> its reading. Retries on RETRY_STATUS and a missing answer, with back-off.
+        """一張影像 -> 它的讀取結果。遇到 RETRY_STATUS 與沒有回應時以退避方式重試。
 
-        dewarp: a photographed page is made flat before it is read, and `dewarped` of the reading says so. False
-        reads it as it was sent."""
+        dewarp：拍照的頁面在讀取前先壓平，結果中的 `dewarped` 會說明。False 則照送出的樣子讀取。"""
         payload = self.request(image, media_type, banned_chars, char_boxes, task, dewarp)
         return parse(self._send(self.url, payload), char_boxes)
 
     def read_file(self, file: bytes, media_type: str = "application/pdf", *, task: str = "text",
                   dpi: int = 200, redact: Collection[str] = ()) -> Document:
-        """A whole PDF or image -> its pages, rendered and read by the gateway.
+        """整份 PDF 或影像 -> 各頁，由閘道算繪並讀取。
 
-        dpi: what the pages of a PDF are rendered at, 72 to 300. A file with more pages than the gateway reads in one
-        call is Rejected (413): it is not split here. One page that cannot be read fails the call. Retries like
-        read().
-        redact: kinds of personal data to look for, such as ("tw_id", "arc", "passport"); where they stand is in
-        `redactions`. The text and the lines still hold them: leaving them out is up to the caller."""
+        dpi：PDF 頁面算繪的解析度，72 到 300。頁數超過閘道單次可讀上限的檔案會被 Rejected（413）：這裡不做分割。任
+        何一頁讀不出來，整個呼叫失敗。重試方式同 read()。
+        redact：要尋找的個人資料種類，例如 ("tw_id", "arc", "passport")；其位置在 `redactions`。文字與行中仍保留它
+        們：是否剔除由呼叫端決定。"""
         kind = "image_url" if media_type.startswith("image/") else "document_url"
         uri = f"data:{media_type};base64," + base64.b64encode(file).decode("ascii")
-        # inside extra_body, because older gateways drop an option anywhere else without a word
+        # 放在 extra_body 內，因為舊版閘道會默默丟掉放在其他地方的選項
         options: dict[str, Any] = {"task": task, "dpi": dpi, **({"redact_entities": list(redact)} if redact else {})}
         body = {"model": self.model, "document": {"type": kind, kind: uri}, "extra_body": options}
         return parse_document(self._send(self.file_url, json.dumps(body).encode("utf-8")), redact)

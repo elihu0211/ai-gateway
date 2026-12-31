@@ -1,7 +1,5 @@
-// The straight pieces that run down an image of marks: the progressive probabilistic Hough transform (Matas, Galambos
-// and Kittler, 2000), for directions near upright alone. cv2.HoughLinesP looks in every direction and cannot be told
-// not to; here the counters of all directions fit the second-level cache, and a mark is counted for 25 directions
-// instead of 720.
+// 影像記號中沿垂直向下的直線段：漸進式機率 Hough 轉換（Matas, Galambos and Kittler, 2000），只針對接近垂直的方向。
+// cv2.HoughLinesP 會看所有方向且無法叫它不要；這裡所有方向的計數器可放進第二層快取，每個記號只計 25 個方向，而非 720 個。
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -11,10 +9,10 @@
 
 namespace {
 
-constexpr int kFraction = 16;  // bits behind the point of a column while a line is followed
-constexpr float kMostSlant = 0.5f;  // and the widest step between two directions
+constexpr int kFraction = 16;  // 追蹤線段時，欄位置小數點後的位元數
+constexpr float kMostSlant = 0.5f;  // 以及兩個方向之間的最大間距
 
-// Multiply with carry. It starts the same way every time, so that a page always gives the same lines.
+// 乘法進位（multiply with carry）。每次起始方式相同，因此同一頁永遠得到相同的線。
 class Dice {
  public:
   uint32_t below(uint32_t count) {
@@ -30,7 +28,7 @@ struct Place {
   int32_t x, y;
 };
 
-// Counts, for every direction, the marks on each line of that direction.
+// 對每個方向，計算該方向每條線上的記號數。
 class Votes {
  public:
   Votes(int32_t width, int32_t height, const ocr_upright_lines& wanted) {
@@ -40,13 +38,13 @@ class Votes {
       across_.push_back(static_cast<float>(std::cos(angle)));
       down_.push_back(static_cast<float>(std::sin(angle)));
     }
-    // x cos + y sin lies between -height sin and width + height sin
+    // x cos + y sin 介於 -height sin 與 width + height sin 之間
     before_ = static_cast<int32_t>(std::ceil(static_cast<float>(height) * down_.back())) + 1;
     lines_ = static_cast<size_t>(width) + 2 * static_cast<size_t>(before_) + 1;
     counts_.resize(across_.size() * lines_);
   }
 
-  // Adds a mark -> the direction in which its line has the most, and how many.
+  // 加入一個記號 -> 其所在線最多記號的方向，以及數量。
   std::pair<size_t, int32_t> add(Place mark) {
     size_t direction = 0;
     int32_t most = 0;
@@ -61,7 +59,7 @@ class Votes {
     for (size_t at = 0; at < across_.size(); ++at) --of(mark, at);
   }
 
-  // Columns a line of this direction moves with every row down.
+  // 此方向的線每往下一列移動的欄數。
   double slant(size_t direction) const {
     return -static_cast<double>(down_[direction]) / static_cast<double>(across_[direction]);
   }
@@ -96,7 +94,7 @@ class Marks {
     return std::span(left_)[static_cast<size_t>(place.y) * static_cast<size_t>(width_) + static_cast<size_t>(place.x)];
   }
 
-  // Calls visit(place) for one row after the other along a line, until it says no or the image ends.
+  // 沿著線逐列呼叫 visit(place)，直到它回傳否或影像結束。
   template <typename Visit>
   void follow(Place from, double slant, int32_t way, const Visit& visit) const {
     const auto step = std::llround(slant * (1 << kFraction)) * way;
@@ -111,7 +109,7 @@ class Marks {
 
  private:
   int32_t width_, height_;
-  std::vector<uint8_t> left_;  // 1 for every mark that belongs to no line yet
+  std::vector<uint8_t> left_;  // 每個尚未屬於任何線的記號為 1
 };
 
 int32_t run(ocr_call* call) {
@@ -129,11 +127,11 @@ int32_t run(ocr_call* call) {
     std::swap(places[dice.below(static_cast<uint32_t>(places.size()))], places.back());
     const Place mark = places.back();
     places.pop_back();
-    if (!marks.at(mark)) continue;  // it went with a line that was found before
+    if (!marks.at(mark)) continue;  // 它已隨先前找到的線一併取走
     const auto [direction, count] = votes.add(mark);
     if (count < wanted.votes) continue;
 
-    // from this mark both ways, over gaps, to the last mark of the line
+    // 從此記號向兩方向，跨越間隙，直到線的最後一個記號
     const double slant = votes.slant(direction);
     Place ends[2] = {mark, mark};
     for (const int32_t way : {1, -1}) {
@@ -144,7 +142,7 @@ int32_t run(ocr_call* call) {
       });
     }
     const bool long_enough = ends[0].y - ends[1].y >= wanted.min_length;
-    // its marks are done with; those of a piece that is too short still count for the lines they cross
+    // 它的記號已處理完畢；太短的線段的記號仍計入它穿過的線
     for (const int32_t way : {1, -1})
       marks.follow(mark, slant, way, [&](Place place) {
         if (marks.at(place)) {

@@ -1,7 +1,7 @@
-"""Flattening photographed pages (services/ocr/src/pipeline/dewarp.py): when a page is taken for a photograph, how the
-grid of the model moves pixels, and that whatever is found on the flat page is put back where it is on the picture.
+"""把拍照頁面攤平（services/ocr/src/pipeline/dewarp.py）：何時把頁面視為照片、模型的網格如何移動像素，以及在攤平頁面
+上找到的東西如何放回照片上的位置。
 
-No model and no Apple Vision is run here: the grids are made up.
+這裡不執行任何模型與 Apple Vision：網格是虛構的。
 """
 import pathlib
 import sys
@@ -29,18 +29,18 @@ from recognizers.base import LineRead, ReadOptions  # noqa: E402
 
 
 def straight_grid():
-    """The grid of a page that is flat already: every node stays where it is."""
+    """已經平整頁面的網格：每個節點保持原位。"""
     return np.stack(np.meshgrid(np.linspace(-1, 1, 31), np.linspace(-1, 1, 45))).astype(np.float32)
 
 
 def bent_grid(depth=0.08):
-    """A page that sags: the middle of every row lies lower on the picture than its ends."""
+    """下垂的頁面：照片上每一列的中段低於兩端。"""
     x, y = straight_grid()
     return np.stack([x * 0.9, y * 0.8 + depth * (1 - x * x)]).astype(np.float32)
 
 
 class Gate(unittest.TestCase):
-    # on a picture of 1000 x 800: the top edge is shorter than the bottom one, as of a sheet photographed from below
+    # 1000 x 800 的照片上：上緣比下緣短，如同由下往上拍的紙張
     QUAD = np.array([[130, 100], [670, 100], [700, 500], [100, 500]], float)
     SQUARE = np.array([[100, 100], [700, 100], [700, 500], [100, 500]], float)
 
@@ -70,7 +70,7 @@ class Gate(unittest.TestCase):
         self.assertFalse(looks_photographed(0.95, turned, 1000, 800))
 
     def test_a_corner_that_is_no_right_angle(self):
-        quad = self.SQUARE + [[0, 0], [0, 0], [15, 0], [15, 0]]  # leans by two degrees, its sides stay even
+        quad = self.SQUARE + [[0, 0], [0, 0], [15, 0], [15, 0]]  # 傾斜兩度，兩側保持平行
         self.assertTrue(looks_photographed(0.95, quad, 1000, 800))
 
 
@@ -82,7 +82,7 @@ class Grid(unittest.TestCase):
         np.testing.assert_allclose(found[0, 0], [0, 0.5, 1, 1.5, 2, 2.5, 3])
 
     def test_a_straight_grid_moves_nothing(self):
-        image = np.random.default_rng(1).integers(0, 255, (1300, 900, 3), np.uint8)  # more than one strip of rows
+        image = np.random.default_rng(1).integers(0, 255, (1300, 900, 3), np.uint8)  # 多於一條列帶
         warp = Warp(straight_grid(), 900, 1300)
         np.testing.assert_array_equal(warp.flatten(image), image)
         points = np.array([[0, 0], [899, 1299], [450.5, 17.25], [-10, 1320]])
@@ -110,7 +110,7 @@ class Grid(unittest.TestCase):
 
 
 class Elsewhere(unittest.TestCase):
-    """Whether a line of the flat page says nothing that a line read from the picture does not."""
+    """攤平頁面上的某行是否沒有提供照片讀到的行以外的任何東西。"""
 
     WHOLE = np.array([[0, 0], [300, 0], [300, 30], [0, 30]], float)
 
@@ -131,7 +131,7 @@ class Elsewhere(unittest.TestCase):
 
 
 class Composition(unittest.TestCase):
-    """A dot on the picture, through everything a page goes through, and back."""
+    """照片上的一個點，經過頁面經歷的一切，再回到原處。"""
 
     def test_flattened_turned_enlarged_and_straightened(self):
         options = replace(load_config().preprocess, orientation=False, border_trim="none", illumination="none")
@@ -150,7 +150,7 @@ class Composition(unittest.TestCase):
 
 
 class Flat(Dewarp):
-    """Dewarp with a made-up grid in place of the model."""
+    """用虛構網格代替模型的 Dewarp。"""
 
     def __init__(self):
         super().__init__(pathlib.Path("no-model"), 1)
@@ -199,8 +199,8 @@ class Engine(unittest.TestCase):
         bottom = warp(np.stack([along, np.full_like(along, 230)], axis=1))
         x0, y0, x1, y1 = line["bbox"]
         self.assertGreaterEqual(y1, bottom[:, 1].max() - 1)
-        self.assertGreater(y1, max(y for _, y in line["polygon"]) + 10)  # the middle hangs below the four corners
-        # a character box is cut on the flat line and follows the bend
+        self.assertGreater(y1, max(y for _, y in line["polygon"]) + 10)  # 中段掛在四角之下
+        # 字元框在平直的行上切，再跟著彎曲
         second = warp(np.array([[250, 200], [400, 200], [400, 230], [250, 230]], float))
         np.testing.assert_allclose(line["chars"][1]["polygon"], second, atol=1)
         self.assertEqual(result["model_versions"], {"dewarp": "sha256:made-up"})
@@ -213,13 +213,13 @@ class Engine(unittest.TestCase):
         self.assertEqual(refused, self.read(char_boxes=True))
         self.assertEqual(refused["model_versions"], {})
 
-    # on the picture: one line above the flat page, one that starts left of it, and LINE, which it holds
+    # 照片上：一行在攤平頁面上方、一行起點在它左邊，以及它容納的 LINE
     ABOVE = np.array([[100, 10], [400, 10], [400, 40], [100, 40]], np.float32)
     ACROSS = np.array([[5, 500], [300, 500], [300, 530], [5, 530]], np.float32)
-    PIECE = np.array([[60, 545], [120, 545], [120, 560], [60, 560]], np.float32)  # of ACROSS, as the flat page has it
+    PIECE = np.array([[60, 545], [120, 545], [120, 560], [60, 560]], np.float32)  # ACROSS 的部分，如同攤平頁面所見
 
     def surrounded(self):
-        """A detector that finds the two other lines on the picture as sent, and on the flat page a piece of one."""
+        """在送來的照片上找到另外兩行、在攤平頁面上找到其中一行的片段的偵測器。"""
         setattr(self.engine, "detector", lambda image: ([self.ABOVE.copy(), self.ACROSS.copy(), self.LINE.copy()]
                                                        if np.array_equal(image, self.page)
                                                        else [self.LINE.copy(), self.PIECE.copy()]))
@@ -227,7 +227,7 @@ class Engine(unittest.TestCase):
     def test_what_is_written_around_the_document_is_still_read(self):
         self.surrounded()
         result = self.read(char_boxes=True)
-        above, flat, across = result["lines"]  # in reading order, every line once: not the piece of one
+        above, flat, across = result["lines"]  # 依閱讀順序，每行一次：不含那段片段
         np.testing.assert_allclose(above["polygon"], self.ABOVE, atol=1)
         np.testing.assert_allclose(flat["polygon"], Warp(bent_grid(), 800, 600)(self.LINE), atol=1)
         np.testing.assert_allclose(across["polygon"], self.ACROSS, atol=1)
@@ -298,7 +298,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(len(asked), 1)
 
     def test_the_line_of_a_column_of_two_readers_travels_with_its_way_back(self):
-        """first_pass gives chars their boxes later, maybe in another process."""
+        """first_pass 稍後才給字元框，可能在另一個程序。"""
         import pickle
 
         reader_b = SimpleNamespace(name="b", version="b", read=lambda crops, vertical, banned="": [

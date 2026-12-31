@@ -16,14 +16,14 @@ from recognizers.base import LineRead, ReadOptions, banned_indices, frames_to_te
 
 class Spans(unittest.TestCase):
     def test_a_line_is_cut_at_the_midpoints_between_the_peaks(self):
-        # frames: blank, "a" peak, blank, blank, "b" peak, blank, blank, "c" peak, blank, blank
+        # 影格：blank、"a" 峰值、blank、blank、"b" 峰值、blank、blank、"c" 峰值、blank、blank
         read = frames_to_text([0, 1, 0, 0, 2, 0, 0, 3, 0, 0], [1.0, 0.9, 1.0, 1.0, 0.8, 1.0, 1.0, 0.7, 1.0, 1.0],
                               ["", "a", "b", "c"])
         self.assertEqual(read.text, "abc")
         self.assertEqual(len(read.spans), 3)
         edges = [read.spans[0][0], read.spans[0][1], read.spans[1][1], read.spans[2][1]]
         self.assertEqual(edges, sorted(edges))
-        self.assertAlmostEqual(read.spans[0][1], read.spans[1][0])  # contiguous
+        self.assertAlmostEqual(read.spans[0][1], read.spans[1][0])  # 連續
         self.assertAlmostEqual(read.spans[1][1], read.spans[2][0])
         self.assertGreaterEqual(read.spans[0][0], 0.0)
         self.assertLessEqual(read.spans[2][1], 1.0)
@@ -49,7 +49,7 @@ class Spans(unittest.TestCase):
 
 
 class OneFrame:
-    """A model that is 90 % sure of the Simplified form and gives the Traditional one the rest."""
+    """一個對簡體字形 90 % 確定、其餘給繁體字形的模型。"""
 
     def get_inputs(self):
         return [mock.Mock()]
@@ -75,7 +75,7 @@ class BannedPerRequest(unittest.TestCase):
         self.assertEqual(a.read(self.page)[0].text, "\u51c0")
         read = a.read(self.page, banned="\u51c0")[0]
         self.assertEqual(read.text, "\u6de8")
-        self.assertAlmostEqual(read.confidence, 0.1)  # the doubt stays visible
+        self.assertAlmostEqual(read.confidence, 0.1)  # 疑點仍看得見
 
     def test_a_ban_does_not_leak_into_the_next_request(self):
         a = reader("['\u51c0', '\u6de8']")
@@ -84,7 +84,7 @@ class BannedPerRequest(unittest.TestCase):
 
     def test_the_spans_of_pieces_are_laid_end_to_end(self):
         a = reader("['x', 'y']")
-        wide = [np.zeros((48, 48 * 50, 3), np.uint8)]  # wider than max_ratio: read in two pieces
+        wide = [np.zeros((48, 48 * 50, 3), np.uint8)]  # 寬度超過 max_ratio：分兩段讀
         read = a.read(wide)[0]
         self.assertEqual(len(read.spans), len(read.text))
         self.assertEqual(sorted(read.spans), list(read.spans))
@@ -92,7 +92,7 @@ class BannedPerRequest(unittest.TestCase):
 
     def test_indices_of_banned_characters(self):
         table = ["", "a", "bc", "d"]
-        self.assertEqual(banned_indices(table, "adz"), [1, 3])  # "bc" is a multi-character entry: never banned
+        self.assertEqual(banned_indices(table, "adz"), [1, 3])  # "bc" 是多字元項目：永遠不禁用
         self.assertEqual(banned_indices(table, ""), [])
 
     def test_options_are_plain_data(self):
@@ -137,7 +137,7 @@ class FitSpans(unittest.TestCase):
     SPANS = [(0.0, 0.25), (0.25, 0.5), (0.5, 0.75), (0.75, 1.0)]
 
     def test_what_the_reader_wrote_keeps_its_places(self):
-        fitted = fit_spans("\u91cd\u91cf\uff0c\u5171", "\u91cd\u91cf,\u5171", self.SPANS)  # full width comma
+        fitted = fit_spans("\u91cd\u91cf\uff0c\u5171", "\u91cd\u91cf,\u5171", self.SPANS)  # 全形逗號
         self.assertEqual(fitted, [(span, i) for i, span in enumerate(self.SPANS)])
 
     def test_a_replacing_character_takes_the_place_it_replaced(self):
@@ -160,7 +160,7 @@ class FitSpans(unittest.TestCase):
         self.assertEqual([span for span, _ in fitted], [(0.0, 0.3), (0.6, 1.0)])
 
     def test_a_reading_with_nothing_in_common_splits_the_line(self):
-        fitted = fit_spans("ab", "xy", [(0.0, 0.5), (0.5, 1.0)])  # substitutions are not gaps
+        fitted = fit_spans("ab", "xy", [(0.0, 0.5), (0.5, 1.0)])  # 替換不算缺口
         self.assertEqual([span for span, _ in fitted], [(0.0, 0.5), (0.5, 1.0)])
         fitted = fit_spans("ab", "", [])
         self.assertEqual([span for span, _ in fitted], [(0.0, 0.5), (0.5, 1.0)])
@@ -187,7 +187,7 @@ class Attach(unittest.TestCase):
         line = attach({"lines": [self.line("\u91cd\u91cf\u5171")]})["lines"][0]
         self.assertEqual(len(line["chars"]), 3)
         self.assertEqual(line["chars"][2]["confidence"], 0.5)
-        self.assertEqual(line["chars"][2]["polygon"][0][0], 75)  # it shares the last character's half
+        self.assertEqual(line["chars"][2]["polygon"][0][0], 75)  # 它分用最後一個字元的那一半
 
     def test_a_line_without_remembered_places_is_left_alone(self):
         line = attach({"lines": [{"text": "x"}]})["lines"][0]
@@ -212,10 +212,10 @@ class ThirdReading(unittest.TestCase):
         line = self.run_it(third, traditional_only=True)
         self.assertEqual((line["text"], line["status"]), ("\u6de8\u91cd", "review"))
         self.assertEqual(line["readings"]["sikadeer_decoder"], {"text": "", "rejected": "simplified"})
-        self.assertEqual(self.run_it(third)["readings"]["sikadeer_decoder"], {"text": third})  # the setting decides
+        self.assertEqual(self.run_it(third)["readings"]["sikadeer_decoder"], {"text": third})  # 由設定決定
 
     def test_a_line_the_decoder_settles_still_has_a_box_for_every_character(self):
-        first = "\u6de8\u91cd"  # what PP-OCRv6 read; the line text was Flash's, one character longer
+        first = "\u6de8\u91cd"  # PP-OCRv6 讀到的內容；行文字是 Flash 的，多一個字元
         line = apply_third_readings(self.result(first, "\u6de8\u91cc\u91cc"), [first])["lines"][0]
         self.assertEqual(line["text"], first)
         line["_place"] = (first, [0.9, 0.8], [(0.0, 0.5), (0.5, 1.0)],

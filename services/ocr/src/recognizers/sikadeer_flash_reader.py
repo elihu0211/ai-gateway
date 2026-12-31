@@ -1,12 +1,10 @@
-"""Reader B: SikaDeer-Flash-OCR, the vision encoder and CTC head only, on the CPU.
+"""讀取器 B：SikaDeer-Flash-OCR，只用視覺 encoder 與 CTC head，在 CPU 上。
 
-No language model: nothing is generated token by token, so the reader cannot write words that are not
-on the paper. Two backends give the same per-line result:
+沒有語言模型：不逐 token 生成，因此讀取器寫不出紙上沒有的詞。兩個後端給出相同的逐行結果：
 
-- onnx:  onnx/flash.int8.onnx with ONNX Runtime (CPUExecutionProvider), one line per call, several
-         lines in parallel. Needs no PyTorch.
-- torch: model.safetensors with PyTorch on the CPU, lines in padded batches. Use it for fine-tuned
-         weights (trainer_ctc.py). Only encoder.* and ctc.* tensors are ever read.
+- onnx：onnx/flash.int8.onnx 加 ONNX Runtime（CPUExecutionProvider），每次呼叫一行，多行並行。不需 PyTorch。
+- torch：model.safetensors 加 CPU 上的 PyTorch，行以補白批次處理。用於微調權重（trainer_ctc.py）。只讀 encoder.* 與
+ctc.* 張量。
 """
 from __future__ import annotations
 
@@ -27,11 +25,11 @@ from pipeline.versions import version_of
 from recognizers.base import LineRead, banned_indices, frames_to_text, simplified_indices
 
 BACKENDS = ("onnx", "torch")
-MAX_SIDE, MIN_SIDE = 1280, 48  # the resize rule the model was trained with
-# Attention takes memory with the square of the pixels of a piece: 0.3 GB at 512 x 512, 1.3 GB at 768 x 768, 10 GB at
-# 1280 x 1280 (measured). Lines of text stay below both; what goes over is mostly a box around part of a picture.
-MAX_AREA = 768 * 768  # a larger piece is scaled down to this
-LARGE_AREA = 512 * 512  # pieces above this are read one at a time
+MAX_SIDE, MIN_SIDE = 1280, 48  # 模型訓練用的縮放規則
+# Attention 記憶體隨片段像素數平方成長：512 x 512 時 0.3 GB，768 x 768 時 1.3 GB，1280 x 1280 時 10 GB（實測）。文字行
+# 都低於前兩者；超過的多是圍住圖片一部分的框。
+MAX_AREA = 768 * 768  # 更大的片段縮到此值
+LARGE_AREA = 512 * 512  # 超過此值的片段逐一讀取
 
 
 def read_json(folder: Path, name: str) -> Any:
@@ -41,7 +39,7 @@ def read_json(folder: Path, name: str) -> Any:
 
 
 def fit(image: np.ndarray, area: float = math.inf) -> np.ndarray:
-    """Bound the long side and the area, lift tiny crops."""
+    """限制長邊與面積，放大極小裁切圖。"""
     height, width = image.shape[:2]
     factor = 1.0
     if max(height, width) > MAX_SIDE:
@@ -56,7 +54,7 @@ def fit(image: np.ndarray, area: float = math.inf) -> np.ndarray:
 
 
 def to_tensor(pieces: Sequence[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
-    """RGB crops -> (B, 3, H, W) in [-1, 1] padded with white to multiples of 32, and their (h, w)."""
+    """RGB 裁切圖 -> [-1, 1] 的 (B, 3, H, W)，以白色補到 32 的倍數，及其 (h, w)。"""
     sizes = np.array([p.shape[:2] for p in pieces], np.int64)
     height, width = (int(math.ceil(side / 32) * 32) for side in sizes.max(0))
     tensor = np.ones((len(pieces), 3, height, width), np.float32)
@@ -76,11 +74,11 @@ class SikaDeerFlashReader:
         self.table = [""] + list(read_json(folder, "charset.json"))
         self.backend, self.height, self.max_ratio, self.batch = backend, height, max_ratio, batch
         self.banned = simplified_indices(self.table) if traditional_only else []
-        self.requested: dict[str, list[int]] = {}  # classes of the characters a caller banned, by the string it sent
+        self.requested: dict[str, list[int]] = {}  # 呼叫端禁用字元的類別，以其送來的字串為鍵
         self.version = version_of(folder / ("onnx/flash.int8.onnx" if backend == "onnx" else "model.safetensors"))
         self.gpu = None
         if backend == "onnx":
-            # one thread per call and several calls at once scales better than splitting one small line
+            # 每次呼叫一個執行緒、多呼叫並行，比拆分一個小行更能擴展
             self.session = cpu_session(folder / "onnx" / "flash.int8.onnx", 1)
             self.lanes = ThreadPoolExecutor(threads, thread_name_prefix="reader-b")
             if coreml is not None and coreml.enabled:
@@ -92,7 +90,7 @@ class SikaDeerFlashReader:
             self.model = load_torch(folder, len(self.table))
 
     def prepare(self, piece: np.ndarray, vertical: bool) -> np.ndarray:
-        """Optionally bring the short side to `height`, then apply the model's own size limits and MAX_AREA."""
+        """可選擇把短邊調到 `height`，再套用模型自身尺寸上限與 MAX_AREA。"""
         if self.height:
             factor = self.height / (piece.shape[1] if vertical else piece.shape[0])
             size = (max(8, round(piece.shape[1] * factor)), max(8, round(piece.shape[0] * factor)))
@@ -102,7 +100,7 @@ class SikaDeerFlashReader:
     def pieces(self, lines: Sequence[np.ndarray], vertical: Sequence[bool]) -> list[tuple[int, np.ndarray, bool]]:
         out = []
         for owner, (line, upright) in enumerate(zip(lines, vertical)):
-            if upright:  # cut along the height: transpose, cut, transpose back
+            if upright:  # 沿高度切：轉置、切、轉置回來
                 cuts = [p.transpose(1, 0, 2) for p in split_wide(line.transpose(1, 0, 2), self.max_ratio)]
             else:
                 cuts = split_wide(line, self.max_ratio)
@@ -110,7 +108,7 @@ class SikaDeerFlashReader:
         return out
 
     def classes(self, banned: str) -> list[int]:
-        """Classes that never win: Simplified forms (when configured) and the characters of this request."""
+        """永不勝出的類別：簡體字形（設定時）與此請求的字元。"""
         if not banned:
             return self.banned
         if banned not in self.requested:
@@ -120,8 +118,7 @@ class SikaDeerFlashReader:
         return self.requested[banned]
 
     def read(self, lines: Sequence[np.ndarray], vertical: Sequence[bool], banned: str = "") -> list[LineRead]:
-        """RGB line images (columns stay upright, flagged in `vertical`) -> one reading each.
-        banned: characters this call may not write."""
+        """RGB 行影像（直欄保持直立，以 `vertical` 標示） -> 各一個讀法。banned：本次呼叫不得寫出的字元。"""
         pieces = self.pieces(lines, vertical)
         never = self.classes(banned)
         if self.backend == "onnx":
@@ -136,14 +133,14 @@ class SikaDeerFlashReader:
         return out
 
     def _decode(self, log_probs: np.ndarray, never: list[int]) -> LineRead:
-        if never:  # these classes never win; the probability of the winner stays what the model gave it
+        if never:  # 這些類別永不勝出；勝者的機率維持模型給的值
             log_probs = log_probs.copy()
             log_probs[:, never] = -np.inf
         best = log_probs.argmax(1)
         return frames_to_text(best.tolist(), np.exp(log_probs[np.arange(len(best)), best]).tolist(), self.table)
 
     def _read_onnx(self, jobs: list[tuple[np.ndarray, bool, list[int]]]) -> list[LineRead]:
-        """Several at once, then the large ones alone and in this thread: a thread keeps the largest buffer it needed."""
+        """先多個一起，再大者單獨在本執行緒處理：執行緒會保留所需最大緩衝區。"""
         large = {k for k, (piece, _, _) in enumerate(jobs) if piece.shape[0] * piece.shape[1] > LARGE_AREA}
         small = [k for k in range(len(jobs)) if k not in large]
         read = dict(zip(small, self.lanes.map(self._run_onnx, [jobs[k] for k in small])))
@@ -155,11 +152,11 @@ class SikaDeerFlashReader:
         piece, upright, never = job
         tensor, sizes = to_tensor([piece])
         horizontal, column = infer(self.session, {"image": tensor, "size": sizes[0]})[:2]
-        frames = 2 * math.ceil(piece.shape[0 if upright else 1] / 16)  # two frames per 16 px of the long axis
+        frames = 2 * math.ceil(piece.shape[0 if upright else 1] / 16)  # 長軸每 16 px 兩個 frame
         return self._decode((column if upright else horizontal)[0, :frames], never)
 
     def _read_gpu(self, pieces: list[tuple[int, np.ndarray, bool]], never: list[int]) -> list[LineRead] | None:
-        """Batch similarly sized pieces on the Apple GPU (MPS BF16). Large pieces run alone; returns None on fallback."""
+        """在 Apple GPU（MPS BF16）上把尺寸相近的片段成批。大片段單獨跑；退回時回傳 None。"""
         if not pieces:
             return []
         assert self.gpu is not None
@@ -199,7 +196,7 @@ class SikaDeerFlashReader:
     def _run_torch(self, pieces: list[tuple[int, np.ndarray, bool]], never: list[int]) -> list[LineRead]:
         import torch
 
-        # similar sizes together, so that one tall or long piece does not pad all the others
+        # 尺寸相近者放一起，使單一高或長片段不把其他全部補白
         order = sorted(range(len(pieces)), key=lambda k: (pieces[k][1].shape[0] // 32, pieces[k][1].shape[1]))
         read: list[LineRead] = [LineRead()] * len(pieces)
         start = 0
@@ -222,8 +219,8 @@ class SikaDeerFlashReader:
 
 
 def load_torch(folder: Path, vocabulary: int, fallback: Path | None = None):
-    """The PyTorch model in FP32 on the CPU, filled with encoder.* and ctc.* only.
-    Uses folder/model.safetensors if present, else fallback/model.safetensors (e.g. the full SikaDeer-OCR)."""
+    """CPU 上 FP32 的 PyTorch 模型，只填入 encoder.* 與 ctc.*。有 folder/model.safetensors 時使用，否則
+    fallback/model.safetensors（如完整版 SikaDeer-OCR）。"""
     from safetensors import safe_open
     from sikadeer_flash.encoder import EncoderConfig
     from sikadeer_flash.model import FlashOCR

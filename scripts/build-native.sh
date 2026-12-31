@@ -1,19 +1,17 @@
 #!/bin/bash
-# Compile the image operations of the OCR service (services/ocr/native) into the library its processes load. The
-# service does not start without it, so a failure here is one of setup.sh too. Safe to repeat: a library that was
-# built from the sources beside it stays.
-# Usage: scripts/build-native.sh [--check]    --check builds tests/native_check.cpp with the operations and the
-#        sanitizers, into var/, and prints its path
+# 把 OCR 服務的影像運算（services/ocr/native）編譯成其程序所載入的函式庫。沒有它服務無法啟動，因此這裡失敗就等於
+# setup.sh 失敗。可安全重複執行：由旁邊原始碼建出的函式庫會保留。
+# 用法：scripts/build-native.sh [--check]    --check 會把 tests/native_check.cpp 連同運算與 sanitizer 建到 var/，並印出
+# 其路徑
 source "$(dirname "$0")/env.sh"
 cd "$ROOT/services/ocr/native"
 
 library="$ROOT/var/ocr-native.dylib"
-# the same sum as source_id() in src/pipeline/native.py. The flags are part of it: -ffp-contract, for one, changes the
-# last bit of some results
+# 與 src/pipeline/native.py 中 source_id() 相同的雜湊和。旗標也算在內：例如 -ffp-contract 就會改變某些結果的最後一個位元
 build_id="$(cat ./*.cpp ./*.h ./*.hpp ./compile_flags.txt | shasum -a 256 | cut -d' ' -f1)"
 if [ $# = 0 ] && [ -f "$library" ] && grep -q "$build_id" "$library"; then exit; fi
 
-# the Command Line Tools leave a clang++ behind that only asks to install them
+# Command Line Tools 會留下一個只會要求安裝它們的 clang++
 xcrun --find clang++ >/dev/null 2>&1 || die "no C++ compiler: run xcode-select --install, then this again"
 mkdir -p "$ROOT/var"
 flags=(@compile_flags.txt "-DOCR_BUILD_ID=\"$build_id\"")
@@ -29,6 +27,6 @@ case "${1:-}" in
 esac
 
 echo "== building the image operations (${library#"$ROOT/"})"
-# into place in one step: a process that starts meanwhile finds the old library or the new one, never half of one
+# 一步就位：此時啟動的程序看到的是舊函式庫或新函式庫，絕不會是半個
 clang++ -O3 -shared -fPIC "${flags[@]}" ./*.cpp -o "$library.new"
 mv "$library.new" "$library"

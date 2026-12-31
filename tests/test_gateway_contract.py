@@ -1,5 +1,5 @@
-"""Tests for gateway/api_contract.py. The messages are those LiteLLM 1.114.3 answered in front of a stand-in service.
-Standard library only: python3 -m unittest discover -s tests"""
+"""gateway/api_contract.py 的測試。訊息取自 LiteLLM 1.114.3 在替身服務前的回應。
+僅用標準函式庫：python3 -m unittest discover -s tests"""
 import asyncio
 import gzip
 import json
@@ -25,7 +25,7 @@ def of_litellm(message: str, status: int, **more: Any) -> dict[str, Any]:
 
 def through(status: int, body: Any, headers: dict[str, str] | None = None, path: str = "/v1/ocr",
             encoding: str = "") -> tuple[int, dict[str, str], Any]:
-    """What a caller gets when LiteLLM answers `body`: (the status, the headers, the body)."""
+    """LiteLLM 回應 `body` 時呼叫端得到什麼：(the status, the headers, the body)。"""
     raw = body if isinstance(body, bytes) else json.dumps(body).encode()
     raw = gzip.compress(raw) if encoding else raw
     given = {"content-type": "application/json", "content-length": str(len(raw)), **(headers or {}),
@@ -84,7 +84,7 @@ class Errors(unittest.TestCase):
             (429, of_litellm("Rate limit exceeded", 429), {}, "rate_limited", None, 5),
             (503, of_litellm("Worker at capacity", 503), {"retry-after": "1"}, "unavailable", None, 1),
             (408, of_litellm("Request timed out.", 408), {}, "timeout", None, None),
-            # the service is restarting: LiteLLM says 500, and it passes
+            # 服務正在重啟：LiteLLM 回 500，之後會過去
             (500, of_litellm("Connection error.", 500), {}, "unavailable", None, 5),
             (405, {"detail": "Method Not Allowed"}, {}, "invalid_request", None, None),
             (400, {"detail": {"error": "req_format: unknown"}}, {}, "invalid_request", None, None),
@@ -127,11 +127,11 @@ class Errors(unittest.TestCase):
         for status in (200, 202, 429):
             _, headers, _ = through(status, {}, {"x-litellm-call-id": "abc", "x-request-id": "of the service"})
             self.assertEqual((headers["x-request-id"], headers["x-litellm-call-id"]), ("abc", "abc"))
-        self.assertNotIn("x-request-id", through(401, {})[1])  # LiteLLM gives a refused caller none
+        self.assertNotIn("x-request-id", through(401, {})[1])  # LiteLLM 不給被拒絕的呼叫端任何一個
 
 
 class Form(dict[str, list[str]]):
-    """As Starlette's: the last of a repeated field, and `getlist` for all."""
+    """比照 Starlette：重複欄位取最後一個，`getlist` 取全部。"""
     def __getitem__(self, name: str) -> Any:
         return super().__getitem__(name)[-1]
 
@@ -153,7 +153,7 @@ class Options(unittest.TestCase):
         for extra, expected in (({"dpi": 100}, {"dpi": 100, "task": "json"}), (None, {"dpi": 300, "task": "json"})):
             given = {"model": "pp-ocr", "dpi": 300, "task": "json", "extra_body": extra}
             self.assertEqual(api_contract.with_options(given, None, self.KNOWN), {"model": "pp-ocr", "extra_body": expected})
-        given = {"model": "pp-ocr", "dpi": 300, "extra_body": "{oops"}  # LiteLLM says what is wrong with it
+        given = {"model": "pp-ocr", "dpi": 300, "extra_body": "{oops"}  # LiteLLM 會說明哪裡不對
         self.assertEqual(api_contract.with_options(given, None, self.KNOWN), given)
 
     def test_an_image_may_be_an_object(self):

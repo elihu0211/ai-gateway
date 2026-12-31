@@ -1,3 +1,3 @@
-"""The constants of pdfium that the tests read."""
+"""測試讀取的 pdfium 常數。"""
 
 FPDF_PAGEOBJ_IMAGE: int

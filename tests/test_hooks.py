@@ -1,4 +1,4 @@
-"""The checks before a commit are the checks of the `lint` job: one set of tools and versions, said twice."""
+"""commit 前的檢查就是 `lint` job 的檢查：同一套工具與版本，寫了兩次。"""
 import pathlib
 import unittest
 from typing import Any, cast

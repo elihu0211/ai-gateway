@@ -1,5 +1,4 @@
-"""The examples with a gateway whose certificate comes from an authority of its own: they trust nothing else when they
-are given its root. The client library has the same tests in test_client.py."""
+"""範例搭配自有憑證機構簽發憑證的閘道：給了根憑證後就不信任其他。用戶端函式庫的同類測試在 test_client.py。"""
 import importlib.util
 import os
 import pathlib
@@ -27,7 +26,7 @@ def load(path: pathlib.Path):
 
 
 class Examples(unittest.TestCase):
-    """SSL_CERT_FILE stands for the certificates the computer trusts, the company's own among them."""
+    """SSL_CERT_FILE 代表電腦信任的憑證，公司自己的也在其中。"""
 
     @classmethod
     def setUpClass(cls):
@@ -44,7 +43,7 @@ class Examples(unittest.TestCase):
 
     def setUp(self):
         Gateway.seen = []
-        # urllib keeps the certificates it loaded for its first call: start each test without them
+        # urllib 會保留第一次呼叫載入的憑證：每個測試開始時清掉
         for patch in (mock.patch.dict(os.environ, {"SSL_CERT_FILE": self.company}),
                       mock.patch("urllib.request._opener", None)):
             patch.start()
@@ -76,7 +75,7 @@ class Examples(unittest.TestCase):
 
 
 class ExamplesWithClientCertificate(unittest.TestCase):
-    """A gateway that asks for a certificate of the caller: the examples take one, and say when it is refused."""
+    """要求呼叫端憑證的閘道：範例接受憑證，被拒時會說明。"""
 
     @classmethod
     def setUpClass(cls):

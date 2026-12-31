@@ -1,7 +1,6 @@
-"""Stage 2: PP-OCRv6 text line detection, perspective crops, and the guards around them.
+"""第 2 階段：PP-OCRv6 文字行偵測、透視裁切，以及圍繞它們的防護。
 
-The detector finds whole lines as four-point polygons, which keeps joined handwriting and uneven
-spacing together where projection-profile segmentation would break it apart.
+偵測器以四點多邊形找出整行，能讓連筆手寫與不均勻間距保持在一起；投影剖面分割則會把它拆散。
 """
 from __future__ import annotations
 
@@ -21,19 +20,17 @@ from pipeline.versions import version_of
 
 MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 STD = np.array([0.229, 0.224, 0.225], np.float32)
-# For cv2.LUT: what (level / 255 - MEAN) / STD gives for each of the 256 levels of a pixel, so that a page is gone over
-# once and not four times. The same numbers to the last bit. The channels are those of an RGB image; the model takes
-# BGR, so the result is read with its channels the other way round
+# 供 cv2.LUT 使用：像素的 256 個階調各自的 (level / 255 - MEAN) / STD 值，讓整頁只需走一次而非四次。數值到最後一個位元
+# 都相同。通道順序是 RGB 影像的；模型接收 BGR，因此讀結果時通道倒過來
 LEVELS = np.ascontiguousarray(((np.arange(256, dtype=np.float32)[:, None] / 255 - MEAN) / STD)[:, None, ::-1])
 
-# Where the lines stand as close as the characters in them, the detector cannot tell rows from columns: its patches run
-# both ways and grow together. Pressed together from the sides, the characters of a row are closer than the rows
-TANGLED = 2.5  # times as wide as its own strokes: a line is as wide as its stroke, two joined lines three times
-SQUEEZE = (0.5, 0.4)  # of the width of the page (of the height, among columns): looked at again until none is left
-CUT = 0.6  # the probability that parts lines still joined then: what joins them is less sure than they are
-SOLVED = 0.7  # of the tangled area may be left by another look, or what was there stands
-# A page looked at larger than the detector takes at once is looked at in pieces, which share this many pixels: what
-# the model makes of a pixel depends on those around it, and next to an edge some of them are missing
+# 當行距與行內字距一樣近時，偵測器分不出列與欄：它的色塊往兩個方向延伸並長在一起。從兩側壓扁後，列中的字元比列距更近
+TANGLED = 2.5  # 自身筆劃寬度的倍數：一行寬如其筆劃，兩行黏在一起則為三倍
+SQUEEZE = (0.5, 0.4)  # 頁面寬度的比例（直欄時為高度）：反覆查看直到沒有剩下
+CUT = 0.6  # 當時分開仍相連行的機率：連接處不如行本身確定
+SOLVED = 0.7  # 另一次查看後，糾纏區域最多可剩這個比例，否則維持原狀
+# 比偵測器一次能接收的尺寸更大的頁面會分塊查看，各塊重疊這麼多像素：模型對某像素的判斷取決於周圍，靠近邊緣時部分周圍缺
+# 失
 SHARED = 128
 
 Side = Literal["width", "height"]
@@ -41,29 +38,29 @@ Side = Literal["width", "height"]
 
 @dataclass(frozen=True)
 class Patch:
-    """A connected patch of the probability map."""
+    """機率圖上的一個連通色塊。"""
 
-    outline: np.ndarray  # contour, in page coordinates
-    polygon: np.ndarray  # the line it stands for, in page coordinates
-    line: bool  # sure enough to be a line
-    tangled: bool  # rows and columns grown together, not a line
+    outline: np.ndarray  # 輪廓，頁面座標
+    polygon: np.ndarray  # 它代表的行，頁面座標
+    line: bool  # 夠確定是一行
+    tangled: bool  # 列與欄長在一起，不是一行
 
 
 def cpu_session(model: Path | bytes, threads: int) -> onnxruntime.InferenceSession:
-    """An ONNX Runtime session bound to the CPU, tuned for several processes side by side."""
+    """綁在 CPU 上的 ONNX Runtime session，為多行程並行調校。"""
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = threads
     options.inter_op_num_threads = 1
     options.execution_mode = onnxruntime.ExecutionMode.ORT_SEQUENTIAL
     options.graph_optimization_level = onnxruntime.GraphOptimizationLevel.ORT_ENABLE_ALL
-    options.enable_cpu_mem_arena = False  # otherwise one large page keeps its memory until restart
-    options.add_session_config_entry("session.intra_op.allow_spinning", "0")  # idle threads must not burn cores
+    options.enable_cpu_mem_arena = False  # 否則一個大頁面會佔住記憶體直到重新啟動
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")  # 閒置執行緒不得耗核心
     source = model if isinstance(model, bytes) else str(model)
     return onnxruntime.InferenceSession(source, options, providers=["CPUExecutionProvider"])
 
 
 def read_yaml(path: Path) -> dict[str, Any]:
-    """A model's inference.yml. It is a mapping; anything else is not a model's file."""
+    """模型的 inference.yml。它是一個 mapping；其他形式都不是模型的檔案。"""
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError(f"{path} is not a mapping")
@@ -71,13 +68,13 @@ def read_yaml(path: Path) -> dict[str, Any]:
 
 
 def infer(session: onnxruntime.InferenceSession, feed: dict[str, Any]) -> list[np.ndarray]:
-    """The outputs of one run as arrays. ONNX Runtime types an output as an array, a list, a dict or a sparse
-    tensor, and the models here give arrays; this is the one place that says so."""
+    """一次執行的輸出，以陣列表示。ONNX Runtime 把輸出型別標為 array、list、dict 或 sparse tensor，而這裡的模型給的是陣列；
+    這是唯一聲明此事之處。"""
     return [np.asarray(output) for output in session.run(None, feed)]
 
 
 class TextDetector:
-    """DB detector: probability map -> rotated boxes."""
+    """DB 偵測器：機率圖 -> 旋轉框。"""
 
     def __init__(self, folder: Path, options: DetectorOptions, threads: int, coreml: Coreml | None = None):
         shipped = read_yaml(folder / "inference.yml")["PostProcess"]
@@ -88,14 +85,14 @@ class TextDetector:
         self.max_side = options.max_side
         self.version = version_of(folder / "inference.onnx")
         self.session = cpu_session(folder / "inference.onnx", threads)
-        # a page is padded up to one of a few sizes, and the GPU reads it; larger pages and the rest stay on the CPU
+        # 頁面補白到少數幾種尺寸之一，由 GPU 讀取；更大的頁面與其他留在 CPU
         self.gpu = on_gpu(folder / "inference.onnx", self.session, [(1, 3, h, w) for h, w in coreml.det_shapes],
                           coreml) if coreml else None
-        self.last: tuple[bytes, list[np.ndarray]] | None = None  # the page asked about last, and what was found on it
+        self.last: tuple[bytes, list[np.ndarray]] | None = None  # 上次被詢問的頁面，以及在其上找到的內容
 
     def probability_map(self, pixels: np.ndarray) -> np.ndarray:
-        """The probability map of a normalised (height, width, 3) page, as large as the page. A page with a side
-        beyond `max_side` is looked at piece by piece, so that it takes no more memory than any other."""
+        """正規化 (height, width, 3) 頁面的機率圖，大小同頁面。任一邊超過 `max_side` 的頁面分塊查看，使其耗用記憶體不超過其
+        他頁面。"""
         most = -(-self.max_side // 32) * 32
         if max(pixels.shape[:2]) <= most:
             return self.looked_at(pixels)
@@ -107,27 +104,24 @@ class TextDetector:
         return whole
 
     def looked_at(self, pixels: np.ndarray) -> np.ndarray:
-        """The probability map of what the model takes at once."""
+        """模型一次能接收的範圍的機率圖。"""
         height, width = pixels.shape[:2]
         tensor = pixels.transpose(2, 0, 1)[None]
-        # a bucket more than 4 times the page costs the GPU more than the CPU saves
+        # 超過頁面 4 倍的 bucket，GPU 花費的代價高於 CPU 節省的
         bucket = self.gpu.fit(tensor.shape, waste=4.0) if self.gpu else None
         if self.gpu and bucket:
-            # zero, the mean colour, goes into the padding. Repeating the last row and column moved the boxes less on
-            # rendered pages, but a phone photo has a dark edge, and drawn out over the padding it made small text vanish
-            # with no error (measured)
+            # 零（平均色）放進補白區。重複最後一列與一欄在算繪頁面上框移動較少，但手機照片有暗邊，拉長到補白區後會讓小
+            # 字消失且沒有錯誤（實測）
             padded = np.pad(tensor, ((0, 0), (0, 0), (0, bucket[2] - height), (0, bucket[3] - width)))
             return self.gpu.run(padded)[0, 0, :height, :width]
         return infer(self.session, {self.session.get_inputs()[0].name: tensor})[0][0, 0]
 
     def __call__(self, image: np.ndarray, look: float | None = None) -> list[np.ndarray]:
-        """RGB page -> polygons (4, 2) in page coordinates, in no particular order. look: how large the page is
-        looked at, of its own size, where that is to be larger than reduction() makes it: the writing on a large
-        page may be too small to be found on it otherwise.
+        """RGB 頁面 -> 頁面座標中的多邊形 (4, 2)，順序不定。look：以其自身尺寸的多大比例查看頁面，用於需要比 reduction() 更
+        大時：否則大頁面上的字可能小到找不到。
 
-        The page asked about last is not looked at twice. Whoever checks which way up a page stands asks about the
-        same pixels as the reading that follows, unless the page is then scaled or straightened, and a look takes a
-        second. Its pixels are not kept for this, only what tells them from any others."""
+        上次詢問的頁面不會看第二次。檢查頁面哪邊朝上的程式，詢問的像素與隨後的讀取相同（除非頁面接著被縮放或扶正），而一
+        次查看需要一秒。為此不保留其像素，只保留能與其他頁面區別的資訊。"""
         scale = reduction(image.shape, self.max_side) if look is None else min(1.0, look)
         page = hashlib.sha256(np.ascontiguousarray(image)).digest() + repr((image.shape, scale)).encode()
         if self.last is None or self.last[0] != page:
@@ -137,16 +131,16 @@ class TextDetector:
                 if any(patch.tangled for patch in patches):
                     patches = untangled(patches, self.patches(image, side, squeeze, scale), image.shape)
             self.last = (page, [patch.polygon for patch in patches if patch.line])
-        return [polygon.copy() for polygon in self.last[1]]  # a caller may do with them what it likes
+        return [polygon.copy() for polygon in self.last[1]]  # 呼叫端可任意處置它們
 
     def patches(self, image: np.ndarray, side: Side = "width", squeeze: float = 1,
                 scale: float | None = None) -> list[Patch]:
-        """What the detector finds on the page with one side pressed together."""
+        """一邊壓扁後偵測器在頁面上找到的內容。"""
         height, width = image.shape[:2]
         scale = reduction(image.shape, self.max_side) if scale is None else scale
         across, down = (scale * (squeeze if side == pressed else 1) for pressed in ("width", "height"))
         size = (max(32, round(width * across / 32) * 32), max(32, round(height * down / 32) * 32))
-        pixels = cv2.LUT(cv2.resize(image, size), LEVELS)[:, :, ::-1]  # normalised, and BGR as the model expects
+        pixels = cv2.LUT(cv2.resize(image, size), LEVELS)[:, :, ::-1]  # 已正規化，且依模型期望為 BGR
         probability = self.probability_map(pixels)
         to_page = np.array([width / size[0], height / size[1]], np.float32)
         mask = (probability > self.threshold).astype(np.uint8)
@@ -158,8 +152,8 @@ class TextDetector:
         return found
 
     def outlined(self, probability: np.ndarray, mask: np.ndarray, to_page: np.ndarray) -> list[Patch]:
-        """The patches of a mask over the probability map."""
-        depth = cv2.distanceTransform(mask, cv2.DIST_L2, 3)  # half the width of a stroke, in its middle
+        """機率圖上遮罩的色塊。"""
+        depth = cv2.distanceTransform(mask, cv2.DIST_L2, 3)  # 筆劃寬度的一半，取其中段
         contours, _ = cv2.findContours(mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
         found = []
         for contour in contours[:self.max_candidates]:
@@ -174,7 +168,7 @@ class TextDetector:
             tangled = min(w, h) > TANGLED * 2 * cv2.minMaxLoc(depth[at], inside)[1]
             if not (line or tangled):
                 continue
-            grow = w * h * self.unclip / (2 * (w + h))  # DB "unclip": area * ratio / perimeter
+            grow = w * h * self.unclip / (2 * (w + h))  # DB "unclip"：面積 * 比例 / 周長
             points = cv2.boxPoints((center, (w + 2 * grow, h + 2 * grow), angle))
             outline = (contour[:, 0] * to_page).astype(np.float32)
             found.append(Patch(outline, order_corners(points * to_page), line, tangled))
@@ -182,15 +176,13 @@ class TextDetector:
 
 
 def reduction(shape: tuple[int, ...], most: int) -> float:
-    """How large a page of this shape is looked at, of its own size, by a detector that takes `most` pixels a side
-    and is told nothing else."""
+    """此形狀的頁面，以每邊接收 `most` 像素且未獲告知其他資訊的偵測器查看時，佔其自身尺寸的比例。"""
     return min(1.0, most / max(shape[:2]))
 
 
 def pieces(length: int, most: int) -> list[tuple[int, int, int, int]]:
-    """A side of `length` pixels in pieces of `most` at the most, each sharing SHARED with the next -> for every
-    piece where it starts and ends, and the part of it that is kept: up to the middle of what it shares. All of
-    them multiples of 32, as the sides are."""
+    """長 `length` 像素的邊分成最多 `most` 的片段，每片與下一片重疊 SHARED -> 每片的起訖位置，以及保留的部分：保留到重疊區
+    中點。全部是 32 的倍數，邊長亦然。"""
     if length <= most:
         return [(0, length, 0, length)]
     count = -(-(length - SHARED) // (most - SHARED))
@@ -201,12 +193,12 @@ def pieces(length: int, most: int) -> list[tuple[int, int, int, int]]:
 
 
 def direction(patches: list[Patch]) -> Side:
-    """The side of a page to press together: its width, unless what stands clear of the tangles on it is columns."""
+    """頁面要壓扁的邊：寬度，除非糾纏處之外清楚的是直欄。"""
     tangles = [(patch.outline.min(0), patch.outline.max(0)) for patch in patches if patch.tangled]
     wide = tall = 0.0
     for patch in patches:
         low, high = patch.outline.min(0), patch.outline.max(0)
-        reach = 2 * (high - low).min()  # the lines beside a tangle may run the wrong way too
+        reach = 2 * (high - low).min()  # 糾纏處旁的行也可能方向錯誤
         if patch.line and not any((low - reach < t_high).all() and (high + reach > t_low).all()
                                   for t_low, t_high in tangles):
             wide, tall = wide + float(high[0] - low[0]), tall + float(high[1] - low[1])
@@ -214,7 +206,7 @@ def direction(patches: list[Patch]) -> Side:
 
 
 def untangled(first: list[Patch], second: list[Patch], shape: tuple[int, ...]) -> list[Patch]:
-    """The first look; what is tangled in it, and all that touches that, from the second where that is better."""
+    """第一次查看；其中糾纏處及所有碰到它的部分，若第二次較好則取自第二次。"""
     ground = np.zeros(shape[:2], np.uint8)
     for patch in first + second:
         cv2.fillPoly(ground, [np.round(patch.outline).astype(np.int32)], 1)
@@ -225,7 +217,7 @@ def untangled(first: list[Patch], second: list[Patch], shape: tuple[int, ...]) -
         return int(groups[min(y, shape[0] - 1), min(x, shape[1] - 1)])
 
     def tangled(patches: list[Patch]) -> dict[int, float]:
-        """The area that is tangled in each group."""
+        """每組中糾纏的面積。"""
         areas: dict[int, float] = {}
         for patch in patches:
             if patch.tangled:
@@ -240,14 +232,14 @@ def untangled(first: list[Patch], second: list[Patch], shape: tuple[int, ...]) -
 
 
 def order_corners(points: np.ndarray) -> np.ndarray:
-    """Top left, top right, bottom right, bottom left."""
+    """左上、右上、右下、左下。"""
     total, difference = points.sum(1), np.diff(points, axis=1)[:, 0]
     return np.array([points[total.argmin()], points[difference.argmin()],
                      points[total.argmax()], points[difference.argmax()]], np.float32)
 
 
 def crop_line(image: np.ndarray, polygon: np.ndarray) -> np.ndarray:
-    """Perspective transform: the polygon straightened into an upright rectangle."""
+    """透視變換：多邊形拉直成正立矩形。"""
     top, right, bottom, left = (np.linalg.norm(polygon[i] - polygon[(i + 1) % 4]) for i in range(4))
     width, height = max(1, int(max(top, bottom))), max(1, int(max(left, right)))
     target = np.array([[0, 0], [width, 0], [width, height], [0, height]], np.float32)
@@ -255,13 +247,12 @@ def crop_line(image: np.ndarray, polygon: np.ndarray) -> np.ndarray:
                                borderMode=cv2.BORDER_REPLICATE, flags=cv2.INTER_CUBIC)
 
 
-# how far from the paper, in levels, the strokes of writing are. What only shows at the lower of the two is faint
-# writing, or the back of the sheet showing through, and who reads it has to tell which
+# 文字筆劃與紙張相差多少階調。只在兩者中較低者出現的，是淡字或紙背透出的字，由讀它的人分辨
 STROKE, FAINT = 40, 20
 
 
 def is_blank(crop: np.ndarray, level: int = STROKE) -> bool:
-    """A box with no strokes in it: flat, or with next to no dark-on-light (or light-on-dark) pixels."""
+    """沒有筆劃的框：平坦，或幾乎沒有深底淺（或淺底深）的像素。"""
     if min(crop.shape[:2]) < 4:
         return True
     gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY).astype(np.int16)
@@ -273,10 +264,9 @@ def is_vertical(crop: np.ndarray) -> bool:
 
 
 def split_wide(line: np.ndarray, max_ratio: float) -> list[np.ndarray]:
-    """Cut a horizontal line wider than max_ratio * height into pieces.
+    """把寬度超過 max_ratio * height 的水平行切段。
 
-    Each cut goes through the column with the least ink near the target position, so that it falls
-    between characters. Without this a very long line is squeezed until its strokes merge.
+    每一刀穿過目標位置附近墨最少的欄，使其落在字元之間。否則很長的行會被壓縮到筆劃黏在一起。
     """
     height, width = line.shape[:2]
     limit = max(1, int(height * max_ratio))

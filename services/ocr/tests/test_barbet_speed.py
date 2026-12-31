@@ -1,7 +1,6 @@
-"""The faster decoding of the full model gives what the unchanged code gives, to the bit.
+"""full 模型較快的解碼與未改動程式碼的結果逐位元相同。
 
-The generation loop runs against a made-up decoder. The changes to the decoder itself need its code, which comes
-with the model's files, and the Apple GPU: those tests are skipped without either.
+生成迴圈以虛構的解碼器測試。解碼器本身的改動需要它的程式碼（隨模型檔案提供）與 Apple GPU：兩者缺一時這些測試會略過。
 
     uv run --project services/ocr python -m unittest discover -s services/ocr/tests
 """
@@ -25,9 +24,9 @@ DECODER = load_config().models.sikadeer_full / "barbet"
 
 
 class ScriptedModel:
-    """Stands in for SikaDeerOCR: sample k says scripts[k] whatever it sees. An image is the number of its sample."""
+    """SikaDeerOCR 的替身：第 k 個樣本不論看到什麼都回 scripts[k]。影像就是其樣本編號。"""
 
-    generate: Any  # the loop under test
+    generate: Any  # 受測的迴圈
 
     def __init__(self, scripts: list[list[int]]):
         self.scripts = scripts
@@ -69,10 +68,10 @@ def read(generate, scripts, tasks, **options):
 
 
 class Loop(unittest.TestCase):
-    scripts = [[5, 6, 7, EOS],  # ends early
-               [10 + n % 17 for n in range(20)] + [EOS],  # ends late
-               [3, 4] + [8, 9] * 40,  # repeats itself
-               [11 + n % 13 for n in range(60)]]  # never ends: the limit does
+    scripts = [[5, 6, 7, EOS],  # 提早結束
+               [10 + n % 17 for n in range(20)] + [EOS],  # 較晚結束
+               [3, 4] + [8, 9] * 40,  # 自我重複
+               [11 + n % 13 for n in range(60)]]  # 永不結束：由上限結束
 
     def same(self, scripts, tasks, **options):
         texts, info, model = read(barbet_speed._generate, scripts, tasks, **options)
@@ -97,7 +96,7 @@ class Loop(unittest.TestCase):
 @unittest.skipUnless((DECODER / "modeling_barbet.py").is_file() and torch.backends.mps.is_available(),
                      "needs the full model's decoder code and the Apple GPU")
 class Decoder(unittest.TestCase):
-    """A small decoder of the same code with random weights: a prompt, more of a prompt, then single steps."""
+    """同一程式碼、隨機權重的小型解碼器：一個 prompt、再一段 prompt，然後逐步解碼。"""
 
     def passes(self, model) -> list[torch.Tensor]:
         inputs = torch.randn(2, 77 + 40, 64, generator=torch.Generator().manual_seed(1)).to("mps", torch.bfloat16)
@@ -123,7 +122,7 @@ class Decoder(unittest.TestCase):
             intermediate_size=96, num_hidden_layers=4, num_attention_heads=4, num_key_value_heads=2, head_dim=16,
             global_attention_layers=[0, 2], mamba_layers=[1, 3], mamba_d_state=8)
         llm = AutoModelForCausalLM.from_config(shape, trust_remote_code=True)
-        for parameter in llm.parameters():  # a new decoder's scales and biases are 0 or 1, which would hide rounding
+        for parameter in llm.parameters():  # 新解碼器的 scale 與 bias 是 0 或 1，會掩蓋捨入差異
             if parameter.dim() == 1:
                 torch.nn.init.uniform_(parameter, 0.5, 1.5)
         llm.to(torch.bfloat16).to("mps").eval()

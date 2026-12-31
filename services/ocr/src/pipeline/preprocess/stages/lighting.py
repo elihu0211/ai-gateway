@@ -1,4 +1,4 @@
-"""The light on a page: levels spread over the whole range, and uneven light flattened."""
+"""頁面的光線：把階調展開到完整範圍，並攤平不均勻的光線。"""
 from __future__ import annotations
 
 import cv2
@@ -15,7 +15,7 @@ STEP = 2
 
 
 def full_range(image: np.ndarray) -> np.ndarray:
-    """Spread a low-range faded/dark RGB page across [0, 255]; return clean/blank pages untouched."""
+    """把階調範圍窄的褪色／偏暗 RGB 頁面展開到 [0, 255]；乾淨或空白頁面原樣回傳。"""
     if min(image.shape[:2]) < 2 * STEP:
         return image
     gray = cv2.cvtColor(
@@ -32,7 +32,7 @@ def full_range(image: np.ndarray) -> np.ndarray:
 
 
 def normalize_illumination(image: np.ndarray) -> np.ndarray:
-    """Flatten uneven lighting, mobile camera shadows, or spine shading."""
+    """攤平不均勻的光線、手機相機陰影或裝訂處陰影。"""
     height, width = image.shape[:2]
     if min(height, width) < 64:
         return image

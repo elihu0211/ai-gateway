@@ -15,7 +15,7 @@ arbitrate = Arbitrator(cast("Any", OPTIONS), frozenset("重量公斤車號已己
 
 
 def line(text, confidence=0.99, **at):
-    """A reading; `at` overrides the confidence of single positions, as p2=0.3."""
+    """一個讀取結果；`at` 覆寫單一位置的信心值，例如 p2=0.3。"""
     scores = [confidence] * len(text)
     for key, value in at.items():
         scores[int(key[1:])] = value
@@ -114,7 +114,7 @@ class ThirdReader(unittest.TestCase):
         self.assertNotIn("sikadeer_decoder", result["lines"][0]["readings"])
 
     def test_a_line_under_a_stamp_stays_for_a_person(self):
-        """Two readers that agree may both have missed what the stamp hides."""
+        """兩個一致的讀取器，可能都漏掉了印章蓋住的東西。"""
         lines = [{"text": "王小明", "marked": "王小明", "status": AGREED, "stamp": stamp} for stamp in ("over", "text", None)]
         result = finalise({"lines": lines})
         self.assertEqual(([line["status"] for line in result["lines"]], result["review"]), ([REVIEW, AGREED, AGREED], 1))

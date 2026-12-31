@@ -1,6 +1,6 @@
-"""What scripts/service.sh leaves behind when the services go, and the advice of scripts/healthcheck.sh.
+"""scripts/service.sh 移除服務後留下什麼，以及 scripts/healthcheck.sh 的建議。
 
-Everything points at a temporary folder: no LaunchAgent, no real documents. The macOS tools are stubs.
+一切指向暫存資料夾：沒有 LaunchAgent、沒有真實文件。macOS 工具為替身。
 """
 import os
 import shutil
@@ -69,7 +69,7 @@ class Uninstall(Scripts):
 class Advice(Scripts):
     def setUp(self):
         super().setUp()
-        # a checkout without services, whose env.sh puts gateway/.venv/bin first in PATH
+        # 沒有服務的 checkout，其 env.sh 把 gateway/.venv/bin 放在 PATH 最前面
         for name in ("env.sh", "healthcheck.sh"):
             self.write(self.tmp / "scripts" / name, (ROOT / "scripts" / name).read_text())
         self.write(self.tmp / "config/defaults.env", (ROOT / "config/defaults.env").read_text())
@@ -82,7 +82,7 @@ class Advice(Scripts):
         path.chmod(0o755)
 
     def check(self, filevault, backup, sleep, open_to="nobody"):
-        # open_to: the connection that PostgreSQL takes without a password
+        # open_to：PostgreSQL 免密碼接受的連線
         takes = f'[ "$PGPASSFILE" = /dev/null ] && [ -z "${{PGPASSWORD:-}}" ] && case "$*" in *{open_to}*) exit 0 ;; esac; exit 2'
         for name, body in (("curl", ""), ("psql", takes), ("fdesetup", f"exit {filevault}"), ("tmutil", f"echo '[{backup}]  x'"),
                            ("pmset", f"echo ' displaysleep 10'; echo ' sleep                {sleep} (sleep prevented by x)'")):
@@ -99,7 +99,7 @@ class Advice(Scripts):
             self.assertIn(word, output)
 
     def test_a_database_that_asks_no_password_is_named(self):
-        # as the superuser over TCP, as the gateway over TCP, and as the gateway over the socket
+        # 經 TCP 以超級使用者、經 TCP 以閘道身分、經 socket 以閘道身分
         for open_to in ('"-h 127.0.0.1 -U "*" -d postgres "', '"-h 127.0.0.1 -U litellm "', '"-w -U litellm "'):
             code, output = self.check(0, "Excluded", 0, open_to)
             self.assertEqual((code, output.count("warning:")), (0, 1), f"{open_to}: {output}")
@@ -107,15 +107,14 @@ class Advice(Scripts):
 
 
 class Weights(Scripts):
-    """services/ocr/fetch.sh in a checkout of its own, with stand-ins for curl, the Keychain and the hashes."""
+    """在獨立 checkout 中的 services/ocr/fetch.sh，curl、Keychain 與雜湊用替身。"""
 
     def setUp(self):
         super().setUp()
         for name in ("scripts/env.sh", "config/defaults.env", "services/ocr/fetch.sh"):
             self.write(name, (ROOT / name).read_text())
         self.write("services/ocr/.venv/bin/python", '#!/bin/bash\necho "$HOME/models/$2"\n')
-        # writes what was asked for, with a list of one file in place of the full model's list; REFUSED is a repository
-        # without access. What it was called with goes to a log
+        # 寫出要求的東西，以單一檔案清單取代 full 模型的清單；REFUSED 是沒有存取權的 repository。呼叫參數記到日誌
         self.write("gateway/.venv/bin/curl", """#!/bin/bash
 echo "$*" >>"$HOME/curl.log"
 while [ $# -gt 1 ]; do [ "$1" != -o ] || out="$2"; shift; done
@@ -141,7 +140,7 @@ case "$1" in */SHA256SUMS) echo "00  barbet/model.py" ;; *) echo x ;; esac >"$ou
             self.assertTrue((self.tmp / "models" / name).is_file(), name)
         self.assertNotIn("hf_invented", (self.tmp / "curl.log").read_text() + output)
         (self.tmp / "curl.log").unlink()
-        self.assertEqual(self.fetch(), (0, ""))  # all of it is there: neither a download nor a token
+        self.assertEqual(self.fetch(), (0, ""))  # 全部都在：不下載也不需要 token
         self.assertFalse((self.tmp / "curl.log").exists())
 
     def test_a_missing_model_fails_the_installation_and_is_named(self):

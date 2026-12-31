@@ -1,13 +1,12 @@
-"""De-identification service with an OpenAI-compatible interface: the model `redact`.
+"""OpenAI 相容介面的去識別化服務：模型 `redact`。
 
-An image or a PDF goes in; the same page comes out with personal data painted over, and a list of what was
-painted and where (never what it said). A PDF is read page by page and rebuilt from the painted pictures, so
-its text layer does not come along. The page is read by the OCR service on this machine, the data is found in
-the text by rules and checksums (names without a label by Apple's on-device model), and what is not text (seals, pictures, faces, barcodes) by the layout model
-and Apple Vision. Worker processes do the work, so a hung job is killed without disturbing the others.
+傳入影像或 PDF；回傳同一頁面，個資已塗掉，並附塗了什麼、在哪裡的清單（絕不含原文）。PDF 逐頁讀取，再由塗過
+的圖片重建，所以文字層不會帶過來。頁面由本機的 OCR 服務讀取，資料由規則與檢查碼在文字中找出（沒有標籤的姓名
+由 Apple 裝置端模型找），非文字內容（印章、圖片、人臉、條碼）由版面模型與 Apple Vision 找出。工作由 worker
+程序執行，所以卡住的工作可直接終止而不影響其他工作。
 
-A request takes its place before any pixel is decoded, so an overloaded service answers 429 at once.
-Neither pages nor findings are logged.
+請求在任何像素解碼前就先占位，因此超載的服務立刻回 429。
+頁面與找到的內容都不記錄。
 """
 import asyncio
 import base64
@@ -46,16 +45,16 @@ MODEL = "redact"
 
 
 settings = load(Redact)
-# a worker waits for the OCR service while it holds a page, so there are more of them than cores would need
+# worker 持有頁面時要等 OCR 服務，所以數量比核心數需要的多
 WORKERS = settings.redact_workers or min(4, max(1, performance_cores() // 2))
 QUEUE = settings.redact_queue
 JOB_TIMEOUT = settings.redact_job_timeout
-# MB one worker may take before it is replaced; 0 is no limit
+# 單一 worker 超過多少 MB 就替換；0 表示不限
 MEMORY = settings.redact_max_memory_mb
 MAX_BODY = settings.redact_max_body_mb * MB
 
 class Runner(Protocol):
-    """What the service needs of its pool of worker processes: aigw.queueing.WorkerPool is one."""
+    """服務對其 worker 程序池的需求：aigw.queueing.WorkerPool 就是一種。"""
 
     async def run(self, function: Callable[[jobs.Job], jobs.Answer], payload: jobs.Job, *,
                   wanted: Callable[[], Awaitable[bool]] | None = None,
@@ -68,8 +67,7 @@ class Runner(Protocol):
 
 
 class Unstarted:
-    """The pool until the service starts: it has no workers, and no job reaches it, because the lane is only
-    opened in `lifespan`."""
+    """服務啟動前的 pool：沒有 worker，也不會有工作到它，因為 lane 到 `lifespan` 才開放。"""
 
     async def run(self, function: Callable[[jobs.Job], jobs.Answer], payload: jobs.Job, *,
                   wanted: Callable[[], Awaitable[bool]] | None = None,
@@ -90,7 +88,7 @@ class State(TypedDict):
 
 
 state = State(lane=Lane(WORKERS, QUEUE), pool=Unstarted())
-# the queue counts requests; this counts their bytes, before they are read
+# 佇列計算請求數；這個在讀取前計算它們的位元組
 bodies = Bodies(MAX_BODY, settings.redact_body_budget_mb * MB)
 
 
@@ -110,19 +108,19 @@ class ChatRequest(BaseModel):
     messages: list[Message]
     stream: bool = False
     stream_options: dict[str, Any] | None = None  # include_usage
-    # in extra_body with the OpenAI SDK
-    entities: list[str] | None = None  # kinds of text to find; omitted: all of redaction.ENTITIES; []: none
-    visual: list[str] = []  # what is not text, from redaction.VISUAL
+    # 用 OpenAI SDK 時放在 extra_body
+    entities: list[str] | None = None  # 要找的文字種類；省略：redaction.ENTITIES 全部；[]：不找
+    visual: list[str] = []  # 非文字內容，取自 redaction.VISUAL
     ocr_model: Literal["pp-ocr", "hybrid-ocr", "apple-vision"] = "pp-ocr"
-    mask_review: bool = False  # hybrid-ocr: paint every line it left marked for review
-    pad: int = 4  # pixels added around every box, 0 to 64
-    fill: str = "black"  # how a box is erased: redaction.FILLS, or #RRGGBB
-    dpi: int | None = None  # PDF only: the resolution its pages are rendered at, 72 to 300
-    dry_run: bool = False  # only find: no image in the answer
+    mask_review: bool = False  # hybrid-ocr：把它標記待覆核的每一行塗掉
+    pad: int = 4  # 每個框四周加的像素，0 到 64
+    fill: str = "black"  # 框怎麼抹：redaction.FILLS，或 #RRGGBB
+    dpi: int | None = None  # 僅 PDF：頁面渲染解析度，72 到 300
+    dry_run: bool = False  # 只找：回應中沒有影像
 
 
 class RedactRequest(BaseModel):
-    """POST /v1/redact: the fields of a chat request, with the page or PDF as `file`."""
+    """POST /v1/redact：chat 請求的欄位，頁面或 PDF 放在 `file`。"""
     file: str
     entities: list[str] | None = None
     visual: list[str] = []
@@ -140,12 +138,12 @@ class RedactRequest(BaseModel):
 
 
 async def read_body(request: Request, place: Place) -> bytes:
-    """The body, up to the size limit."""
+    """主體，讀到大小上限為止。"""
     chunks: list[bytes] = []
     size = 0
     async for chunk in request.stream():
         size += len(chunk)
-        # past the limit, keep reading and discard: answering early only shows the caller a broken pipe
+        # 超過上限後繼續讀並丟棄：提早回應只會讓呼叫端看到 broken pipe
         if size <= MAX_BODY:
             chunks.append(chunk)
         else:
@@ -162,7 +160,7 @@ def invalid_fields(error: ValidationError) -> HTTPException:
 
 
 async def read_request[Body: BaseModel](request: Request, place: Place, kind: type[Body]) -> Body:
-    """Read the body with a size limit, then parse it off the event loop."""
+    """在大小限制內讀取主體，再於事件迴圈之外解析。"""
     body = await read_body(request, place)
     try:
         return await asyncio.to_thread(kind.model_validate_json, body)
@@ -171,7 +169,7 @@ async def read_request[Body: BaseModel](request: Request, place: Place, kind: ty
 
 
 def plan_of(body: ChatRequest) -> jobs.Job:
-    """The job a request asks for, or an HTTP error naming what is wrong with it."""
+    """請求所要求的工作，或指出問題的 HTTP 錯誤。"""
     urls = [
         url for message in body.messages if isinstance(message.content, list)
         for part in message.content if part.type == "image_url" and part.image_url
@@ -214,7 +212,7 @@ app = FastAPI(title="redact-service", version="1.0.0", lifespan=lifespan)
 
 
 def error_response(status: int, message: str, headers: Mapping[str, str] | None = None) -> JSONResponse:
-    """OpenAI error shape: it is the only part of an error the gateway passes on."""
+    """OpenAI 的錯誤格式：閘道只傳遞錯誤中的這一部分。"""
     body, sent = errors.answer(status, message, headers)
     return JSONResponse(body, status_code=status, headers=sent)
 
@@ -281,7 +279,7 @@ async def chat_completions(request: Request) -> dict[str, Any] | StreamingRespon
 
 @app.post("/v1/redact")
 async def redact_document(request: Request) -> dict[str, Any]:
-    """The same work as the chat endpoint, answered as a document.v1 object instead of a string inside a message."""
+    """和 chat 端點做同樣的工作，以 document.v1 物件回應，而不是訊息中的字串。"""
     async with bodies.admit(request) as place:
         if upload.is_multipart(request.headers):
             fields, data = await upload.read_form(request.scope, await read_body(request, place), ("entities", "visual"))
@@ -317,5 +315,5 @@ async def answer(body: ChatRequest, request: Request) -> dict[str, Any]:
             priority=priority_from_headers(request.headers),
             max_wait=settings.redact_queue_max_wait,
         )
-    # one JSON document: the painted image as a data URI, and what was painted
+    # 一份 JSON 文件：塗過的影像（data URI），以及塗了什麼
     return completions.completion(MODEL, json.dumps(result))

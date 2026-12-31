@@ -1,15 +1,12 @@
-"""Erase a box so that it looks like blank paper: what is under it is replaced by what is around it.
+"""抹掉一個框，使它看起來像空白紙：框下的內容以周圍的內容取代。
 
-Nothing of the old pixels is kept, and nothing of them is used to make the new ones: the paper is sampled from a
-margin around the box, leaving out every box that is being erased, so a neighbouring field is never smeared in.
-Flat paper is filled with its own colour; a textured or shaded background is filled by OpenCV's Telea inpainting,
-which carries the surroundings inwards. A black box tells the next reader of the page that something was removed
-and where; this does not, and it leaves a form's lines and cells for the OCR that follows to read around.
+舊像素一點都不保留，也不用來產生新像素：紙張取樣自框周圍的邊緣區，並排除所有正在抹除的框，所以相鄰欄位絕不
+會被抹進來。平整的紙用它自己的顏色填滿；有紋理或陰影的背景由 OpenCV 的 Telea 修補填滿，把周圍向內延伸。
+黑框會告訴下一個讀頁面的人那裡移除過東西、在哪裡；這個不會，而且保留表單的線與格子，讓之後的 OCR 能繞著讀。
 
-Two things are done so that nothing shows where the box was. The faint ripple that a JPEG leaves around a stroke
-reaches a few pixels beyond any box that fits the stroke, and as a shadow of the characters it would stay: the
-pixels around a box that are a little off the paper's brightness, and are reached from the box without crossing
-ink, are made paper too. And the table lines that go across a box are not touched: the caller says which they are.
+為了不露出框的位置做了兩件事。JPEG 在筆畫周圍留下的淡波紋，會超出任何貼合筆畫的框幾個像素，若留下就像字的
+陰影：框周圍略偏離紙張亮度、且從框不穿過墨跡就能到達的像素，也改成紙。穿過框的表格線則不動：由呼叫端指出
+是哪些。
 """
 from __future__ import annotations
 
@@ -19,22 +16,21 @@ from PIL import Image
 
 from redaction.shapes import Box, Mask
 
-RING = 8  # pixels of margin sampled around a box
-MIN_SAMPLE = 24  # fewer paper pixels than this around a box and the whole page is sampled instead
-FLAT = 3  # the paper counts as flat up to this spread (interquartile range) of its brightness
-INK = 40  # a pixel this much darker or lighter than the paper is ink, not paper
-RADIUS = 5  # neighbourhood of Telea inpainting, in pixels
-LARGE = 200_000  # a hole bigger than this many pixels is filled flat, as inpainting a photo smears it anyway
-FRINGE = 4  # how far beyond a box the ripple of a stroke is taken out, in pixels
-FAINT = 8  # a pixel this far off the paper, and less than INK, is ripple; and at least this many times the grain...
-GRAIN = 3.0  # ...(standard deviations of the paper's brightness), so that the paper's own texture is left as it is
-SHIELD = 2  # pixels around ink that are not taken for ripple: they are the soft edge of that ink
+RING = 8  # 框周圍取樣的邊緣像素寬度
+MIN_SAMPLE = 24  # 框周圍紙張像素少於此值時，改取樣整頁
+FLAT = 3  # 亮度離散度（四分位距）在此值以內視為平整紙張
+INK = 40  # 比紙暗或亮這麼多的像素是墨跡，不是紙
+RADIUS = 5  # Telea 修補的鄰域大小（像素）
+LARGE = 200_000  # 大於這麼多像素的洞直接平塗，因為修補照片本來就會糊
+FRINGE = 4  # 超出框多遠範圍內的筆畫波紋會清掉（像素）
+FAINT = 8  # 偏離紙這麼多且小於 INK 的像素是波紋；而且至少是顆粒度的這麼多倍...
+GRAIN = 3.0  # ...（紙張亮度的標準差），使紙本身的紋理保持原樣
+SHIELD = 2  # 墨跡周圍不當作波紋的像素數：它們是墨跡的柔邊
 
 
 def fringe(bright: np.ndarray, hole: Mask, box: Box, level: float, limit: float, lines: Mask | None) -> Mask:
-    """The pixels within FRINGE of `box` that are ripple: off the paper's brightness by more than `limit`, but not ink
-    (or the edge of it), and reached from the box without going through ink. `box` is in the coordinates of the arrays,
-    which are a window of the page; `hole` has every box that is being erased, this one too."""
+    """`box` 的 FRINGE 範圍內屬於波紋的像素：偏離紙張亮度超過 `limit`，但不是墨（或其邊緣），且從框不經過墨
+    就能到達。`box` 使用陣列座標（頁面的一個窗口）；`hole` 含所有正在抹除的框，包含本框。"""
     height, width = bright.shape
     x0, y0, x1, y1 = box
     off = np.abs(bright.astype(np.int16) - level)
@@ -47,14 +43,13 @@ def fringe(bright: np.ndarray, hole: Mask, box: Box, level: float, limit: float,
     open_ground = (near & ~shield & ~hole) | inside
     _, labels = cv2.connectedComponents(open_ground.astype(np.uint8), connectivity=4)
     touching = np.unique(labels[inside])
-    reached = np.isin(labels, touching[touching > 0])  # the ground that is joined to the box
+    reached = np.isin(labels, touching[touching > 0])  # 與框相連的底
     return reached & ~inside & (off > limit) & (off <= INK)
 
 
 def erase(image: Image.Image, boxes: list[Box], table: Mask | None = None, lines: Mask | None = None) -> Image.Image:
-    """A new image with the boxes made to look like the paper around them. Built from pixels alone, as `paint` is.
-    The pixels `table` marks, the table lines that cross a box, are not changed; `lines` are all the table lines of
-    the page, which the ripple around a box is not taken out of."""
+    """回傳框看起來像周圍紙張的新影像。和 `paint` 一樣只由像素建立。`table` 標記的像素（穿過框的表格線）不
+    改動；`lines` 是頁面所有表格線，框周圍清波紋時不清它們。"""
     source = np.asarray(image.convert("RGB"))
     height, width = source.shape[:2]
     clipped = [(max(0, x0), max(0, y0), min(width, x1), min(height, y1)) for x0, y0, x1, y1 in boxes]
@@ -67,7 +62,7 @@ def erase(image: Image.Image, boxes: list[Box], table: Mask | None = None, lines
         return Image.fromarray(out)
 
     bright = cv2.cvtColor(source, cv2.COLOR_RGB2GRAY)
-    page = source[~hole]  # every pixel that is not going to be erased, for a box with no paper around it
+    page = source[~hole]  # 所有不會被抹除的像素，用於周圍沒有紙的框
     page_colour = np.median(page, axis=0) if len(page) else np.array([255, 255, 255])
 
     for x0, y0, x1, y1 in clipped:
@@ -80,7 +75,7 @@ def erase(image: Image.Image, boxes: list[Box], table: Mask | None = None, lines
         sample = bright[ry0:ry1, rx0:rx1][keep]
         low, high = np.percentile(sample, (25, 75))
         level = float(np.median(sample))
-        # the ripple around the box, which is made paper as well (and is never what a table line is made of)
+        # 框周圍的波紋，一併改成紙（表格線絕不是由它構成）
         ripple = fringe(bright[ry0:ry1, rx0:rx1], hole[ry0:ry1, rx0:rx1], (x0 - rx0, y0 - ry0, x1 - rx0, y1 - ry0),
                         level, max(FAINT, GRAIN * float(high - low) / 1.349),
                         None if lines is None else lines[ry0:ry1, rx0:rx1])
@@ -88,8 +83,8 @@ def erase(image: Image.Image, boxes: list[Box], table: Mask | None = None, lines
             out[y0:y1, x0:x1] = np.median(around, axis=0)
             out[ry0:ry1, rx0:rx1][ripple] = np.median(around, axis=0)
             continue
-        # textured paper: inpaint from the margin. Every box is a hole so that no erased pixel is used, and so is every
-        # stroke of ink in the margin, such as the line of a table, which would otherwise be carried into the hole
+        # 有紋理的紙：從邊緣區修補。每個框都算洞，讓被抹的像素不被使用；邊緣區的每一筆墨跡也算洞，
+        # 例如表格線，否則會被帶進洞裡
         margin = RING + RADIUS
         cx0, cy0, cx1, cy1 = max(0, x0 - margin), max(0, y0 - margin), min(width, x1 + margin), min(height, y1 + margin)
         crop_bright = bright[cy0:cy1, cx0:cx1].astype(np.int16)

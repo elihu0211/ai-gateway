@@ -1,7 +1,6 @@
-"""Pure OpenCV checkbox detection for structured forms (zero LLM).
+"""表單等結構化文件的純 OpenCV 核取方塊偵測（不用 LLM）。
 
-Detects square form checkboxes, deduplicates inner/outer contours, and classifies each box as
-checked / unchecked based on interior ink fill ratio. Ambiguous faint marks are flagged for review.
+偵測方形表單核取方塊，去除內外輪廓重複，依內部墨跡填滿比例分類為已勾／未勾。模糊不明的淡記號標記待複核。
 """
 from __future__ import annotations
 
@@ -31,7 +30,7 @@ def _contains_center(outer: tuple[int, int, int, int], inner: tuple[int, int, in
 
 
 def _nms(boxes: list[tuple[int, int, int, int]], threshold: float = 0.5) -> list[tuple[int, int, int, int]]:
-    """Keep the outer (larger) box when inner and outer contours of the same checkbox overlap."""
+    """同一核取方塊的內外輪廓重疊時，保留外層（較大）的框。"""
     ordered = sorted(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]), reverse=True)
     kept: list[tuple[int, int, int, int]] = []
     for box in ordered:
@@ -47,7 +46,7 @@ def detect_checkboxes(
     max_size: int = 56,
     check_threshold: float = 0.12,
 ) -> list[dict[str, Any]]:
-    """Detect square checkboxes in an RGB uint8 page and return them in reading order."""
+    """在 RGB uint8 頁面上偵測方形核取方塊，依閱讀順序回傳。"""
     if min(image.shape[:2]) < min_size:
         return []
     gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)

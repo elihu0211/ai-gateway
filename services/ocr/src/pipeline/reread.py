@@ -1,12 +1,9 @@
-"""A second look at the lines under a stamp that PP-OCRv6 is unsure of: the same crop, a little narrower and a little
-softer.
+"""對 PP-OCRv6 沒把握的印章下行再看一次：相同裁切圖，稍窄一點、稍柔一點。
 
-A character written wide apart is read as two (明 as 日明), and so on: which way it falls hangs on small things, among
-them the width of the line. So a doubtful line is read three more times, and the reading that comes up most often is
-taken. One that comes up once never replaces the first. How often that helps: docs/zh-TW/ocr-evaluation.md.
+寬間距寫的字被讀成兩個（明 成 日明）等等：倒向哪邊取決於小事，包括行寬。因此可疑行再讀三次，取出現最多次的讀法。只出現一
+次的永不取代第一次。多常有幫助：docs/zh-TW/ocr-evaluation.md。
 
-Not for other lines: a narrower line can also lose a character, and only a line under a stamp is always for a person to
-check.
+不用於其他行：較窄的行也可能掉字，而只有印章下的行一定交人檢查。
 """
 from __future__ import annotations
 
@@ -18,9 +15,9 @@ import numpy as np
 
 from recognizers.base import LineRead
 
-DOUBTFUL = 0.7  # the confidence below which a line is read again
+DOUBTFUL = 0.7  # 低於此信心值的行再讀一次
 WIDTHS = (0.9, 0.8)
-SOFT = 1 / 70  # sigma of the blur, of the height of the line
+SOFT = 1 / 70  # 模糊的 sigma，占行高比例
 
 
 def _variants(crop: np.ndarray) -> list[np.ndarray]:
@@ -31,8 +28,7 @@ def _variants(crop: np.ndarray) -> list[np.ndarray]:
 
 
 def settle(first: LineRead, others: Sequence[LineRead]) -> LineRead:
-    """The reading most of them agree on, the surer ones between two that come up equally often. It is as doubtful as the
-    first one was, so that the line is still marked for a person."""
+    """多數一致的讀法，出現次數相同時取較有把握者。其可疑程度同第一次，使該行仍標記給人。"""
     votes: dict[str, list[LineRead]] = {}
     for reading in (first, *others):
         if reading.text.strip():
@@ -48,8 +44,7 @@ def settle(first: LineRead, others: Sequence[LineRead]) -> LineRead:
 
 def reread(crops: Sequence[np.ndarray], readings: Sequence[LineRead], among: Sequence[int],
            read: Callable[[list[np.ndarray]], list[LineRead]]) -> list[LineRead]:
-    """Horizontal line images and what was read in them -> the same readings, the doubtful ones `among` them settled by
-    a vote."""
+    """水平行影像與讀到的內容 -> 相同讀法，其中 `among` 的可疑者以投票裁定。"""
     out = list(readings)
     doubtful = [at for at in among if len(readings[at].text) > 1 and readings[at].confidence < DOUBTFUL]
     if not doubtful:

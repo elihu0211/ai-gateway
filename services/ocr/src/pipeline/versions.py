@@ -1,8 +1,6 @@
-"""Which weights did a reading: each model is named by the start of the SHA-256 of the file it was loaded from.
-Standard library only.
+"""某次讀取用了哪些權重：每個模型以其載入檔案的 SHA-256 開頭命名。僅用標準函式庫。
 
-A hash needs no table of releases and cannot name the wrong one: a file that services/ocr/fetch.sh downloaded gives the
-hash written there, and weights of one's own give theirs.
+雜湊不需要發行表格且不會指錯：services/ocr/fetch.sh 下載的檔案給出那裡寫的雜湊，自有權重給出自己的。
 """
 from __future__ import annotations
 
@@ -11,7 +9,7 @@ from pathlib import Path
 
 
 def version_of(weights: Path) -> str | None:
-    """"sha256:" and 12 hex digits, or None when the file cannot be read: no version is better than a wrong one."""
+    """ "sha256:" 加 12 個十六進位數字，檔案無法讀取時為 None：沒有版本勝過錯的版本。"""
     try:
         with weights.open("rb") as file:
             return "sha256:" + hashlib.file_digest(file, "sha256").hexdigest()[:12]

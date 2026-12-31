@@ -1,4 +1,4 @@
-"""Scanner flatbed/ADF dark border trimming stage."""
+"""掃描器平台／ADF 深色邊框裁切階段。"""
 from __future__ import annotations
 
 import cv2
@@ -14,7 +14,7 @@ def trim_borders(
     max_ratio: float = 0.08,
     dark_threshold: float = 40.0,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Trim thick dark flatbed/ADF scanner borders around the outer edges of a page."""
+    """裁掉頁面外緣粗厚的平台／ADF 掃描深色邊框。"""
     identity = np.eye(3, dtype=np.float64)
     height, width = image.shape[:2]
     if min(height, width) < 128:

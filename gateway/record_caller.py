@@ -1,8 +1,8 @@
-"""Puts the address of the caller in the usage record of every request, as LiteLLM does for a chat request by itself.
+"""把呼叫端位址寫進每個請求的用量紀錄，就像 LiteLLM 自己對 chat 請求所做的那樣。
 
-A successful `/v1/ocr` lost it: LiteLLM notes the address under `metadata`, keeps the record from `litellm_metadata`
-and carries only the fields of the key from one to the other. `/v1/documents` never had it, and took one that the
-caller wrote in the body for it. gateway/run.sh has LiteLLM run `install` while a worker starts, before it answers.
+成功的 `/v1/ocr` 會遺失它：LiteLLM 把位址記在 `metadata`，紀錄卻取自 `litellm_metadata`，兩者之間只搬金鑰的
+欄位。`/v1/documents` 從來沒有位址，還會採用呼叫端自己寫在主體裡的值。gateway/run.sh 讓 LiteLLM 在 worker
+啟動時、回應任何請求前執行 `install`。
 """
 import inspect
 import sys
@@ -13,7 +13,7 @@ FIELD = "requester_ip_address"
 
 
 def expect(function: Callable[..., Any], *names: str) -> inspect.Signature:
-    """The signature of `function`, or an error at startup when a new LiteLLM no longer takes `names`."""
+    """`function` 的簽章；新版 LiteLLM 不再接受 `names` 時，啟動時就報錯。"""
     signature = inspect.signature(function)
     if not set(names) <= signature.parameters.keys():
         raise RuntimeError(f"LiteLLM's {function.__name__} has changed: usage records would lose the caller's address")
@@ -21,7 +21,7 @@ def expect(function: Callable[..., Any], *names: str) -> inspect.Signature:
 
 
 def carry_address(helpers: Any) -> None:
-    """For `/v1/ocr`. What the gateway noted replaces what the caller may have written in `litellm_metadata`."""
+    """用於 `/v1/ocr`。閘道記下的值取代呼叫端可能寫在 `litellm_metadata` 的值。"""
     merge = helpers.add_missing_spend_metadata_to_litellm_metadata
     expect(merge, "litellm_metadata", "metadata")
 
@@ -35,7 +35,7 @@ def carry_address(helpers: Any) -> None:
 
 
 def note_address(endpoints: Any) -> None:
-    """For `/v1/documents`. `request.client` is what LiteLLM itself records for the other routes."""
+    """用於 `/v1/documents`。`request.client` 是 LiteLLM 自己為其他路由記錄的值。"""
     prepare = endpoints.init_kwargs_for_pass_through_endpoint
     signature = expect(prepare, "request")
 
@@ -49,8 +49,8 @@ def note_address(endpoints: Any) -> None:
 
 
 def keep_in_failures(module: Any) -> None:
-    """For a `/v1/documents` request that failed: its record is made from the top of the request, where the body of the
-    caller also is, and not from what `note_address` filled in."""
+    """用於失敗的 `/v1/documents` 請求：它的紀錄取自請求最上層（呼叫端的主體也在那裡），而不是 `note_address`
+    填入的內容。"""
     build = module._build_passthrough_failure_request_payload
     signature = expect(build, "parsed_body", "kwargs")
 

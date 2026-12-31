@@ -1,38 +1,38 @@
-# What the de-identification service looks for in text. This file is data: detect.py is the engine that reads it.
+# 去識別化服務在文字中找什麼。本檔是資料：讀它的引擎是 detect.py。
 #
-# To add to it, point REDACT_RULES_FILE at a file of the same shape. Its rule tables come after these, the list of
-# field names is joined to these, and a [checksum.<name>] is a new name; nothing here is replaced or removed. A bad
-# rule stops the service at start, naming the file and the number of the rule, rather than being skipped.
+# 要擴充時，把 REDACT_RULES_FILE 指向同樣結構的檔案。它的規則 table 排在本檔之後，欄位名稱清單與本檔的合併，
+# [checksum.<name>] 是新名稱；這裡的內容不會被取代或移除。錯誤的規則會讓服務啟動時停下，並指出檔案與規則
+# 編號，而不是跳過。
 #
-# Every [[rule]] has a `kind` (what a caller asks for in `entities`) and a `detector`:
-#   pattern       `pattern` is a regular expression; a group in it is the part to erase, so a label can stay.
-#                 `check`, if given, is a validator the text of the group has to pass: `luhn` (python-stdnum) or
-#                 the name of a [checksum.<name>] below, which takes the option `second`.
-#   phonenumbers  Google's libphonenumber, through the `phonenumbers` package: the numbers that are valid in `region`
-#                 (or written with a country code), found at `leniency`: POSSIBLE, VALID, STRICT_GROUPING or
-#                 EXACT_GROUPING.
-#   labelled      `value` is a regular expression for what follows one of `labels` (each a regular expression). On a
-#                 form the label and the value are often two cells, so a line that is only a label, and a line that
-#                 is only a value, are paired by where they stand on the page (plan.py).
-#                 With `cell = true` what stands beside the label is erased whatever was read there, or nothing at
-#                 all: a number that is misread fails its check, and handwriting is often not read. Only a number
-#                 whose check digit holds is taken as read whole and erased by itself. For labels that can only mean
-#                 the number, because everything beside one goes.
-#   address       A Taiwan street address, built from the words below: a road, a number ending in the number word,
-#                 and what is written around them. The road and the number carry it; the parts before are optional.
+# 每個 [[rule]] 有 `kind`（呼叫端在 `entities` 中要求的名稱）與 `detector`：
+#   pattern       `pattern` 是正規表示式；其中的群組是要抹除的部分，所以標籤可以保留。
+#                 有給 `check` 時，是群組文字必須通過的驗證器：`luhn`（python-stdnum），或下方某個
+#                 [checksum.<name>] 的名稱，後者接受選項 `second`。
+#   phonenumbers  Google 的 libphonenumber，透過 `phonenumbers` 套件：在 `region` 有效（或帶國碼）的號碼，
+#                 以 `leniency` 尋找：POSSIBLE、VALID、STRICT_GROUPING 或
+#                 EXACT_GROUPING。
+#   labelled      `value` 是接在 `labels`（各是正規表示式）之後內容的正規表示式。表單上標籤與值常是兩個格子，
+#                 所以只有標籤的行與只有值的行，依它們在頁面上的位置配對
+#                 （plan.py）。
+#                 有 `cell = true` 時，標籤旁的內容不論讀到什麼（或什麼都沒有）都抹掉：讀錯的編號過不了檢查，
+#                 手寫字常讀不到。只有檢查碼成立的編號才視為完整讀出、單獨抹除。
+#                 僅用於只可能指該編號的標籤，因為旁邊的
+#                 一切都會被抹掉。
+#   address       臺灣街道地址，由下方的詞組成：路名、以號碼詞結尾的號碼，以及寫在它們周圍的部分。
+#                 路名與號碼是必要部分；前面的部分可有可無。
 
 [fields]
-# what is written between a label and its value
+# 寫在標籤與值之間的內容
 separators = ":：#"
-# Other names of a field on a form (regular expressions). They are not values of a kind of their own, but a heading
-# is never the value of the label beside it: in a row of 姓名 電話 地址, 電話 is not a name.
+# 表單上欄位的其他名稱（正規表示式）。它們本身不是某種值，但標題絕不是旁邊標籤的值：
+# 在 姓名 電話 地址 這一列中，電話 不是姓名。
 names = [
   "電話", "手機", "行動電話", "聯絡電話", "市話", "傳真", "地址", "通訊地址", "戶籍地址", "住址",
   "電子郵件", "E-?mail", "身分證字號", "身分證統一編號", "統一編號", "統編", "公司名稱", "出生日期", "生日",
   "性別", "國籍", "職稱", "部門", "日期", "金額", "備註", "簽名", "簽章", "品名", "數量", "單價",
 ]
-# A form in two languages repeats a label in English: 護照號碼 Passport No. These words, in any order and any case,
-# may follow a label and are part of it. Only words that name a field, because what follows a label is else its value.
+# 雙語表單會以英文重複標籤：護照號碼 Passport No.。這些詞不論順序與大小寫，
+# 可跟在標籤後並視為標籤的一部分。只收指稱欄位的詞，因為否則標籤後面的就是它的值。
 english = [
   "passport", "ARC", "NHI", "ID", "identity", "identification", "national", "resident", "residence", "permit",
   "certificate", "health", "insurance", "IC", "card", "number", "no", "tel", "telephone", "phone", "mobile", "cell",
@@ -40,24 +40,24 @@ english = [
   "recipient", "person", "of", "date", "birth", "sex", "gender", "nationality",
 ]
 
-# A letter and digits with a weighted check, which is how a Taiwan national ID and a resident certificate are checked:
-# a letter, 1 or 2 (8 or 9 on a certificate of the new kind, A to D on one of the old kind), eight digits. The letter
-# has a value (10 for the first, and so on, in this order) whose tens and units are weighed by `letter_weights`, the
-# digits by `weights`, and the sum is a multiple of `modulus`. A letter in the second place counts as the units of its
-# value. No package does this for a person's number (python-stdnum has only the company number), so the table
-# is here, where it can be read and checked against the official one.
+# 一個字母加數字、帶加權檢查，臺灣身分證字號與居留證號就是這樣檢查的：
+# 一個字母、1 或 2（新式居留證為 8 或 9，舊式為 A 到 D）、八位數字。字母
+# 有一個數值（第一個為 10，依此順序遞增），其十位與個位依 `letter_weights` 加權，
+# 數字依 `weights` 加權，總和為 `modulus` 的倍數。第二位是字母時，以其數值的個位計。
+# 沒有套件對個人編號做這項檢查（python-stdnum 只有公司統編），所以對照表
+# 放在這裡，可閱讀並與官方版本核對。
 [checksum.tw_id]
 letters = "ABCDEFGHJKLMNPQRSTUVXYWZIO"
 first_value = 10
 letter_weights = [1, 9]
 weights = [8, 7, 6, 5, 4, 3, 2, 1, 1]
 modulus = 10
-# a first letter is often read as the digit that looks like it; the check then tells whether it was one of the letters
-# that digit was read for
+# 首字母常被讀成外形相近的數字；檢查碼能判斷它是否為該數字
+# 對應的字母之一
 misread = { 0 = "O", 1 = "IJLT", 2 = "Z", 3 = "J", 7 = "T" }
 
-# A letter and nine digits that pass the check are a number also where digits stand against them: the space before or
-# after a phone number is often not read. Only another letter in front says it is part of a longer code
+# 通過檢查的一個字母加九位數字，即使緊貼其他數字仍算號碼：電話號碼前後的空格
+# 常常讀不出。只有前面有另一個字母才表示它屬於更長的代碼
 [[rule]]
 kind = "tw_id"
 detector = "pattern"
@@ -65,8 +65,8 @@ pattern = '(?<![A-Za-z])([A-Za-z][12]\d{8})'
 check = "tw_id"
 second = "12"
 
-# and by its label, whose value may be misread or not read at all. The label may be longer (負責人身分證字號) and carry a
-# note in brackets. 統一編號 by itself is a company's number and is not here.
+# 以及依它的標籤，其值可能讀錯或完全沒讀到。標籤可能更長（負責人身分證字號），並帶有
+# 括號附註。單獨的 統一編號 是公司編號，不在此列。
 [[rule]]
 kind = "tw_id"
 detector = "labelled"
@@ -74,15 +74,15 @@ labels = ['[\u4e00-\u9fff]{0,8}?身[分份]證(?:統一編號|字號|號碼?)(?:
 value = '(?=(?:[^\d\n]{0,3}\d){4})[^\s:#](?:[ -]?[A-Za-z0-9]){5,13}(?![A-Za-z0-9])'
 cell = true
 
-# Phone numbers: libphonenumber knows the formats (brackets, 0800, an extension) and the numbers that exist...
+# 電話號碼：libphonenumber 認得格式（括號、0800、分機）與實際存在的號碼...
 [[rule]]
 kind = "phone"
 detector = "phonenumbers"
 region = "TW"
 leniency = "VALID"
 
-# ...and these two are a net for what is shaped like a Taiwan number but not in its table (a prefix it does not have
-# yet). Erasing a number that is not one costs a field; missing one costs a person's number.
+# ...這兩條則接住外形像臺灣號碼、但不在其號碼表中的（它尚未收錄的
+# 字頭）。抹掉一個其實不是號碼的值，代價是一個欄位；漏掉一個則是某人的電話。
 [[rule]]
 kind = "phone"
 detector = "pattern"
@@ -93,17 +93,17 @@ kind = "phone"
 detector = "pattern"
 pattern = '(?<![\d+])(0[2-8][-\s]?\d{3,4}[-\s]?\d{4})(?!\d)'
 
-# and what stands beside its label, so that one misread digit does not leave it on the page
+# 以及其標籤旁的內容，避免一個讀錯的數字讓它留在頁面上
 [[rule]]
 kind = "phone"
 detector = "labelled"
 labels = ['[\u4e00-\u9fff]{0,4}?電話(?:號碼)?', '手機(?:號碼)?', "市話"]
 value = '\(?0(?=(?:\D{0,3}\d){5})(?:[\s()#·-]{0,2}[\dOIlGSBZ+]){7,14}(?![A-Za-z0-9])'
 
-# A national ID whose first letter was read as a digit: 0100657352 for O100657352. It stands after the phone numbers,
-# which are written like it and keep their name. Of other numbers of ten digits that begin so, one in ten passes the
-# check, and four in ten of those that begin with 11 or 12, where the 1 may stand for any of four letters. Not after
-# 第: an official document is numbered 第1150004281號
+# 首字母被讀成數字的身分證字號：O100657352 讀成 0100657352。它排在電話號碼之後，
+# 因為電話寫法相同且要保留其名稱。其他以此開頭的十位數字中，十分之一通過
+# 檢查；以 11 或 12 開頭者（1 可能代表四個字母之一）則十分之四通過。不接在
+# 第 之後：公文編號寫作 第1150004281號
 [[rule]]
 kind = "tw_id"
 detector = "pattern"
@@ -111,7 +111,7 @@ pattern = '(?<![A-Za-z0-9第])(?<!第 )([01237][12]\d{8})(?!\d)'
 check = "tw_id"
 second = "12"
 
-# The same with a mobile number stuck to it, before or after. Without one, more digits make it some other number
+# 同上，但前後黏著手機號碼。沒有手機號碼時，更多數字表示它是別的編號
 [[rule]]
 kind = "tw_id"
 detector = "pattern"
@@ -126,7 +126,7 @@ pattern = '(?<![A-Za-z0-9])([01237][12]\d{8})(?=09\d{8}(?!\d))'
 check = "tw_id"
 second = "12"
 
-# and the mobile number that follows a personal number without a space
+# 以及緊接在個人編號後、中間沒有空格的手機號碼
 [[rule]]
 kind = "phone"
 detector = "pattern"
@@ -137,14 +137,14 @@ kind = "email"
 detector = "pattern"
 pattern = '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'
 
-# and by its label, where the @ or a dot was misread: xctagow33aexample.com
+# 以及依標籤，@ 或點被讀錯時：xctagow33aexample.com
 [[rule]]
 kind = "email"
 detector = "labelled"
 labels = ['電子(?:郵件|信箱)(?:信箱|地址)?', '[Ee]-?[Mm]ail']
 value = '[A-Za-z0-9](?:[A-Za-z0-9._%+@-]){7,}'
 
-# and by its label, where one misread digit breaks the check
+# 以及依標籤，一個讀錯的數字使檢查不成立時
 [[rule]]
 kind = "card"
 detector = "labelled"
@@ -157,7 +157,7 @@ detector = "pattern"
 pattern = '(?<!\d)(\d(?:[ -]?\d){12,18})(?!\d)'
 check = "luhn"
 
-# A resident certificate of the new kind: the check of a national ID, with 8 or 9 for 1 or 2
+# 新式居留證號：身分證字號的檢查，以 8 或 9 取代 1 或 2
 [[rule]]
 kind = "arc"
 detector = "pattern"
@@ -165,8 +165,8 @@ pattern = '(?<![A-Za-z])([A-Za-z][89]\d{8})'
 check = "tw_id"
 second = "89"
 
-# and of the old kind: two letters, the second A to D, and eight digits. The number of a uniform invoice is written the
-# same way, so the check digit has to hold.
+# 舊式：兩個字母，第二個為 A 到 D，加八位數字。統一發票號碼寫法相同，
+# 所以檢查碼必須成立。
 [[rule]]
 kind = "arc"
 detector = "pattern"
@@ -174,7 +174,7 @@ pattern = '(?<![A-Za-z])([A-Za-z][A-Da-d]\d{8})(?!(?!09\d{8})\d)'
 check = "tw_id"
 second = "ABCD"
 
-# and either kind by its label, whatever the check digit says
+# 以及依標籤辨認兩種號碼，不論檢查碼結果
 [[rule]]
 kind = "arc"
 detector = "labelled"
@@ -207,15 +207,15 @@ detector = "labelled"
 labels = ['健保(?:IC)?卡(?:號碼|號)?', '(?:NHI|[Hh]ealth [Ii]nsurance) [Cc]ard(?: [Nn](?:o\.?|umber))?(?![A-Za-z])']
 value = '\d(?:[\s-]?\d){11}(?!\d)'
 
-# A passport of Taiwan is nine digits and has no check, so without a label every number of nine digits that stands by
-# itself is taken for one. Not one that is part of a longer number or code, an amount of money, the number of an
-# official document (第…號) or a tax registration number (稅籍編號). It stands after the other rules, so that what they know keeps its name
+# 臺灣護照號碼是九位數字且沒有檢查碼，所以沒有標籤時，每個獨立出現的九位數字
+# 都視為護照號碼。但不含更長編號或代碼的一部分、金額、公文字號
+# （第…號）或稅籍編號。它排在其他規則之後，使它們認得的保留自己的名稱
 [[rule]]
 kind = "passport"
 detector = "pattern"
 pattern = '(?<![A-Za-z0-9$+第])(?<!第 )(?<![A-Za-z]-)(?<!\d[-., ])(?<!\$ )(?<!稅籍編號)(?<!稅籍編號[:： ])([1-9]\d{8})(?![A-Za-z0-9])(?![-., ]\d)(?! ?元)'
 
-# and with a mobile number stuck to it
+# 以及黏著手機號碼的情況
 [[rule]]
 kind = "passport"
 detector = "pattern"
@@ -226,8 +226,8 @@ kind = "passport"
 detector = "pattern"
 pattern = '(?<![A-Za-z0-9])([1-9]\d{8})(?=09\d{8}(?!\d))'
 
-# The number of a company (統一編號, 統編) is public business information, not personal data: it is not here, so
-# it stays.
+# 公司編號（統一編號、統編）是公開的商業資訊，不是個資：不在此列，所以
+# 保留。
 [[rule]]
 kind = "account"
 detector = "labelled"
@@ -243,9 +243,9 @@ value = '[\u4e00-\u9fff]{2,4}'
 [[rule]]
 kind = "address"
 detector = "address"
-# the characters a name of a place is made of (the inside of a character class)
+# 地名用字（字元類別的內容）
 han = '\u4e00-\u9fff'
-# a county or city; 臺 and 台 are the same character to a reader, so each pair of `variants` is matched either way
+# 縣市；臺 與 台 對讀者是同一個字，所以 `variants` 的每一對都兩邊比對
 cities = [
   "臺北", "新北", "桃園", "臺中", "臺南", "高雄", "基隆", "新竹", "嘉義", "宜蘭", "花蓮", "臺東", "苗栗", "彰化",
   "南投", "雲林", "屏東", "澎湖", "金門", "連江",
@@ -255,8 +255,8 @@ city_suffixes = ["縣", "市"]
 district_suffixes = ["區", "鄉", "鎮", "市"]
 village_suffixes = ["村", "里"]
 neighbourhood = "鄰"
-# a road is one to four characters and one of these, but not after a character that makes it something else:
-# 公路 (a highway), 鐵路 (a railway) and 道路 (a road in general) are not roads one lives on
+# 路名是一到四個字加上這些字之一，但前面若是讓它變成別種東西的字則不算：
+# 公路、鐵路與道路（泛指）不是人住的路
 roads = ["路", "街", "大道"]
 not_before_road = ["公", "鐵", "道"]
 section = "段"
@@ -265,9 +265,9 @@ alley = "弄"
 number = "號"
 floor = "樓"
 room = "室"
-# a floor written as 5F or 5f
+# 樓層寫成 5F 或 5f
 floor_latin = "Ff"
-# between a number and the number after it: 12之3號 or 12-3號; and between a floor and a unit of it: 3樓之2
+# 號碼與其後號碼之間：12之3號 或 12-3號；以及樓層與其單位之間：3樓之2
 number_joiners = "之-"
 floor_joiner = "之"
 numerals = "一二三四五六七八九十百"

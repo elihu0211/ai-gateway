@@ -1,5 +1,5 @@
 #!/bin/bash
-# MLX VLM OCR service (PaddleOCR-VL-1.8 BF16). Loopback only: it has no authentication.
+# MLX VLM OCR 服務（PaddleOCR-VL-1.8 BF16）。只監聽 loopback：它沒有驗證。
 source "$(dirname "$0")/../../scripts/env.sh"
 source "$ROOT/services/mlx-ocr/service.env"
 cd "$ROOT"

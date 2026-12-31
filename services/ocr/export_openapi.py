@@ -1,9 +1,8 @@
-"""Write the OpenAPI descriptions, as callers see the API through the gateway: the Documents API, /v1/ocr, and the whole
-public API (openapi_gateway.py).
+"""依呼叫端經閘道看到的樣子寫出 OpenAPI 描述：文件 API、/v1/ocr，以及整套公開 API（openapi_gateway.py）。
 
     services/ocr/.venv/bin/python services/ocr/export_openapi.py
 
-The tests fail when docs/openapi/*.yaml no longer match the code.
+docs/openapi/*.yaml 與程式碼不一致時，測試會失敗。
 """
 import copy
 import json
@@ -16,21 +15,24 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 TARGET = ROOT / "docs" / "openapi" / "documents.yaml"
 OCR_TARGET = ROOT / "docs" / "openapi" / "ocr.yaml"
 GATEWAY_TARGET = ROOT / "docs" / "openapi" / "gateway.yaml"
-SERVERS = [{"url": "http://127.0.0.1:4000", "description": "The gateway, on the server itself"}]
-DESCRIPTION = """Upload a PDF or an image, follow its progress and fetch the text. Pages are read in the background.
-Every request needs a virtual key of the gateway; a caller only ever sees their own documents.
-Guides: docs/zh-TW/documents-api.md."""
+SERVERS = [{"url": "http://127.0.0.1:4000", "description": "閘道，位於伺服器本機"}]
+DESCRIPTION = """上傳 PDF 或影像、追蹤進度並取回文字。頁面在背景讀取。
+每個請求都需要閘道的虛擬金鑰；呼叫端只看得到自己的文件。
+指南：docs/zh-TW/documents-api.md。"""
 
 
 def public_spec(app) -> dict:
-    """The /v1/documents routes and the schemas they use; the rest of the service is not public."""
+    """/v1/documents 路由與它們用到的 schema；服務的其他部分不公開。"""
     full = copy.deepcopy(app.openapi())
     paths = {path: item for path, item in full["paths"].items() if path.startswith("/v1/documents")}
     for item in paths.values():
         for operation in item.values():
-            # FastAPI adds its own shape for invalid fields; the service answers with Error instead
+            # FastAPI 會為無效欄位加上自己的格式；服務實際回的是 Error
             operation["responses"] = {code: response for code, response in operation["responses"].items()
                                       if "HTTPValidationError" not in json.dumps(response)}
+            for response in operation["responses"].values():
+                if response.get("description") == "Successful Response":  # FastAPI 的預設值
+                    response["description"] = "成功"
     schemas, wanted = full["components"]["schemas"], {}
     pending = [paths]
     while pending:
@@ -54,18 +56,18 @@ def public_spec(app) -> dict:
     }
 
 
-OCR_DESCRIPTION = """Read an image or a short PDF while the caller waits. The request is that of Mistral's OCR API, or
-a file upload; the answer is a document.v1 object with the fields of that API added. Longer files go to the Documents API.
-Every request needs a virtual key of the gateway, and its models, limits and usage apply.
-Guides: docs/zh-TW/api.md."""
-OCR_ERRORS = {400: "The request or the file has a problem, or an option is not supported", 401: "Invalid API key",
-              403: "The key may not use this model, or there is no such model", 413: "Too large, or too many pages",
-              415: "Not a PDF or a supported image", 422: "Invalid field",
-              429: "Queue full, or a limit of the key reached", 503: "Model files missing, or a worker being replaced"}
+OCR_DESCRIPTION = """呼叫端等待期間讀取一張影像或短 PDF。請求採 Mistral OCR API 的格式，或上傳檔案；回應是
+document.v1 物件，加上該 API 的欄位。較長的檔案請用文件 API。
+每個請求都需要閘道的虛擬金鑰，並套用其模型、上限與用量。
+指南：docs/zh-TW/api.md。"""
+OCR_ERRORS = {400: "請求或檔案有問題，或不支援某個選項", 401: "API 金鑰無效",
+              403: "金鑰不得使用此模型，或沒有這個模型", 413: "檔案過大，或頁數過多",
+              415: "不是 PDF 或支援的影像", 422: "欄位無效",
+              429: "佇列已滿，或達到金鑰上限", 503: "缺少模型檔案，或 worker 正在替換"}
 
 
 def ocr_spec(worker) -> dict:
-    """POST /v1/ocr. An option may be at the top level or in `extra_body` (gateway/api_contract.py)."""
+    """POST /v1/ocr。選項可放在最上層或 `extra_body`（gateway/api_contract.py）。"""
     from documents.api import Error
 
     request = worker.OcrRequest.model_json_schema(ref_template="#/components/schemas/{model}")
@@ -86,27 +88,27 @@ def ocr_spec(worker) -> dict:
               "extra_body": {"$ref": "#/components/schemas/ExtraBody"}}
     corners = {name: whole for name in ("top_left_x", "top_left_y", "bottom_right_x", "bottom_right_y")}
     page = thing({
-        "index": {**whole, "description": "Counted from 0; `page` counts from 1"},
-        "markdown": {**text, "description": "Never null here: a task without Markdown gives the plain text"},
-        "images": {"type": "array", "maxItems": 0, "description": "Always empty: pictures are not cut out"},
-        "dimensions": thing({"dpi": {**whole, "description": "As asked for; an image is not rescaled to it"},
+        "index": {**whole, "description": "從 0 起算；`page` 從 1 起算"},
+        "markdown": {**text, "description": "這裡絕不為 null：沒有 Markdown 的 task 給純文字"},
+        "images": {"type": "array", "maxItems": 0, "description": "一律為空：不裁出圖片"},
+        "dimensions": thing({"dpi": {**whole, "description": "照請求的值；影像不會依它重新縮放"},
                              "width": whole, "height": whole}),
         "blocks": {"type": "array", "items": thing({**corners, "content": {
-            **text, "description": "The text of its lines, or the HTML of a table"}})}}, "index", "markdown")
+            **text, "description": "其各行的文字，或表格的 HTML"}})}}, "index", "markdown")
     schemas = {
         "Source": request["$defs"]["Source"],
-        "ExtraBody": thing(options, description="The same options as at the top level, where older versions of the "
-                                                "gateway dropped them. What is given here wins"),
+        "ExtraBody": thing(options, description="與最上層相同的選項，供舊版閘道會丟掉它們時使用。"
+                                                "此處給的值優先"),
         "OcrRequest": thing({"model": model, "document": {"$ref": "#/components/schemas/Source"}, **shared},
                             "model", "document"),
         "OcrUpload": thing({"model": model, "file": {"type": "string", "format": "binary",
-                                                     "description": "PDF, PNG, JPEG, TIFF, WebP, BMP, or a single HEIC image"}, **shared},
+                                                     "description": "PDF、PNG、JPEG、TIFF、WebP、BMP，或單張 HEIC 影像"}, **shared},
                            "model", "file"),
         "DocumentV1": {name: value for name, value in result.items() if name != "$schema"},
         "OcrAnswer": {"allOf": [{"$ref": "#/components/schemas/DocumentV1"}, thing({
             "pages": {"type": "array", "items": page},
             "document_annotation": {"anyOf": [text, {"type": "null"}], "description": (
-                "The object that `document_annotation_format` asked for, as a JSON string; a field not found is null")},
+                "`document_annotation_format` 要求的物件，以 JSON 字串表示；找不到的欄位為 null")},
             "usage_info": thing({"pages_processed": whole, "doc_size_bytes": whole})}, "usage_info")]},
     }
     error = Error.model_json_schema(ref_template="#/components/schemas/{model}")
@@ -115,9 +117,9 @@ def ocr_spec(worker) -> dict:
         "application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}} for code, meaning in OCR_ERRORS.items()}
     uri = {"type": "document_url", "document_url": "data:application/pdf;base64,JVBERi0xLjQK..."}
     operation = {
-        "tags": ["ocr"], "summary": "Read an image or a short PDF", "operationId": "ocr", "security": [{"HTTPBearer": []}],
-        "description": "Up to 5 pages a request, unless the server sets OCR_SYNC_MAX_PAGES. An option that had no "
-                       "effect, a misspelt one included, is in `warnings` as `ignored_<name>`.",
+        "tags": ["ocr"], "summary": "讀取一張影像或短 PDF", "operationId": "ocr", "security": [{"HTTPBearer": []}],
+        "description": "每個請求最多 5 頁，除非伺服器設定了 OCR_SYNC_MAX_PAGES。沒有作用的選項（含拼錯的）"
+                       "會以 `ignored_<name>` 列在 `warnings`。",
         "requestBody": {"required": True, "content": {
             "application/json": {"schema": {"$ref": "#/components/schemas/OcrRequest"},
                                  "example": {"model": "pp-ocr", "document": uri, "pages": [0, 1],
@@ -125,7 +127,7 @@ def ocr_spec(worker) -> dict:
             "multipart/form-data": {"schema": {"$ref": "#/components/schemas/OcrUpload"},
                                     "encoding": {name: {"contentType": "application/json"}
                                                  for name in ("document_annotation_format", "extra_body")}}}},
-        "responses": {"200": {"description": "What was read", "content": {
+        "responses": {"200": {"description": "讀取結果", "content": {
             "application/json": {"schema": {"$ref": "#/components/schemas/OcrAnswer"}}}}, **failures}}
     spec = {
         "openapi": "3.1.0",
@@ -133,13 +135,13 @@ def ocr_spec(worker) -> dict:
                  "license": {"name": "MIT"}},
         "servers": SERVERS, "paths": {"/v1/ocr": {"post": operation}},
         "components": {"schemas": schemas, "securitySchemes": {"HTTPBearer": {
-            "type": "http", "scheme": "bearer", "description": "A virtual key of the gateway"}}},
+            "type": "http", "scheme": "bearer", "description": "閘道的虛擬金鑰"}}},
     }
-    return json.loads(json.dumps(spec))  # no part shared, so the YAML has no anchors
+    return json.loads(json.dumps(spec))  # 各部分不共用物件，YAML 才不會出現 anchor
 
 
 def whole_spec(worker) -> dict:
-    """Everything a third party may call, and what the server sends back to them."""
+    """第三方可呼叫的全部內容，以及伺服器回傳給他們的內容。"""
     from documents import webhooks
     from openapi_gateway import gateway_spec
 

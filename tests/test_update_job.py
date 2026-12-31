@@ -1,6 +1,6 @@
-"""The `update` LaunchAgent of scripts/service.sh: off by default, and not killed by the install it runs itself.
+"""scripts/service.sh 的 `update` LaunchAgent：預設關閉，且不會被它自己執行的 install 殺掉。
 
-`launchctl` is a stub that keeps the loaded jobs in a folder, so nothing on this Mac is loaded or unloaded.
+`launchctl` 是把載入的 job 存在資料夾中的替身，因此本機不會載入或卸載任何東西。
 """
 import fcntl
 import os
@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "local.macos-ai-gateway."
 OTHERS = ["backup", "demo", "gateway"]
 
-# a loaded job is a file named after it; the file holds the pid while the job runs
+# 已載入的 job 是以它命名的檔案；job 執行時檔案內存 pid
 LAUNCHCTL = """#!/bin/bash
 mkdir -p "$JOBS"
 job="${2##*/}"
@@ -52,7 +52,7 @@ class UpdateJob(unittest.TestCase):
         self.write(self.root / "services/demo/service.env", "PORT=1\n")
         for name in ("config/defaults.env", "lib/aigw/__init__.py", "lib/aigw/settings.py"):
             self.write(self.root / name, (ROOT / name).read_text())
-        # env.sh puts this folder first in PATH
+        # env.sh 把這個資料夾放在 PATH 最前面
         for name, text in (("launchctl", LAUNCHCTL), ("curl", "#!/bin/bash\n"), ("litellm", "#!/bin/bash\n"),
                            ("python", f'#!/bin/bash\nexec "{sys.executable}" "$@"\n')):
             self.write(self.root / "gateway/.venv/bin" / name, text)
@@ -70,7 +70,7 @@ class UpdateJob(unittest.TestCase):
         return done.stdout + done.stderr
 
     def run_the_job(self):
-        """The update job holds the lock while it runs, and ends when the returned file is closed."""
+        """更新 job 執行期間持有鎖，回傳的檔案關閉時結束。"""
         (self.jobs / f"{PREFIX}update").write_text("123")
         lock = (self.root / "var/update.lock").open("w")
         self.addCleanup(lock.close)
@@ -115,7 +115,7 @@ class UpdateJob(unittest.TestCase):
         calls = self.calls.read_text().splitlines()
         self.assertEqual(sorted(calls), [f"{verb} {name}" for verb in ("bootout", "bootstrap") for name in OTHERS])
         self.assertEqual(plistlib.loads(self.plist().read_bytes())["Label"], f"{PREFIX}update")
-        # and once it has ended, an install reloads it as well
+        # 結束後，install 也會重新載入它
         self.end_the_job(lock)
         self.service("install")
         self.assertIn("bootout update\n", self.calls.read_text())
@@ -129,7 +129,7 @@ class UpdateJob(unittest.TestCase):
         self.assertIn("bootstrap update\n", self.calls.read_text())
 
     def test_the_update_of_the_version_before_can_still_install(self):
-        """It holds the lock and does not set UPDATE_RUNNING. Refused, it goes back and never gets past this version."""
+        """它持有鎖但不設 UPDATE_RUNNING。被拒絕的話它會回復舊版，永遠越不過這個版本。"""
         self.settings.write_text("AUTO_UPDATE=true\n")
         self.service("install")
         self.run_the_job()
@@ -157,7 +157,7 @@ class UpdateJob(unittest.TestCase):
         self.settings.write_text("AUTO_UPDATE=true\n")
         self.service("install")
         self.settings.write_text("")
-        # switched off while it runs: it finishes, and the install by hand that the manual asks for removes it
+        # 執行中被關閉：它會完成，之後手冊要求的手動 install 會移除它
         lock = self.run_the_job()
         self.service("install", UPDATE_RUNNING="yes")
         self.assertEqual(self.loaded(), [*OTHERS, "update"])

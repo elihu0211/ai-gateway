@@ -1,14 +1,13 @@
-"""Fixed-shape ONNX Runtime sessions on the GPU of Apple silicon.
+"""Apple silicon GPU 上固定形狀的 ONNX Runtime session。
 
-ONNX Runtime's CoreML provider gives a model to the GPU only when it knows every shape. With a free dimension it leaves
-nodes such as Resize, Softmax and Slice on the CPU, and Core ML optimises again for each new shape, which costs 100 to
-450 ms a time. So the free dimensions are pinned and one session is built for each shape of a short list; a caller pads
-its input up to the smallest shape that holds it (`fit`) and cuts the padding off the output.
+ONNX Runtime 的 CoreML provider 只有在知道所有形狀時才把模型交給 GPU。有自由維度時，Resize、Softmax、Slice 等節點會留在
+CPU，且 Core ML 對每個新形狀重新最佳化，每次耗時 100 到 450 ms。因此把自由維度固定，為短清單中的每個形狀建立一個 session；
+呼叫端把輸入補白到能容納它的最小形狀（`fit`），再從輸出裁掉補白。
 
-The Neural Engine takes nothing here: ONNX Runtime keeps the FP32 of the model, and Core ML does not run an FP32 program
-there. `CPUAndGPU` says so, instead of leaving it to `ALL`.
+Neural Engine 在此什麼都不接：ONNX Runtime 保留模型的 FP32，而 Core ML 不在那裡執行 FP32 程式。用 `CPUAndGPU` 明確指出，
+而非交給 `ALL`。
 
-Whatever fits no shape, a build that fails and a run that fails go to the CPU session the caller made.
+放不進任何形狀、建置失敗與執行失敗的，都交給呼叫端建立的 CPU session。
 """
 from __future__ import annotations
 
@@ -35,9 +34,8 @@ def volume(shape: Sequence[int]) -> int:
 
 def smallest(shapes: Iterable[Shape], declared: Sequence[object], shape: Sequence[int],
              waste: float | None = None) -> Shape | None:
-    """The smallest of `shapes` that holds `shape`, or None when there is none, or when it is more than `waste` times
-    as large. A fixed dimension of `declared` has to be equal, a free one only has to be at least as large. Of two that
-    are as large, the one with sides like the input's: a portrait page goes to the portrait shape, in every process."""
+    """`shapes` 中能容納 `shape` 的最小者；沒有，或其大小超過 `waste` 倍時為 None。`declared` 的固定維度必須相等，自由維度
+    只需至少一樣大。大小相同的兩者取邊長比例像輸入的：直向頁面歸到直向形狀，每個行程皆然。"""
     holds = [s for s in shapes if all(b >= a if isinstance(d, str) else b == a for a, b, d in zip(shape, s, declared))]
     if not holds:
         return None
@@ -46,24 +44,23 @@ def smallest(shapes: Iterable[Shape], declared: Sequence[object], shape: Sequenc
 
 
 def best_frames(probabilities: np.ndarray, banned: Sequence[int]) -> tuple[np.ndarray, np.ndarray]:
-    """The class that wins each frame and its probability. probabilities (..., frames, classes) is written into: a
-    banned class is zeroed, so that it never wins."""
+    """每個 frame 的勝出類別及其機率。probabilities (..., frames, classes) 會被寫入：被禁類別歸零，使其永不勝出。"""
     probabilities[..., banned] = 0
     best = probabilities.argmax(-1)
     return best, np.take_along_axis(probabilities, best[..., None], -1)[..., 0]
 
 
 class FixedShapes:
-    """One CoreML session for each shape of a model with a single input, and the CPU session for everything else."""
+    """單一輸入模型的每個形狀各一個 CoreML session，其他一切用 CPU session。"""
 
     def __init__(self, model: Path, cpu: onnxruntime.InferenceSession, shapes: Sequence[Shape], cache: Path):
         self.cpu = cpu
         self.name = cpu.get_inputs()[0].name
-        # a free dimension is a name (or None) in ONNX Runtime's shape, a fixed one a number
+        # ONNX Runtime 形狀中自由維度是名稱（或 None），固定維度是數字
         self.declared = tuple(cpu.get_inputs()[0].shape)
         self.sessions: dict[Shape, onnxruntime.InferenceSession] = {}
         stat = model.stat()
-        # ONNX Runtime does not notice a changed model, so the folder name carries what identifies this one
+        # ONNX Runtime 不會察覺模型改變，因此資料夾名稱帶有識別此模型的資訊
         key = hashlib.sha1(f"{model.resolve()}|{stat.st_size}|{stat.st_mtime_ns}|{onnxruntime.__version__}".encode()).hexdigest()[:16]
         cache.mkdir(parents=True, exist_ok=True)
         started = time.monotonic()
@@ -73,10 +70,10 @@ class FixedShapes:
                     print(f"CoreML: {shape} does not fit the input of {model.name}, left out", flush=True)
                     continue
                 folder = cache / f"{key}-{'x'.join(map(str, shape))}"
-                fcntl.flock(lock, fcntl.LOCK_EX)  # one process compiles; the others find the result
+                fcntl.flock(lock, fcntl.LOCK_EX)  # 一個行程編譯；其他行程取得結果
                 try:
                     session = self._build(model, shape, folder)
-                except Exception as error:  # the CPU reads this shape instead
+                except Exception as error:  # 此形狀改由 CPU 讀取
                     print(f"CoreML: {model.parent.name} {shape} stays on the CPU: {error}", flush=True)
                 else:
                     self.sessions[shape] = session
@@ -88,7 +85,7 @@ class FixedShapes:
     def _build(self, model: Path, shape: Shape, folder: Path) -> onnxruntime.InferenceSession:
         done = folder / ".complete"
         if folder.exists() and not done.exists():
-            shutil.rmtree(folder)  # a build that was cut off leaves a folder ONNX Runtime would take for finished
+            shutil.rmtree(folder)  # 中斷的建置會留下 ONNX Runtime 視為完成的資料夾
         options = onnxruntime.SessionOptions()
         for size, declared in zip(shape, self.declared):
             if isinstance(declared, str):
@@ -100,23 +97,22 @@ class FixedShapes:
         provider = (PROVIDER, {"ModelFormat": "MLProgram", "MLComputeUnits": "CPUAndGPU",
                                "ModelCacheDirectory": str(folder)})
         session = onnxruntime.InferenceSession(str(model), options, providers=[provider, "CPUExecutionProvider"])
-        session.run(None, {self.name: np.zeros(shape, np.float32)})  # Core ML finishes its work on the first run
+        session.run(None, {self.name: np.zeros(shape, np.float32)})  # Core ML 在第一次執行時完成其工作
         done.touch()
         return session
 
     def fit(self, shape: Sequence[int], waste: float | None = None) -> Shape | None:
-        """The smallest built shape that holds `shape`, see `smallest`."""
-        # a copy: a run that fails in another thread takes its session out
+        """能容納 `shape` 的最小已建形狀，見 `smallest`。"""
+        # 複製一份：另一執行緒中失敗的執行會移除其 session
         return smallest(list(self.sessions), self.declared, shape, waste)
 
     def read(self, lines: np.ndarray, banned: Sequence[int]) -> tuple[np.ndarray, np.ndarray] | None:
-        """Reader A's (lines, 3, height, canvas) batch: the winning class of every frame of the canvas and its
-        probability, or None when no shape is wide enough."""
+        """讀取器 A 的 (lines, 3, height, canvas) 批次：畫布每個 frame 的勝出類別與機率；沒有夠寬的形狀時為 None。"""
         return self.read_together([(lines, banned)])[0] if self.fit((1, *lines.shape[1:])) else None
 
     def read_together(self, requests: Sequence[tuple[np.ndarray, Sequence[int]]]) -> list[tuple[np.ndarray, np.ndarray]]:
-        """`read` for several requests whose canvases take the same shape, in as few runs as their lines fill.
-        A shape may hold fewer lines than a request has; then they take several runs."""
+        """對畫布取相同形狀的多個請求執行 `read`，以其行數能填滿的最少次數完成。形狀容納的行數可能少於某請求的行數，此時分
+        多次執行。"""
         bucket = self.fit((1, *requests[0][0].shape[1:]))
         if bucket is None:
             raise ValueError(f"no shape holds a canvas {requests[0][0].shape[3]} wide")
@@ -132,28 +128,28 @@ class FixedShapes:
             out = self.run(padded)
             for slot, (owner, row) in enumerate(part):
                 lines, banned = requests[owner]
-                # the frames of the padding are cut off: as many stay as the canvas of this request gives
+                # 裁掉補白的 frames：保留與此請求畫布相符的數量
                 best, score = best_frames(out[slot, :math.ceil(out.shape[1] * lines.shape[3] / width)], banned)
                 results[owner][0].append(best)
                 results[owner][1].append(score)
         return [(np.stack(best), np.stack(score)) for best, score in results]
 
     def run(self, tensor: np.ndarray) -> np.ndarray:
-        """The first output. A tensor of one of the shapes goes to its GPU session, anything else to the CPU."""
+        """第一個輸出。屬於某形狀的張量送到其 GPU session，其他送到 CPU。"""
         shape = tuple(tensor.shape)
         session = self.sessions.get(shape)
         if session is not None:
             try:
                 return np.asarray(session.run(None, {self.name: tensor})[0])
-            except Exception as error:  # not again for this shape
+            except Exception as error:  # 此形狀不再嘗試
                 del self.sessions[shape]
                 print(f"CoreML: {shape} failed and moves to the CPU: {error}", flush=True)
         return np.asarray(self.cpu.run(None, {self.name: tensor})[0])
 
 
 def on_gpu(model: Path, cpu: onnxruntime.InferenceSession, shapes: Sequence[Shape], options: Coreml) -> FixedShapes | None:
-    """Sessions on the GPU for the shapes, or None where the CPU does all of it: it is switched off, the provider is
-    not in this build of ONNX Runtime, or no shape could be built."""
+    """各形狀在 GPU 上的 session，或全部由 CPU 處理時為 None：功能關閉、此版 ONNX Runtime 沒有該 provider，或沒有任何形狀建
+    置成功。"""
     if not options.enabled or not shapes:
         return None
     if PROVIDER not in onnxruntime.get_available_providers():

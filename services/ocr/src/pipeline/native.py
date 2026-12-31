@@ -1,8 +1,7 @@
-"""The compiled image operations (services/ocr/native, C++), called through their C boundary, ocr_native.h.
+"""編譯的影像操作（services/ocr/native，C++），經由其 C 邊界 ocr_native.h 呼叫。
 
-An operation is a pixel loop. Whether a page needs it, and with what limits, is decided by the callers in Python.
-There is no second implementation to fall back on: two of them never gave the same pixels, and a page read worse
-without anybody being told. A service without the library, or with one of other sources, does not start.
+操作是一個像素迴圈。某頁是否需要它、限制為何，由 Python 的呼叫端決定。沒有可退回的第二套實作：兩套從未給出相同像素，而頁
+面讀得較差卻沒有人被告知。沒有此函式庫，或原始碼不符者，服務不啟動。
 """
 from __future__ import annotations
 
@@ -18,13 +17,13 @@ import numpy as np
 SERVICE = Path(__file__).resolve().parents[2]
 LIBRARY, SOURCES = SERVICE.parents[1] / "var" / "ocr-native.dylib", SERVICE / "native"
 ABI = 1
-LINES = 8192  # room for this many pieces at first; a photograph full of texture has about 3000
+LINES = 8192  # 初始可容納的片段數；滿是紋理的照片約有 3000 個
 NO_ROOM = 2
 REASONS = {1: "a call it does not take", NO_ROOM: "more was found than there is room for", 3: "out of memory"}
 
 
 class NativeError(RuntimeError):
-    """The library is missing or of other sources, or an operation refused a call. Never says anything of a page."""
+    """函式庫缺少或原始碼不符，或某操作拒絕呼叫。絕不透露任何頁面內容。"""
 
 
 class _NoRoom(NativeError):
@@ -66,14 +65,14 @@ class _UprightLines(ctypes.Structure):
 
 
 def source_id() -> str:
-    """What scripts/build-native.sh writes into the library it builds from these sources."""
+    """scripts/build-native.sh 寫入它用這些原始碼建置的函式庫中的值。"""
     files = [*sorted(SOURCES.glob("*.cpp")), *sorted(SOURCES.glob("*.h")), *sorted(SOURCES.glob("*.hpp")),
              SOURCES / "compile_flags.txt"]
     return hashlib.sha256(b"".join(file.read_bytes() for file in files)).hexdigest()
 
 
 def _described(image: np.ndarray) -> _Image:
-    """An 8-bit image as the library takes it. Rows may lie apart, as in a part of a larger image."""
+    """函式庫接收的 8 位元影像。列可分開排列，如較大影像的一部分。"""
     if image.dtype != np.uint8 or image.ndim not in (2, 3) or not image.size:
         raise NativeError(f"not an image of 8 bits: {image.dtype}, {image.shape}")
     channels = image.shape[2] if image.ndim == 3 else 1
@@ -105,7 +104,7 @@ class Native:
 
     def _call(self, name: str, images: Sequence[np.ndarray], params: ctypes.Structure, out: np.ndarray | None = None,
               items: Any = None) -> int:
-        """Runs an operation -> how many items it wrote. The GIL is not held meanwhile."""
+        """執行一個操作 -> 寫出的項目數。期間不持有 GIL。"""
         op = self._ops[name]
         if len(images) != op.contents.inputs or ctypes.sizeof(params) != op.contents.params_size or (
                 items is not None and ctypes.sizeof(items) != op.contents.item_size * len(items)):
@@ -120,21 +119,20 @@ class Native:
         return call.count
 
     def illumination(self, page: np.ndarray, background: np.ndarray, target: float) -> np.ndarray:
-        """An RGB page with the light on it evened out: `background`, smaller and grey, brought to the tone `target`."""
+        """光線均勻化的 RGB 頁面：較小的灰階 `background`，調到色調 `target`。"""
         out = np.empty(page.shape, np.uint8)
         self._call("illumination", (page, background), _Illumination(target), out)
         return out
 
     def skew(self, ink: np.ndarray, max_angle: float) -> float:
-        """Degrees that turn the rows of ink (non-zero pixels) level, up to max_angle; 0 where that gains nothing."""
+        """使墨跡列（非零像素）水平的角度，最多 max_angle；沒有改善時為 0。"""
         found = (ctypes.c_float * 1)()
         self._call("skew", (ink,), _Skew(max_angle), items=found)
         return float(found[0])
 
     def upright_lines(self, marks: np.ndarray, *, angle_step: float, max_slant: float, votes: int, min_length: int,
                       max_gap: int) -> np.ndarray:
-        """The straight pieces that run down an image of marks (non-zero pixels) -> (n, 4): x0, y0, x1, y1, from top to
-        bottom. max_slant: how far across they may run, per pixel down."""
+        """影像記號（非零像素）中向下的直線段 -> (n, 4)：x0, y0, x1, y1，由上至下。max_slant：每下行一像素可橫移多少。"""
         params, room = _UprightLines(angle_step, max_slant, votes, min_length, max_gap), LINES
         while True:
             found = ((ctypes.c_int32 * 4) * room)()
@@ -146,5 +144,5 @@ class Native:
 
 @cache
 def native() -> Native:
-    """The operations of this process; loaded and checked once."""
+    """本行程的操作；載入並檢查一次。"""
     return Native(LIBRARY, source_id())

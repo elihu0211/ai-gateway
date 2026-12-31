@@ -1,4 +1,4 @@
-"""The full reader gives the GPU memory PyTorch keeps back after every job. The model is a stand-in."""
+"""full 讀取器在每個 job 後歸還 PyTorch 保留的 GPU 記憶體。模型為替身。"""
 import contextlib
 import json
 import sys
@@ -18,7 +18,7 @@ PAGE = np.zeros((48, 96, 3), np.uint8)
 class GivesMemoryBack(unittest.TestCase):
     def setUp(self):
         self.done: list[str] = []
-        self.speed_up = mock.Mock()  # needs a real decoder: see services/ocr/tests/test_barbet_speed.py
+        self.speed_up = mock.Mock()  # 需要真正的解碼器：見 services/ocr/tests/test_barbet_speed.py
         self.answer = mock.Mock(side_effect=lambda model, images, task: self.did("read", [("字", {"stop": "eos"})] * len(images)))
         for target, name, stub in (
                 (full, "load", lambda *_, **__: ("model", ["字"])), (full, "llm_read", self.answer),
@@ -57,7 +57,7 @@ class GivesMemoryBack(unittest.TestCase):
 
 
 class Fields(unittest.TestCase):
-    """The model also lists lines without a value; the package refuses the whole answer for them."""
+    """模型也會列出沒有值的行；套件因此拒絕整個答案。"""
 
     def read(self, text, status="invalid", page=()):
         with mock.patch.object(full, "load", return_value=("model", ["字"])), mock.patch.object(full.torch, "set_num_threads"), \

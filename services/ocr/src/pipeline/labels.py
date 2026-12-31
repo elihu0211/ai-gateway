@@ -1,4 +1,4 @@
-"""Whether a label that a caller names is the one that was read on a page."""
+"""呼叫端指名的標籤是否就是頁面上讀到的那個。"""
 from __future__ import annotations
 
 import difflib
@@ -8,11 +8,11 @@ from collections.abc import Callable
 
 
 def bare(text: object) -> str:
-    """What two spellings of one label share."""
+    """一個標籤兩種寫法的共同部分。"""
     return re.sub(r"[\s:*/()]", "", unicodedata.normalize("NFKC", str(text))).casefold()
 
 
-# from the surest to the loosest way in which a label asked for can be the one on the page; both are bare()
+# 從最確定到最寬鬆，要求的標籤能對應頁面上標籤的方式；兩者皆經 bare()
 def equal(asked: str, read: str) -> bool:
     return asked == read
 
@@ -22,7 +22,7 @@ def contained(asked: str, read: str) -> bool:
 
 
 def alike(asked: str, read: str) -> bool:
-    """One character misread in four."""
+    """四字中讀錯一字。"""
     matcher = difflib.SequenceMatcher(None, asked, read)
     return min(len(asked), len(read)) >= 3 and matcher.real_quick_ratio() >= 0.75 and matcher.ratio() >= 0.75
 

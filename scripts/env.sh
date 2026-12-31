@@ -1,22 +1,22 @@
 #!/bin/bash
-# Shared paths, Keychain access and PATH; load with `source`.
+# 共用路徑、Keychain 存取與 PATH；以 `source` 載入。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# Settings of this machine only, not in version control (listed in docs/zh-TW/configuration.md)
+# 僅屬本機的設定，不進版控（列於 docs/zh-TW/configuration.md）
 SETTINGS_FILE="${SETTINGS_FILE:-$HOME/Library/Application Support/macos-ai-gateway/settings.env}"
 if [ -f "$SETTINGS_FILE" ]; then
   set -a
   . "$SETTINGS_FILE"
   set +a
 fi
-# A gateway that listens on one address of this Mac does not answer on loopback
+# 只監聽本機某一位址的閘道不會回應 loopback
 case "${GATEWAY_HOST:-}" in
 "" | 0.0.0.0 | 127.0.0.1 | localhost) ;;
 *) export GATEWAY_LOCAL_HOST="${GATEWAY_LOCAL_HOST:-$GATEWAY_HOST}" ;;
 esac
-# Everything not set by now gets its default. Defaults are not exported: the Python services read the same file
-# (lib/aigw/settings.py), and update.sh must not hand the defaults of the old version to the scripts of the new one.
+# 到此尚未設定的項目套用預設值。預設值不 export：Python 服務讀同一個檔案（lib/aigw/settings.py），且 update.sh 不得把舊
+# 版的預設值交給新版的腳本。
 load_defaults() {
   local line name
   while IFS= read -r line; do
@@ -26,34 +26,34 @@ load_defaults() {
   done <"$ROOT/config/defaults.env"
 }
 load_defaults
-export PGPORT # for psql and pg_isready
+export PGPORT # 供 psql 與 pg_isready 使用
 export PRISMA_BINARY_CACHE_DIR="$ROOT/var/prisma"
-# launchd passes a very short PATH: add uv, node, psql and friends
+# launchd 傳入的 PATH 很短：加入 uv、node、psql 等
 export PATH="$ROOT/gateway/.venv/bin:/opt/homebrew/opt/postgresql@18/bin:/opt/homebrew/bin:$HOME/.local/bin:$PATH"
 
-# The model services are the folders in services/ that have a service.env
+# 模型服務就是 services/ 中帶有 service.env 的資料夾
 services() {
   local file
   for file in "$ROOT"/services/*/service.env; do basename "$(dirname "$file")"; done
 }
 port_of() { (. "$ROOT/services/$1/service.env" && echo "$PORT"); }
 
-# Stop here when a setting has a value that cannot be used, before anything is started or deleted because of it
+# 設定值無法使用時在此停止，在任何東西因它而啟動或刪除之前
 check_settings() {
   SETTINGS_FILE="$SETTINGS_FILE" PYTHONPATH="$ROOT/lib" "$ROOT/gateway/.venv/bin/python" -m aigw.settings ||
     die "correct it in $SETTINGS_FILE (names and defaults: config/defaults.env)"
 }
 
-# KEYCHAIN_PREFIX lets tests use a separate set of items and leave the real ones alone
+# KEYCHAIN_PREFIX 讓測試使用另一組項目，不動到真正的那組
 kc_name() { printf '%s%s' "${KEYCHAIN_PREFIX:-}" "$1"; }
 kc_has() { security find-generic-password -a "$USER" -s "$(kc_name "$1")" >/dev/null 2>&1; }
 kc_get() { security find-generic-password -a "$USER" -s "$(kc_name "$1")" -w; }
-# the value goes to security on stdin, so it never appears in process arguments
+# 值經由 stdin 傳給 security，因此永遠不會出現在程序參數中
 kc_set() {
   printf 'add-generic-password -a "%s" -s "%s" -U -w "%s"\n' "$USER" "$(kc_name "$1")" "$2" | security -i
 }
 
-# Does Time Machine leave this file or folder out?
+# Time Machine 是否排除此檔案或資料夾？
 no_backup() { tmutil isexcluded "$1" 2>/dev/null | grep -q '^\[Excluded\]'; }
 
 die() {
@@ -61,8 +61,7 @@ die() {
   exit 1
 }
 
-# One update, install or restart at a time: two at once unload each other's jobs. Held until this process ends,
-# however it ends.
+# 同一時間只做一個更新、安裝或重啟：兩個同時進行會互相卸載對方的 job。此鎖持有到本程序結束為止，不論如何結束。
 take_lock() {
   mkdir -p "$ROOT/var"
   exec 9>"$ROOT/var/update.lock"

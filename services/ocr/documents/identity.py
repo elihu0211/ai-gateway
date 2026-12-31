@@ -1,10 +1,8 @@
-"""Who is calling, and which models they may use.
+"""呼叫者是誰，以及可使用哪些模型。
 
-Documents requests arrive through a pass-through route of the gateway. The gateway checks the key on
-/v1/documents/... but forwards POST /v1/documents unchecked, so the service asks it about every key
-before reading anything else. A key may use documents when its `allowed_routes` cover them (the
-gateway applies the same list), and the master key always may. A job belongs to the key's user when it
-has one, otherwise to the key itself.
+Documents 請求經由閘道的 pass-through 路由抵達。閘道會檢查 /v1/documents/... 的金鑰，但 POST /v1/documents 不檢查就轉發，
+因此服務在讀取其他任何內容之前，先向閘道查驗每一把金鑰。金鑰的 `allowed_routes` 涵蓋文件路由時才可使用（閘道套用同一份清
+單），master key 一律可以。金鑰有使用者時，工作屬於該使用者，否則屬於金鑰本身。
 """
 from __future__ import annotations
 
@@ -20,11 +18,11 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException
 
-# the headers the gateway accepts a key in, its own first
+# 閘道接受金鑰的 header，自家的排在最前
 KEY_HEADERS = ("x-litellm-api-key", "authorization", "api-key", "x-api-key")
-# the gateway files keys made without a user under one shared name
+# 閘道把沒有使用者的金鑰歸在同一個共用名稱下
 NO_USER = (None, "", "default_user_id")
-# loopback calls must never go through a proxy taken from the environment
+# loopback 呼叫絕不可經由環境變數取得的 proxy
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 NOT_GRANTED = ("this key may not use documents: its allowed_routes need llm_api_routes, info_routes, "
                "/v1/documents and /v1/documents/* (scripts/documents-key.sh)")
@@ -37,7 +35,7 @@ def covers_documents(allowed_routes: list[str] | None) -> bool:
 @dataclass(frozen=True)
 class Caller:
     owner: str
-    models: frozenset[str] | None  # None: no restriction
+    models: frozenset[str] | None  # None：不限制
 
     def may_use(self, model: str) -> bool:
         return self.models is None or model in self.models
@@ -72,7 +70,7 @@ class Gateway:
             raise HTTPException(503, "the gateway cannot confirm the API key, retry later")
         allowed: frozenset[str] | None = frozenset(model["id"] for model in models.get("data", []))
         status, body = self.get("/key/info", sent)
-        if status == 404:  # the master key: valid, with no record of its own
+        if status == 404:  # master key：有效，但沒有自己的紀錄
             key = next(iter(sent.values())).removeprefix("Bearer ")
             owner = "key:" + hashlib.sha256(key.encode()).hexdigest()
         elif status == 200:
@@ -82,15 +80,14 @@ class Gateway:
             user = info.get("user_id")
             owner = (f"user:{user}" if user not in NO_USER
                      else "key:" + hashlib.sha256(str(body.get("key")).encode()).hexdigest())
-            # The gateway lists no models for a key whose user_id has no user record (the Admin UI files
-            # admin keys under default_user_id, for one), yet lets it call them. A registered user with
-            # an empty list, or a key or team with its own list, is restricted as listed.
+            # 金鑰的 user_id 若沒有對應的使用者紀錄（例如 Admin UI 把管理者金鑰歸在 default_user_id 之下），閘道不會列
+            # 出任何模型，卻允許呼叫。已註冊且清單為空的使用者，或自帶清單的金鑰或團隊，則依清單限制。
             if not allowed and user and not info.get("models") and not info.get("team_id"):
                 if self.get("/user/info?user_id=" + urllib.parse.quote(user, safe=""), sent)[0] == 404:
                     allowed = None
-        elif status in (401, 403):  # a key that may not even read its own record
+        elif status in (401, 403):  # 連自己的紀錄都不能讀的金鑰
             raise HTTPException(403, NOT_GRANTED)
-        else:  # never turn a user's key into another owner because the gateway is unwell
+        else:  # 絕不因閘道異常而把使用者的金鑰轉為另一個擁有者
             raise HTTPException(503, "the gateway cannot confirm the API key, retry later")
         return Caller(owner, allowed)
 

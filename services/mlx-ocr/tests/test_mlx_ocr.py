@@ -1,4 +1,4 @@
-"""Unit tests for services/mlx-ocr/worker.py (no real weights required)."""
+"""services/mlx-ocr/worker.py 的單元測試（不需要真正的權重）。"""
 import base64
 import io
 import json
@@ -144,7 +144,7 @@ class MlxOcrServiceTests(unittest.TestCase):
                 self.assertEqual(resp.json()["choices"][0]["finish_reason"], said)
 
     def test_paddleocr_vl_is_given_a_larger_page_than_its_checkpoint_asks(self) -> None:
-        # the image processor of the library, with the limit the checkpoint sets: only the weights are stood in
+        # 函式庫的影像處理器，套用 checkpoint 設定的上限：只有權重以替身代替
         from mlx_vlm.models.paddleocr_vl.processing_paddleocr_vl import ImageProcessor
 
         def load(folder: str) -> tuple[None, types.SimpleNamespace]:

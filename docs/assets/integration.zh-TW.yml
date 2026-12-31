@@ -1,7 +1,7 @@
-# Source: docs/zh-TW/integration-spec.md, gateway/config.yaml, deploy/cloudflared.example.yml,
-# services/ocr/documents/webhooks.py (checked 2026-12-29)
-# Seen from a third party: no ports, hosts or hardware
-# Redraw: uv run <draw-layered-diagrams>/scripts/draw.py docs/assets
+# 來源：docs/zh-TW/integration-spec.md、gateway/config.yaml、deploy/cloudflared.example.yml、
+# services/ocr/documents/webhooks.py（2026-12-29 核對）
+# 以第三方視角呈現：不含連接埠、主機或硬體
+# 重繪：uv run <draw-layered-diagrams>/scripts/draw.py docs/assets
 title: 第三方怎麼串接
 subtitle: （你的系統只會碰到一個 HTTPS 位址）
 footer: 同步呼叫直接拿結果；長文件先拿工作 ID，完成時可用簽章 webhook 通知你

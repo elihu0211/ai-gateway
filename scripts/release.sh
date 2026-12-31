@@ -9,8 +9,8 @@ source "$(dirname "$0")/env.sh"
 
 usage="usage: scripts/release.sh v1.2.3 [user@server]"
 
-# Read by bash on the server, which may run an older version of this repository: only what that has is used.
-# launchd starts the job in the login session, where the keychain is open, so nothing asks for its password.
+# 由伺服器上的 bash 讀取，伺服器上可能是較舊版本的 repository：只使用舊版也有的東西。
+# launchd 在登入工作階段啟動 job，keychain 已開啟，所以沒有東西會要它的密碼。
 DEPLOY='
 job="gui/$(id -u)/local.macos-ai-gateway.update"
 script="$(launchctl print "$job" 2>/dev/null | grep -o "/.*/scripts/update\.sh")" || {
@@ -19,7 +19,7 @@ script="$(launchctl print "$job" 2>/dev/null | grep -o "/.*/scripts/update\.sh")
 }
 result="${script%/scripts/update.sh}/var/release-result"
 before="$(cat "$result" 2>/dev/null)"
-launchctl kickstart -p "$job" >/dev/null || exit 1 # -p: returns once it has a pid
+launchctl kickstart -p "$job" >/dev/null || exit 1 # -p：一取得 pid 就返回
 while launchctl print "$job" | grep -q "^	pid = "; do sleep "${POLL:-3}"; done
 now="$(cat "$result" 2>/dev/null)"
 [ "$now" != "$before" ] || now="failed: the job ended without a result, see update.log on the server"
@@ -27,15 +27,15 @@ echo "$now"
 case "$now" in "ok "*) ;; *) exit 1 ;; esac
 '
 
-# What can change a reading, by what it has to be measured with: the code and the locked dependencies of the model
-# services, not their tests and texts, nor the parts of lib/ that never see a page
+# 哪些東西會改變讀取結果，依需要用什麼量測分類：模型服務的程式碼與鎖定的相依套件，不含其測試與文字，也不含 lib/ 中從不接
+# 觸頁面的部分
 ENGINE_GROUPS="ocr redact vlm"
 NOT_READING=(':(exclude)services/*/tests/*' ':(exclude)services/*/examples/*' ':(exclude)services/ocr/docs' ':(exclude)*.md'
   ':(exclude)lib/aigw/settings.py' ':(exclude)lib/aigw/queueing.py' ':(exclude)lib/aigw/errors.py')
-paths_of() { # <group>: sets PATHS
+paths_of() { # <group>：設定 PATHS
   case "$1" in
   ocr) PATHS=(services/ocr lib) ;;
-  redact) PATHS=(services/redact services/ocr lib) ;; # it reads pages through the OCR service
+  redact) PATHS=(services/redact services/ocr lib) ;; # 它經由 OCR 服務讀頁面
   vlm) PATHS=(services/mlx-ocr lib/aigw/images.py) ;;
   esac
   PATHS+=("${NOT_READING[@]}")
@@ -43,14 +43,13 @@ paths_of() { # <group>: sets PATHS
 engines_of() {
   case "$1" in
   ocr) echo pp-ocr,hybrid-ocr ;;
-  redact) echo pp-ocr ;; # as the reader of de-identification
+  redact) echo pp-ocr ;; # 以去識別化讀取器的身分
   vlm) echo paddleocr-vl,uzhi-ocr ;;
   esac
 }
 
-# The suites of the bank a group is measured on: those with questions that are not held back (`test`), de-identification
-# its own, the models without boxes those scored as a whole text. Prints them, or with a version what it lacks of them:
-# a comparison by itself passes over what was never read, and a page that failed lowers the bar of the release before.
+# 某群組量測所用的題庫 suite：含未保留（`test`）題目的那些，去識別化用自己的，沒有框的模型用以整段文字計分的那些。印出它
+# 們；若帶版本，則印出該版本缺少的部分：比較本身會略過從未讀過的內容，而失敗的頁面會拉低前一版本的門檻。
 bank() { # <folder> <group> [version]
   python3 -I - "$@" "$(engines_of "$2")" <<'PY'
 import json
@@ -71,7 +70,7 @@ else:
     def unread(path):
         if not path.is_file():
             return True
-        with path.open(encoding="utf-8") as rows:  # the last answer for a picture counts
+        with path.open(encoding="utf-8") as rows:  # 同一張圖以最後一個答案為準
             last = {row["image"]: row for row in map(json.loads, filter(str.strip, rows))}
         return any("error" in row for row in last.values())
 
@@ -80,8 +79,8 @@ else:
 PY
 }
 
-# The name of a run in the bank that stands for `commit`: of a commit that reads the same, with all the group needs.
-# A squash merge and a release that changed nothing here need no second measurement. Uses PATHS.
+# 題庫中代表 `commit` 的 run 名稱：某個讀取結果相同、且含該群組所需全部內容的 commit。squash 合併與此處沒有任何改動的版
+# 本不需要第二次量測。使用 PATHS。
 read_as() { # <folder> <group> <commit>
   local run name
   for run in "$1"/runs/*/; do
@@ -118,11 +117,11 @@ main() {
   local version="${1:-}" server="${2:-}" remote=origin new newest passed
   [[ $# -le 2 && "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "$usage"
   cd "$ROOT"
-  # git would sign with a PGP key, or not at all, and the server would refuse the tag; a pushed one stays for good
+  # git 會用 PGP 金鑰簽章或根本不簽，伺服器會拒絕該 tag；已推送的 tag 則永遠留著
   [ "$(git config gpg.format)" = ssh ] && [ -n "$(git config user.signingKey)" ] ||
     die "no key to sign with: git config gpg.format ssh && git config user.signingKey ~/.ssh/aigw_release"
 
-  # the remote decides what main and the releases are, whatever is checked out here
+  # 由 remote 決定 main 與各版本是什麼，不論這裡簽出的是什麼
   git fetch --quiet --no-tags --prune "$remote" "+refs/heads/main:refs/remotes/$remote/main" '+refs/tags/v*:refs/releases/v*'
   new="$(git rev-parse "refs/remotes/$remote/main")"
   newest="$(git for-each-ref --sort=version:refname --format='%(refname:lstrip=2)' refs/releases |
@@ -133,7 +132,7 @@ main() {
     [ "$(git rev-parse "refs/releases/$newest^{commit}")" != "$new" ] || die "main has nothing new since $newest"
   fi
 
-  # The server asks again; asked here too, because a tag cannot be taken back. 15368 is GitHub Actions.
+  # 伺服器會再問一次；這裡也問，因為 tag 收不回來。15368 是 GitHub Actions。
   passed="$(gh api "repos/{owner}/{repo}/commits/$new/check-runs?check_name=ci&app_id=15368&filter=latest" \
     --jq '[.check_runs[].conclusion] | length > 0 and all(. == "success")')" || die "cannot read the CI result from GitHub"
   [ "$passed" = true ] || die "CI has not passed for ${new:0:7}, the newest commit of main (still running, failed or never ran)"

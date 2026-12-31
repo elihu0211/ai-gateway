@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Release regression benchmark and baseline checker for the OCR service.
+"""OCR 服務的發行回歸基準與基準線檢查器。
 
-Generates deterministic synthetic A4 pages and multi-page PDFs in-memory (no external fixtures needed),
-measures throughput/latency against an OpenAI-compatible OCR endpoint, or runs an offline preprocessing
-benchmark, and optionally compares results against a committed baseline JSON file.
+在記憶體中產生具決定性的合成 A4 頁面與多頁 PDF（不需外部樣本），對 OpenAI 相容的 OCR 端點量測吞吐量／延遲，或跑離線前處
+理基準，並可選擇將結果與已 commit 的基準線 JSON 檔比較。
 
-Usage:
-    OCR_API_KEY=unused OCR_BASE_URL=http://127.0.0.1:8001/v1 \\
-        uv run --project services/ocr --group client python services/ocr/regression.py \\
-        --mode quick --baseline services/ocr/baselines/m5-max-48gb.json --check
-    uv run --project services/ocr python services/ocr/regression.py --mode preprocess
+用法：
+OCR_API_KEY=unused OCR_BASE_URL=http://127.0.0.1:8001/v1 \\
+uv run --project services/ocr --group client python services/ocr/regression.py \\
+--mode quick --baseline services/ocr/baselines/m5-max-48gb.json --check
+uv run --project services/ocr python services/ocr/regression.py --mode preprocess
 """
 from __future__ import annotations
 
@@ -44,7 +43,7 @@ FONT_CANDIDATES = (
 
 
 def _load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    """Load a readable TrueType font for synthetic A4 pages so lines stay >= 24 px tall."""
+    """為合成 A4 頁面載入可讀的 TrueType 字型，使行高維持 >= 24 px。"""
     for path in FONT_CANDIDATES:
         if Path(path).is_file():
             try:
@@ -55,7 +54,7 @@ def _load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 
 
 def make_synthetic_a4(width: int = 1240, height: int = 1754) -> Image.Image:
-    """Create a deterministic synthetic A4 RGB page with crisp >= 24 px printed-style lines."""
+    """建立具決定性的合成 A4 RGB 頁面，文字行清晰、仿印刷體且 >= 24 px。"""
     image = Image.new("RGB", (width, height), (255, 255, 255))
     draw = ImageDraw.Draw(image)
     scale = width / 1240.0
@@ -83,7 +82,7 @@ def make_synthetic_a4(width: int = 1240, height: int = 1754) -> Image.Image:
 
 
 def make_synthetic_pdf(pages: int = 5, width: int = 1240, height: int = 1754) -> bytes:
-    """Create a deterministic multi-page A4 PDF in memory using Pillow."""
+    """以 Pillow 在記憶體中建立具決定性的多頁 A4 PDF。"""
     sheets: list[Image.Image] = []
     footer_font = _load_font(22)
     for index in range(pages):
@@ -97,19 +96,19 @@ def make_synthetic_pdf(pages: int = 5, width: int = 1240, height: int = 1754) ->
 
 
 def image_to_data_uri(image: Image.Image) -> str:
-    """Encode a PIL image as a PNG data URI."""
+    """把 PIL 圖片編成 PNG data URI。"""
     buf = io.BytesIO()
     image.save(buf, format="PNG")
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
 def pdf_to_data_uri(pdf_bytes: bytes) -> str:
-    """Encode PDF bytes as a data URI."""
+    """把 PDF 位元組編成 data URI。"""
     return "data:application/pdf;base64," + base64.b64encode(pdf_bytes).decode("ascii")
 
 
 def load_baseline(path: Path) -> dict[str, Any]:
-    """Load a JSON baseline definition."""
+    """載入 JSON 基準線定義。"""
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or "metrics" not in data or "tolerances" not in data:
         raise ValueError(f"invalid baseline format: {path}")
@@ -117,7 +116,7 @@ def load_baseline(path: Path) -> dict[str, Any]:
 
 
 def check_regression(measured: dict[str, float], baseline: dict[str, Any]) -> list[str]:
-    """Compare measured metrics against baseline & tolerances. Empty list means PASS."""
+    """將量測值與基準線及容許值比較。空清單代表通過。"""
     ref = baseline.get("metrics", {})
     tol = baseline.get("tolerances", {})
     min_ratio = float(tol.get("throughput_min_ratio", 0.85))
@@ -152,7 +151,7 @@ def check_regression(measured: dict[str, float], baseline: dict[str, Any]) -> li
 
 
 def cer(reference: str, hypothesis: str) -> float:
-    """Standard character error rate (Levenshtein edit distance / len(reference))."""
+    """標準字元錯誤率（Levenshtein 編輯距離 / len(reference)）。"""
     if not reference:
         return 0.0 if not hypothesis else 1.0
     prev = list(range(len(hypothesis) + 1))
@@ -166,7 +165,7 @@ def cer(reference: str, hypothesis: str) -> float:
 
 
 def run_preprocess_bench() -> dict[str, float]:
-    """Run an offline benchmark of non-LLM OpenCV preprocessing stages."""
+    """執行非 LLM 的 OpenCV 前處理階段離線基準。"""
     import numpy as np
 
     ocr_src = str(Path(__file__).resolve().parent / "src")
@@ -228,7 +227,7 @@ def run_preprocess_bench() -> dict[str, float]:
     bg_std_before = float(shadow_img[:150, :, 0].std())
     bg_std_after = float(shadow_out[:150, :, 0].std())
 
-    # Realistic 300-DPI A4 page for per-stage hotspot profiling
+    # 逼真的 300-DPI A4 頁面，供逐階段熱點分析
     a4_h, a4_w = 2480, 1754
     ay, ax = np.mgrid[0:a4_h, 0:a4_w].astype(np.float32)
     a4_bg = 246.0 - 120.0 * (0.5 * (ax / a4_w) + 0.5 * (ay / a4_h))
@@ -268,7 +267,7 @@ def run_preprocess_bench() -> dict[str, float]:
 
 
 def _post_pdf_ocr(base_url: str, api_key: str, model: str, pdf_uri: str) -> None:
-    """POST a PDF data URI to /v1/ocr (Mistral-compatible route)."""
+    """將 PDF data URI POST 到 /v1/ocr（Mistral 相容路由）。"""
     url = base_url.rstrip("/") + "/ocr"
     payload = json.dumps({"model": model, "document": {"type": "document_url", "document_url": pdf_uri}}).encode("utf-8")
     req = urllib.request.Request(
@@ -289,7 +288,7 @@ def _post_chat_ocr(
     data_uri: str,
     extra_body: dict[str, Any] | None = None,
 ) -> None:
-    """POST an image OCR request to /v1/chat/completions using stdlib urllib."""
+    """用 stdlib urllib 將圖片 OCR 請求 POST 到 /v1/chat/completions。"""
     url = base_url.rstrip("/") + "/chat/completions"
     body: dict[str, Any] = {
         "model": model,
@@ -317,7 +316,7 @@ async def _run_batch(
     requests: int,
     extra_body: dict[str, Any] | None = None,
 ) -> tuple[float, float, int]:
-    """Run one concurrent batch and return (pages_per_min, p50_s, errors)."""
+    """執行一批並行請求，回傳 (pages_per_min, p50_s, errors)。"""
     gate = asyncio.Semaphore(concurrency)
     latencies: list[float] = []
     outcomes: collections.Counter[str] = collections.Counter()
@@ -358,7 +357,7 @@ def _sample_footprint_gb() -> float | None:
 
 
 async def run_burst(base_url: str, api_key: str) -> tuple[dict[str, float], int]:
-    """Run a 34-job mixed burst (16 pp-ocr + 12 hybrid-ocr + 4 kv + 2 5p PDF)."""
+    """執行 34 個工作的混合突發負載（16 pp-ocr + 12 hybrid-ocr + 4 kv + 2 個 5 頁 PDF）。"""
     data_uri = image_to_data_uri(make_synthetic_a4())
     pdf_uri = pdf_to_data_uri(make_synthetic_pdf(5))
     errors = 0
@@ -394,7 +393,7 @@ async def run_burst(base_url: str, api_key: str) -> tuple[dict[str, float], int]
 
 
 async def run_suite(mode: str, base_url: str, api_key: str) -> tuple[dict[str, float], int]:
-    """Execute benchmark suite and return (metrics, total_errors)."""
+    """執行基準套件並回傳 (metrics, total_errors)。"""
     if mode == "preprocess":
         return run_preprocess_bench(), 0
     if mode == "burst":

@@ -1,4 +1,4 @@
-"""Tests for lib/aigw/queueing.py. Standard library only: python3 -m unittest discover -s tests"""
+"""lib/aigw/queueing.py 的測試。僅用標準函式庫：python3 -m unittest discover -s tests"""
 import asyncio
 import functools
 import os
@@ -18,10 +18,10 @@ from aigw.memory import MB, footprint  # noqa: E402
 from aigw.queueing import (  # noqa: E402
     Abandoned, Bodies, Cores, JobFailed, Lane, FairLock, Overloaded, Rejected, WorkerFailed, WorkerPool)
 
-kept = []  # what the jobs below leave in memory
+kept = []  # 下面的 job 留在記憶體中的東西
 
 
-# job functions live at module level so that spawned processes can import them
+# job 函式放在模組層級，讓 spawn 出的程序能 import
 def pid_of(_):
     return os.getpid()
 
@@ -32,7 +32,7 @@ def sleep(seconds):
 
 
 def double(items):
-    """Each result also says how many items shared the call."""
+    """每個結果也說明有多少項目共用該次呼叫。"""
     return [(item * 2, len(items)) for item in items]
 
 
@@ -41,7 +41,7 @@ def crash(_):
 
 
 def keep(megabytes):
-    """Leave memory behind that is really used: pages nobody wrote to do not count."""
+    """留下真正使用到的記憶體：沒人寫過的分頁不算。"""
     kept.append(b"x" * (megabytes * MB))
     return os.getpid()
 
@@ -69,7 +69,7 @@ def nap(seconds):
 
 
 def load(folder, failing):
-    """A preload that fails when it is one of the `failing` ones, counted from 0 over all processes."""
+    """在屬於 `failing` 之一時失敗的 preload，跨所有程序從 0 起算。"""
     number = 0
     while True:
         try:
@@ -82,7 +82,7 @@ def load(folder, failing):
 
 
 def load_alone(folder, failing):
-    """`load`, which also fails while another process is loading."""
+    """`load`，在另一個程序載入中時也會失敗。"""
     load(folder, failing)
     busy = os.path.join(folder, "busy")
     os.close(os.open(busy, os.O_CREAT | os.O_EXCL))
@@ -111,8 +111,8 @@ class MaxWaitTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(Overloaded):
                 await pool.run(time.sleep, 30.0, max_wait=0.2)
             self.assertLess(time.perf_counter() - started, 0.8)
-            await running  # a job that has begun is not cut off by the limit on waiting
-            await asyncio.wait_for(pool.run(time.sleep, 0), 5)  # the refused one does not hold up the next
+            await running  # 已開始的 job 不受等待上限切斷
+            await asyncio.wait_for(pool.run(time.sleep, 0), 5)  # 被拒絕的那個不會擋住下一個
         finally:
             await pool.close()
 
@@ -127,7 +127,7 @@ class MaxWaitTest(unittest.IsolatedAsyncioTestCase):
 
 
 class Upload:
-    """A request whose body arrives in chunks. `read` counts the bytes that were taken."""
+    """內容分塊抵達的要求。`read` 計算已取走的位元組。"""
 
     def __init__(self, size, headers=None, chunks=4):
         self.headers = {"content-length": str(size)} if headers is None else headers
@@ -153,8 +153,8 @@ class BodiesTest(unittest.IsolatedAsyncioTestCase):
                 async with bodies.admit(late):
                     self.fail("it came in")
             self.assertGreaterEqual(caught.exception.retry_after, 1)
-            self.assertEqual((bodies.used(), late.read), (80, 40))  # read to the end, so that the caller sees the 429
-            async with bodies.admit(Upload(20)):  # a smaller one still fits
+            self.assertEqual((bodies.used(), late.read), (80, 40))  # 讀到結尾，讓呼叫端看得到 429
+            async with bodies.admit(Upload(20)):  # 較小的仍裝得下
                 self.assertEqual(bodies.used(), 100)
         self.assertEqual((bodies.used(), bodies.stats()["rejected"]), (0, 1))
         async with bodies.admit(late):
@@ -201,7 +201,7 @@ class BodiesTest(unittest.IsolatedAsyncioTestCase):
 
 
 class Holder:
-    """A job that holds cores until it is told to end."""
+    """佔住核心直到被告知結束的 job。"""
 
     def __init__(self, cores, pool, cost, started):
         self.end = asyncio.Event()
@@ -249,7 +249,7 @@ class CoresTest(unittest.IsolatedAsyncioTestCase):
         await self.finish(slow[1])
         self.assertNotIn("second dual", self.started)
         more = await self.start("fast", 2, "behind it")
-        self.assertNotIn("behind it", self.started)  # though two cores are free
+        self.assertNotIn("behind it", self.started)  # 雖然有兩個空閒核心
         await self.finish(slow[0])
         self.assertEqual(self.started[-2:], ["second dual", "behind it"])
         await self.finish(slow[2], waiting, more)
@@ -257,8 +257,8 @@ class CoresTest(unittest.IsolatedAsyncioTestCase):
     async def test_one_that_is_cancelled_gives_its_place_back(self):
         jobs = [await self.start("dual", 4) for _ in range(3)]
         behind = await self.start("fast", 2)
-        jobs[2].task.cancel()  # still waiting
-        jobs[1].task.cancel()  # running
+        jobs[2].task.cancel()  # 仍在等待
+        jobs[1].task.cancel()  # 執行中
         await asyncio.gather(jobs[1].task, jobs[2].task, return_exceptions=True)
         self.assertEqual(self.cores.stats()["used"], 6)
         await self.finish(jobs[0], behind)
@@ -321,7 +321,7 @@ class WorkerPoolTest(unittest.IsolatedAsyncioTestCase):
         return pool
 
     async def occupy(self, pool, seconds=1.0):
-        """Keep the only process busy so that later jobs have to wait in the queue."""
+        """讓唯一的程序保持忙碌，使後面的 job 必須在佇列等待。"""
         task = asyncio.create_task(pool.run(sleep, seconds))
         await asyncio.sleep(0.1)
         return task
@@ -347,13 +347,13 @@ class WorkerPoolTest(unittest.IsolatedAsyncioTestCase):
                  for name, size, cost in (("fast", 4, 1), ("dual", 2, 2))]
         for pool in pools:
             self.addAsyncCleanup(pool.close)
-        await asyncio.gather(*(pool.run(pid_of, None) for pool in pools for _ in range(8)))  # all started
+        await asyncio.gather(*(pool.run(pid_of, None) for pool in pools for _ in range(8)))  # 全部已開始
         jobs = [asyncio.create_task(pool.run(sleep, 0.2)) for pool in pools for _ in range(6)]
         while not all(job.done() for job in jobs):
             most = max(most, cores.used)
             await asyncio.sleep(0.01)
         self.assertEqual([await job for job in jobs], [0.2] * 12)
-        self.assertEqual((most, cores.used), (6, 0))  # four jobs of fast, and the one dual may always run
+        self.assertEqual((most, cores.used), (6, 0))  # fast 的四個 job，以及 dual 永遠可執行的一個
 
     async def test_hung_job_is_killed_without_affecting_the_other_process(self):
         pool = await self.pool(size=2, timeout=3)
@@ -382,7 +382,7 @@ class WorkerPoolTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_what_a_finished_job_leaves_behind_does_not_fail_the_next_one(self):
         pool = await self.pool(memory_limit=80 * MB)
-        with mock.patch.object(queueing, "WATCH_EVERY", 60):  # the job is over before anybody looks
+        with mock.patch.object(queueing, "WATCH_EVERY", 60):  # 還沒人看，job 就結束了
             first = await pool.run(keep, 100)
             self.assertNotEqual(await pool.run(pid_of, None), first)
 
@@ -404,7 +404,7 @@ class WorkerPoolTest(unittest.IsolatedAsyncioTestCase):
         pool = await self.pool()
         with self.assertLogs("uvicorn.error", "ERROR") as log, self.assertRaises(JobFailed) as caught:
             await pool.run(fail, None)
-        told = "".join(traceback.format_exception(caught.exception))  # what a server logs when nobody handles it
+        told = "".join(traceback.format_exception(caught.exception))  # 沒人處理時伺服器會記錄什麼
         self.assertIn("ValueError", told)
         self.assertNotIn("SECRET", told + "".join(log.output))
         self.assertRegex(log.output[0], r"ValueError at .*test_queueing\.py:\d+ fail")
@@ -436,7 +436,7 @@ class WorkerPoolTest(unittest.IsolatedAsyncioTestCase):
 
 
 class FailedLoadTest(unittest.IsolatedAsyncioTestCase):
-    """What the pool does when a process cannot load what it needs, such as a model it warms up."""
+    """程序載入不了所需東西（例如它預熱的模型）時 pool 怎麼做。"""
 
     async def pool(self, failing, size=1, delays=(0.1, 0.1), preload=load):
         patcher = mock.patch.object(queueing, "RELOAD_AFTER", delays)
@@ -453,7 +453,7 @@ class FailedLoadTest(unittest.IsolatedAsyncioTestCase):
         return len(os.listdir(self.folder))
 
     async def settled(self, pool):
-        """Wait until the pool has nothing left to try -> the state of each process."""
+        """等到 pool 沒有東西可再嘗試 -> 各程序的狀態。"""
         async with asyncio.timeout(30):
             while pool.reloads:
                 await asyncio.sleep(0.05)
@@ -481,7 +481,7 @@ class FailedLoadTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pool.state(), "ready")
 
     async def one_failed_one_ready(self, delay):
-        """Two processes of which one could not load -> the pool, and the number of the process that could."""
+        """兩個程序中有一個載入失敗 -> pool，以及成功那個程序的編號。"""
         pool = await self.pool(range(1), size=2, delays=(delay,))
         async with asyncio.timeout(30):
             while sorted(process.state for process in pool.processes) != ["failed", "ready"]:
@@ -512,8 +512,8 @@ class FailedLoadTest(unittest.IsolatedAsyncioTestCase):
     async def test_a_process_is_not_started_again_under_its_job(self):
         with self.assertLogs("uvicorn.error", "WARNING"):
             pool = await self.pool(range(1), delays=(0,))
-            self.assertEqual(await pool.run(sleep, 1), 1)  # it waits behind the load that fails
-            # the job succeeded, which does not show that what failed to load works: a new process is still started
+            self.assertEqual(await pool.run(sleep, 1), 1)  # 它排在失敗的載入後面
+            # job 成功，並不代表載入失敗的東西能用：仍會啟動新程序
             self.assertEqual((await self.settled(pool), self.loads()), (["ready"], 2))
 
     async def test_a_replacement_that_fails_to_load_is_started_again_too(self):
@@ -553,7 +553,7 @@ class FairQueueAndPressureTest(unittest.IsolatedAsyncioTestCase):
         tasks = [asyncio.create_task(submit(f"a{i}", "tenant-a")) for i in range(6)]
         tasks.append(asyncio.create_task(submit("b0", "tenant-b")))
         await asyncio.gather(busy, *tasks)
-        # Tenant B must be scheduled ahead of Tenant A's 3rd queued job.
+        # 租戶 B 必須排在租戶 A 佇列中的第 3 個 job 之前。
         self.assertLess(order.index("b0"), order.index("a2"))
 
     def test_tenant_from_headers_priority_and_secret_hashing(self):
@@ -598,7 +598,7 @@ class FairQueueAndPressureTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.1)
         high_task = asyncio.create_task(submit("high-0", 0.05, PRIORITY_HIGH))
         await asyncio.gather(high_task, *low_tasks)
-        # Because 1 of the 2 workers stays reserved for interactive traffic, high-0 finishes well before low tail.
+        # 因為 2 個 worker 中保留 1 個給互動流量，high-0 遠早於 low 的尾端完成。
         self.assertLess(order.index("high-0"), 2)
 
     async def test_fair_lock_priority_and_drr(self):

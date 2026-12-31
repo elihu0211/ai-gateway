@@ -1,8 +1,7 @@
-"""Rows or columns: the direction of text whose characters stand as close one way as the other.
+"""列或欄：當字元在兩個方向上間距一樣近時，文字的方向。
 
-There the text detector cannot know the direction, and it takes one or the other, or some of each. The words can tell:
-read the right way the characters make words, read across them hardly any. So what PP-OCRv6 read is put together both
-ways, macOS splits both into words, and lines that run the wrong way are cut from the page again the right way.
+此時文字偵測器無法知道方向，只能取其一或兩者各取一些。詞彙可以分辨：讀對方向時字元組成詞，橫著讀幾乎不成詞。因此把
+PP-OCRv6 讀到的內容照兩種方向組合，由 macOS 分詞，方向錯的行再依正確方向從頁面重新裁切。
 """
 from __future__ import annotations
 
@@ -16,38 +15,38 @@ import numpy as np
 from pipeline.chars import char_quads
 from recognizers.base import LineRead
 
-CoreFoundation: Any = importlib.import_module("CoreFoundation")  # PyObjC has no types
+CoreFoundation: Any = importlib.import_module("CoreFoundation")  # PyObjC 沒有型別
 
-CLOSE = 0.5  # the distance of the characters in a line, of the distance to the next line, from which it may be either
-ALIKE = 1.6  # times: characters of one text differ less than this in size
-TOUCHING = 1.0  # of a character at most between two lines of one text
-ENOUGH = 8  # characters: fewer say nothing about the words
-CLEARER = 0.15  # more of the characters in words one way than the other, and
-WORDS = 4  # characters more, before the direction counts as known
-LABEL = 0.7  # of the characters of a label are in words of its own
-SPACE = 1.25  # characters from one to the next, from which the end of a line may be the end of a cell
-NEXT = 1.6  # characters from one to the next at most, in a column that was found in pieces
+CLOSE = 0.5  # 行內字距與到下一行距離之比，超過此值兩者皆有可能
+ALIKE = 1.6  # 倍數：同一文字的字元尺寸差異小於此值
+TOUCHING = 1.0  # 同一文字兩行之間最多相隔的字元數比例
+ENOUGH = 8  # 字元數：更少則詞彙說明不了什麼
+CLEARER = 0.15  # 一種方向中組成詞的字元比另一種多這個比例，且
+WORDS = 4  # 多這麼多字元，方向才算確定
+LABEL = 0.7  # 標籤字元中組成自身詞彙的比例
+SPACE = 1.25  # 字元到下一個字元的間距超過此值，行尾可能是儲存格尾
+NEXT = 1.6  # 分段找到的直欄中，字元到下一個字元的最大間距
 
 
 @dataclass(frozen=True)
 class Turned:
-    """Lines to read instead of others."""
+    """用來取代其他行的待讀行。"""
 
     dropped: list[int]
-    polygons: list[np.ndarray]  # top left, top right, bottom right, bottom left
+    polygons: list[np.ndarray]  # 左上、右上、右下、左下
 
 
 @dataclass(frozen=True)
 class Line:
-    """A line that was read, with its characters."""
+    """已讀取的一行，及其字元。"""
 
     index: int
     vertical: bool
     text: str
     centers: np.ndarray  # (n, 2)
-    size: float  # of a character: how thick the line is, for characters that were not read do not change that
-    pitch: float  # from one character to the next
-    low: np.ndarray  # the box
+    size: float  # 字元的尺寸：行有多粗，因為未讀到的字元不改變它
+    pitch: float  # 字元到下一個字元
+    low: np.ndarray  # 框
     high: np.ndarray
 
 
@@ -56,9 +55,9 @@ def is_word_character(character: str) -> bool:
 
 
 def words(text: str) -> np.ndarray:
-    """For each character where the Chinese word of two or more that it stands in begins, -1 for none."""
+    """每個字元所在的兩字以上中文詞起點，沒有則為 -1。"""
     found = np.full(len(text), -1)
-    # its places are counted in UTF-16, where a rare character takes two
+    # 位置以 UTF-16 計數，罕用字佔兩個
     plain = "".join(character if ord(character) < 0x10000 else "\ufffd" for character in text)
     tokens = CoreFoundation.CFStringTokenizerCreate(None, plain, (0, len(plain)),
                                                     CoreFoundation.kCFStringTokenizerUnitWord, None)
@@ -74,7 +73,7 @@ def in_words(text: str) -> np.ndarray:
 
 
 def _line(index: int, polygon: np.ndarray, vertical: bool, read: LineRead) -> Line:
-    text = read.text if read.spans else ""  # one that could not be read still holds a text together
+    text = read.text if read.spans else ""  # 讀不出的字元仍把文字連在一起
     centers = char_quads(polygon, vertical, read.spans).mean(1)
     sides = np.linalg.norm(polygon - np.roll(polygon, -1, 0), axis=1)
     across = float(sides[0] + sides[2]) / 2 if vertical else float(sides[1] + sides[3]) / 2
@@ -85,8 +84,7 @@ def _line(index: int, polygon: np.ndarray, vertical: bool, read: LineRead) -> Li
 
 
 def _texts(lines: list[Line]) -> list[list[Line]]:
-    """The texts that may run either way: lines that touch and have characters of one size, some of them as close to the
-    next line as their characters are to each other."""
+    """可能朝任一方向讀的文字：相互接觸且字元尺寸相同的行，其中一些到下一行的距離與字元間距一樣近。"""
     size, pitch = np.array([line.size for line in lines]), np.array([line.pitch for line in lines])
     vertical = np.array([line.vertical for line in lines])
     low, high = np.array([line.low for line in lines]), np.array([line.high for line in lines])
@@ -103,7 +101,7 @@ def _texts(lines: list[Line]) -> list[list[Line]]:
         if not free[start]:
             continue
         free[start], text = False, [int(start)]
-        for at in text:  # grows while it is walked through
+        for at in text:  # 走訪時會增長
             near = np.minimum(size, size[at])
             space = (np.maximum(low, low[at]) - np.minimum(high, high[at])).max(1)
             joins = free & (np.maximum(size, size[at]) <= ALIKE * near) & (space <= TOUCHING * near)
@@ -114,7 +112,7 @@ def _texts(lines: list[Line]) -> list[list[Line]]:
 
 
 def _chains(points: np.ndarray, step: float, reach: float) -> list[list[int]]:
-    """Points -> those that follow one another along x, `step` apart on average and less than `reach` out of line."""
+    """點 -> 沿 x 依序相鄰、平均間隔 `step` 且偏離行不超過 `reach` 的點串。"""
     after: dict[int, int] = {}
     before: dict[int, tuple[float, int]] = {}
     order = np.argsort(points[:, 0])
@@ -138,7 +136,7 @@ def _chains(points: np.ndarray, step: float, reach: float) -> list[list[int]]:
 
 
 def _together(chains: list[list[int]], points: np.ndarray, step: float, reach: float) -> list[list[int]]:
-    """Chains that carry on where another ends, over characters that were not read."""
+    """跨過未讀字元而在另一串末端接續的串。"""
     chains = sorted(chains, key=lambda chain: points[chain[0]][0])
     joined: list[list[int]] = []
     for chain in chains:
@@ -161,7 +159,7 @@ def _together(chains: list[list[int]], points: np.ndarray, step: float, reach: f
 
 
 def _spacing(points: np.ndarray, size: float) -> float:
-    """How far apart characters stand along x."""
+    """字元沿 x 的間距。"""
     steps = []
     for point in points:
         ahead = points - point
@@ -172,7 +170,7 @@ def _spacing(points: np.ndarray, size: float) -> float:
 
 
 def _strip(points: np.ndarray, step: float, high: float) -> np.ndarray:
-    """The box around characters that follow one another along x."""
+    """沿 x 依序相鄰字元的外框。"""
     x, y = points[:, 0], points[:, 1]
     slope, base = np.polyfit(x, y, 1) if len(points) > 2 else (0.0, float(y.mean()))
     a, b = float(x.min()) - 0.55 * step, float(x.max()) + 0.55 * step
@@ -182,7 +180,7 @@ def _strip(points: np.ndarray, step: float, high: float) -> np.ndarray:
 
 
 class _Way:
-    """The characters of a text, put together one way: along the rows or down the columns."""
+    """一段文字的字元，依某一方向組合：沿列或沿欄往下。"""
 
     def __init__(self, lines: list[Line], vertical: bool):
         self.owners = np.array([at for at, line in enumerate(lines) for _ in line.text], int)
@@ -200,8 +198,7 @@ class _Way:
         self.known = np.array([line.vertical == vertical and len(line.text) > 1 for line in lines], bool)[self.owners]
 
     def cells(self) -> list[list[int]]:
-        """The chains, cut where a line that runs this way ends, no word goes across and space follows, in the lines
-        above and below as well: a table has another cell there. Where a character was not read, they have one."""
+        """在此方向行的結束處切開串：沒有詞跨越且其後有空隙，上下行亦同：表格在那裡另有一格。某字元未讀到處，它們有。"""
         parts = []
         for chain in map(np.array, self.chains):
             a, b = chain[:-1], chain[1:]
@@ -213,7 +210,7 @@ class _Way:
         return parts
 
     def _free(self, a: int, b: int) -> bool:
-        """Has no line beside this one a character between these two?"""
+        """旁邊沒有任何行在這兩者之間有字元嗎？"""
         x, y = np.abs(self.points - (self.points[a] + self.points[b]) / 2).T
         return not ((x < 0.5 * self.step) & (y > 0.5 * self.high) & (y < 1.6 * self.high)).any()
 
@@ -223,7 +220,7 @@ class _Way:
 
 
 def _set_right(lines: list[Line]) -> Turned | None:
-    """One text -> its lines the way its words run, where some run the other way or, as columns, are in pieces."""
+    """一段文字 -> 依詞彙走向組出的行，其中有些是另一方向，或作為直欄而分段。"""
     count = sum(is_word_character(character) for line in lines for character in line.text)
     if count < ENOUGH:
         return None
@@ -235,42 +232,42 @@ def _set_right(lines: list[Line]) -> Turned | None:
     def across() -> set[int]:
         return {at for at, line in enumerate(lines) if line.vertical != way.vertical and len(line.text) != 1}
 
-    # a label down the side of a table, say: its characters make words among themselves, few with those beside them
+    # 例如表格側邊的標籤：其字元彼此成詞，與旁邊的很少成詞
     labels = {at for at in across() if in_words(lines[at].text).sum() > max(
         way.words[way.owners == at].sum(), LABEL * sum(map(is_word_character, lines[at].text)))}
     if labels:
         lines = [line for at, line in enumerate(lines) if at not in labels]
         if not any(line.text for line in lines):
-            return None  # every line reads as words by itself, as those of a watermark lying aslant do
+            return None  # 每一行單獨就能讀成詞，如斜放的浮水印的行
         way = _Way(lines, way.vertical)
     own = np.concatenate([in_words(line.text) for line in lines])
     wrong = across()
     if not any(way.words[way.owners == at].sum() > own[way.owners == at].sum() for at in wrong):
-        wrong = set()  # nothing says so
+        wrong = set()  # 沒有任何依據
     cells = way.cells()
     through = [set(way.owners[cell].tolist()) for cell in cells]
     gone: set[int] = set()
     more = wrong
-    while more - gone:  # with a line go all the others that its characters are in one line with
+    while more - gone:  # 某行連同其字元位於同一行的所有其他行一起處理
         gone |= more
         more = set().union(*(owners for owners in through if owners & gone))
     parts = [cell for cell, owners in zip(cells, through) if owners & gone]
     for cell, owners in zip(cells, through):
-        # in a row the pieces are put in order later, and there they may be cells of a table
+        # 在列方向上，片段稍後再排序，在那裡它們可能是表格儲存格
         if owners & gone or len(owners) == 1 or not way.vertical:
             continue
         ends = np.flatnonzero(np.diff(way.points[cell, 0]) > NEXT * way.step) + 1
         for part in np.split(np.array(cell), ends):
             pieces = set(way.owners[part].tolist())
             if len(pieces) > 1 and sum(len(lines[at].text) for at in pieces) == len(part) and (
-                    way.words[part].sum() > own[part].sum() + 1):  # more words in one piece
+                    way.words[part].sum() > own[part].sum() + 1):  # 一段中詞彙較多
                 parts.append(part.tolist())
                 gone |= pieces
     return Turned([lines[at].index for at in gone], [way.polygon(part) for part in parts]) if parts else None
 
 
 def set_right(polygons: Sequence[np.ndarray], vertical: Sequence[bool], reads: Sequence[LineRead]) -> Turned:
-    """The lines of a page and what was read in them -> those to be cut from the page another way."""
+    """頁面的行與讀到的內容 -> 需要以另一方式從頁面裁切的行。"""
     if not reads:
         return Turned([], [])
     lines = list(map(_line, range(len(reads)), polygons, vertical, reads))

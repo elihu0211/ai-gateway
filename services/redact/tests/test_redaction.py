@@ -1,4 +1,4 @@
-"""Finding personal data in a reading, placing the boxes, painting them.
+"""在讀取結果中找出個人資料、定位框、塗掉。
 
     uv run --project services/redact python -m unittest discover -s services/redact/tests
 """
@@ -29,7 +29,7 @@ def spans(text, entities=redaction.ENTITIES):
 
 
 def line(text, x0=10, y0=20, step=10, height=12, status=None, chars=True):
-    """A line whose characters are `step` pixels wide, left to right from x0."""
+    """字元寬 `step` 像素、由 x0 從左到右排列的一行。"""
     out = {"text": text, "confidence": 0.9, "bbox": [x0, y0, x0 + step * len(text), y0 + height],
            "polygon": [], "vertical": False}
     if status:
@@ -46,7 +46,7 @@ def region(kind, box, score=0.9, text=""):
 
 
 def sideways(text, x0=50, y0=20, step=10, width=40):
-    """A line that runs up the image, as on a page lying on its side: `step` px of height per character."""
+    """沿影像往上走的一行，如橫躺的頁面：每個字元高 `step` px。"""
     n = len(text)
     chars = [{"text": c, "confidence": 0.9, "polygon": [[x0, y0 + step * (n - i)], [x0, y0 + step * (n - i - 1)],
                                                          [x0 + width, y0 + step * (n - i - 1)],
@@ -70,7 +70,7 @@ def counts(findings):
 
 
 class OtherReadings(unittest.TestCase):
-    """hybrid-ocr reads a line twice, and the reading it did not choose may be the one that has the number right."""
+    """hybrid-ocr 會把一行讀兩次，沒被它選中的那次讀取，可能才是號碼正確的那次。"""
 
     def found(self, text, *others):
         read = line(text)
@@ -88,7 +88,7 @@ class OtherReadings(unittest.TestCase):
 
 
 class Forms(unittest.TestCase):
-    """What a form does to a number: a label in two languages, one digit a box, a value broken over two lines."""
+    """表單對號碼的影響：雙語標籤、一格一碼、值斷成兩行。"""
 
     def found(self, *lines, entities=redaction.ENTITIES):
         page = reading(*lines, width=1200, height=300)
@@ -138,18 +138,18 @@ class Forms(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual([kind], [h.kind for h in redaction.find(text)])
         self.assertEqual(redaction.find("電話請洽總機"), [])
-        # the label may be misread too, where the value cannot be a word
+        # 在值不可能是一般詞語的情況下，標籤也可能被誤讀
         self.assert_covers(self.found(line("健保卡號 NIII Card"), line("4135 6215 3225", x0=400)), "health_card", 400, 540)
 
     def test_an_id_whose_first_letter_was_read_as_a_digit(self):
         self.assertEqual(spans("證明文件號碼為0100657352，"), [("tw_id", "0100657352")])
-        self.assertEqual(spans("文號0100657353"), [])  # the check does not hold
+        self.assertEqual(spans("文號0100657353"), [])  # 檢查碼不成立
         self.assertEqual([kind for kind, _ in spans("電話0223456789")], ["phone"])
 
     def test_a_first_letter_read_as_one_of_several_digits(self):
-        for number in ("1100000003", "1100000009", "1100000000", "1100000007", "3100000009", "7100000007"):  # I, J, L, T, J, T
+        for number in ("1100000003", "1100000009", "1100000000", "1100000007", "3100000009", "7100000007"):  # I、J、L、T、J、T
             self.assertTrue(any(kind == "tw_id" for kind, _ in spans(f"編號 {number} 在案")), number)
-        self.assertEqual(spans("第1100000003號", ("tw_id",)), [])  # the number of an official document
+        self.assertEqual(spans("第1100000003號", ("tw_id",)), [])  # 公文文號
 
     def test_a_misread_number_in_a_column(self):
         heads = [line("姓名", y0=20), line("聯絡電話", x0=200, y0=20), line("戶籍地垃", x0=400, y0=20)]
@@ -176,7 +176,7 @@ class Forms(unittest.TestCase):
         self.assertLess(emails[0], 40)
 
     def test_two_values_one_under_the_other_are_not_one(self):
-        # the number of an invoice and the time under it pass the check of a card by chance
+        # 發票號碼與其下方的時間碰巧通過卡號檢查
         self.assertEqual(self.found(line("ZZ-09379558", x0=40, step=18, height=20), line("2026-06-28 11:12:30", x0=20, y0=50, step=8, height=20)), [])
         address = "臺中市西屯區臺灣大道51巷165號11樓之4"
         found = self.found(line(address, step=20, height=20), line("115年1月9日", y0=50, step=20, height=20), entities=("address",))
@@ -196,7 +196,7 @@ class TwoReadings(unittest.TestCase):
             self.assertTrue(any(a <= x0 and b <= y0 and c >= x1 and d >= y1 for a, b, c, d in (f.box for f in both)))
 
     def test_a_column_read_twice_stays_a_column(self):
-        # rows of a tilted page: each box lies over much of the next, as the box around a slanted line does
+        # 傾斜頁面的多列：每個框都大幅覆蓋下一個框，就像斜線的外接框那樣
         column = [Finding("phone", (10 + 4 * row, 10 + 8 * row, 310 + 4 * row, 70 + 8 * row), "text")
                   for row in range(6)]
         self.assertEqual(together(column, column), column)
@@ -222,10 +222,10 @@ class TwoReadings(unittest.TestCase):
 
     def test_a_line_kept_by_a_box_of_one_reading_is_still_painted_where_another_painted_it(self):
         image = Image.new("RGB", (400, 100), "white")
-        ImageDraw.Draw(image).line((0, 20, 399, 20), fill="black", width=2)  # a table line, across the whole page
-        ImageDraw.Draw(image).line((30, 70, 165, 70), fill="black", width=2)  # begins and ends inside the first box
+        ImageDraw.Draw(image).line((0, 20, 399, 20), fill="black", width=2)  # 表格線，橫貫整頁
+        ImageDraw.Draw(image).line((30, 70, 165, 70), fill="black", width=2)  # 起點與終點都在第一個框內
         inside = reading(line("4111111111111111", y0=60))
-        crossed = reading(line("0912345678", x0=60, y0=60))  # a smaller box, which the stroke runs out of
+        crossed = reading(line("0912345678", x0=60, y0=60))  # 較小的框，筆畫超出框外
         options = Options(entities=("card", "phone"), pad=0)
         alone = redaction.redact(image, inside, options)[0]
         both = redaction.redact(image, crossed, options, also=[(inside, {})])[0]
@@ -243,26 +243,26 @@ class Detect(unittest.TestCase):
         self.assertTrue(redaction.valid_tw_id("A123456789"))
         self.assertTrue(redaction.valid_tw_id("a123456789"))
         self.assertFalse(redaction.valid_tw_id("A123456788"))
-        self.assertFalse(redaction.valid_tw_id("A323456789"))  # the second character is 1 or 2
+        self.assertFalse(redaction.valid_tw_id("A323456789"))  # 第二個字元是 1 或 2
         self.assertEqual(spans("身分證字號：A123456789"), [("tw_id", "A123456789")])
         self.assertEqual(spans("訂單 A123456788"), [])
-        self.assertEqual(spans("身分證字號：A123456788"), [("tw_id", "A123456788")])  # misread, and the label says so
+        self.assertEqual(spans("身分證字號：A123456788"), [("tw_id", "A123456788")])  # 讀錯了，但標籤已表明它是什麼
 
     def test_every_letter_value_agrees_with_the_official_table(self):
-        # the table is data (rules.toml); this is the official one, and the check digit it gives for each letter
+        # 這張表是資料（rules.toml）；此處為官方版本，以及它對每個字母給出的檢查碼
         official = {"A": 10, "B": 11, "C": 12, "D": 13, "E": 14, "F": 15, "G": 16, "H": 17, "I": 34, "J": 18,
                     "K": 19, "L": 20, "M": 21, "N": 22, "O": 35, "P": 23, "Q": 24, "R": 25, "S": 26, "T": 27,
                     "U": 28, "V": 29, "W": 32, "X": 30, "Y": 31, "Z": 33}
         for letter, value in official.items():
             tens, units = divmod(value, 10)
             partial = tens + units * 9 + 1 * 8 + sum(int(d) * w for d, w in zip("2345678", (7, 6, 5, 4, 3, 2, 1)))
-            check = (-partial) % 10  # the first digit is 1, the next seven 2345678, the last is the check digit
+            check = (-partial) % 10  # 第一碼是 1，接著七碼是 2345678，最後一碼是檢查碼
             self.assertTrue(redaction.valid_tw_id(f"{letter}12345678{check}"), letter)
             self.assertFalse(redaction.valid_tw_id(f"{letter}12345678{(check + 1) % 10}"), letter)
 
     def test_full_width_and_expanding_characters_keep_their_place(self):
         self.assertEqual(spans("Ａ１２３４５６７８９"), [("tw_id", "Ａ１２３４５６７８９")])
-        text = "㈱A123456789"  # NFKC turns the first character into three
+        text = "㈱A123456789"  # NFKC 會把第一個字元變成三個
         self.assertEqual([(h.start, h.end) for h in redaction.find(text)], [(1, 11)])
 
     def test_phones(self):
@@ -300,12 +300,12 @@ class Detect(unittest.TestCase):
 
     def test_a_resident_certificate_new_or_old(self):
         self.assertEqual(spans("居留證號：A800000014"), [("arc", "A800000014")])
-        self.assertEqual(spans("B900000124"), [("arc", "B900000124")])  # the check digit alone is enough
+        self.assertEqual(spans("B900000124"), [("arc", "B900000124")])  # 只靠檢查碼就足夠
         self.assertEqual(spans("B900000125"), [])
-        self.assertEqual(spans("外僑居留證號碼 AB12345678"), [("arc", "AB12345678")])  # its label, though the check fails
+        self.assertEqual(spans("外僑居留證號碼 AB12345678"), [("arc", "AB12345678")])  # 有它的標籤，雖然檢查不通過
         for number in ("FA12345689", "fa12345689", "AA00000009", "IB00000003", "ZC00000004", "QD00000008"):
-            self.assertEqual(spans(f"受託人 {number} 已到職"), [("arc", number)])  # the check digit alone is enough
-        self.assertEqual(spans("A800000014", ("tw_id",)), [])  # a national ID has 1 or 2 there
+            self.assertEqual(spans(f"受託人 {number} 已到職"), [("arc", number)])  # 只靠檢查碼就足夠
+        self.assertEqual(spans("A800000014", ("tw_id",)), [])  # 國民身分證字號在該位置是 1 或 2
 
     def test_an_invoice_number_is_not_an_old_resident_certificate(self):
         for text in ("AB12345678", "FA12345688", "FE12345689", "XFA12345689", "FA123456890", "FA-12345689", "FA1234568"):
@@ -315,9 +315,9 @@ class Detect(unittest.TestCase):
         for text in ("0912345678A123456789", "A1234567890912345678"):
             self.assertIn(("tw_id", "A123456789"), spans(text), text)
             self.assertIn(("phone", "0912345678"), spans(text), text)
-        for text in ("09123456780100657352", "01006573520912345678"):  # its first letter read as a digit as well
+        for text in ("09123456780100657352", "01006573520912345678"):  # 它的首字母也被讀成數字
             self.assertIn(("tw_id", "0100657352"), spans(text), text)
-        self.assertEqual(spans("XA123456789", ("tw_id",)), [])  # a longer code
+        self.assertEqual(spans("XA123456789", ("tw_id",)), [])  # 較長的代碼
 
     def test_a_passport_without_a_label(self):
         for text in ("312345678", "旅客 312345678 已登機", "Passport 312345678", "0912345678312345678"):
@@ -343,11 +343,11 @@ class Detect(unittest.TestCase):
     def test_an_address_may_start_at_the_road_and_use_either_kind_of_numeral(self):
         self.assertEqual(spans("地址：中山路二段45號"), [("address", "中山路二段45號")])
         self.assertEqual(spans("忠孝東路4段12之3號"), [("address", "忠孝東路4段12之3號")])
-        self.assertEqual(spans("中山路２段４５號"), [("address", "中山路２段４５號")])  # full-width digits
+        self.assertEqual(spans("中山路２段４５號"), [("address", "中山路２段４５號")])  # 全形數字
 
     def test_a_label_before_the_address_stays_unless_it_runs_into_the_road(self):
         self.assertEqual(spans("通訊地址：台北市中正區重慶南路一段122號"), [("address", "台北市中正區重慶南路一段122號")])
-        # with no punctuation the road name may take a word or two of the label with it: more is painted, never less
+        # 沒有標點時，路名可能連帶吃進標籤的一兩個字：寧可多塗，絕不少塗
         (_, found), = spans("收件地址中山路二段45號")
         self.assertTrue(found.endswith("中山路二段45號"))
 
@@ -397,7 +397,7 @@ value = '[A-Z0-9]{2,4}-[A-Z0-9]{2,4}'
 
 
 class Rules(unittest.TestCase):
-    """What is looked for is data: rules.toml, and the file REDACT_RULES_FILE names, which adds to it."""
+    """要找什麼是資料：rules.toml，以及 REDACT_RULES_FILE 指定、在其上追加的檔案。"""
 
     def setUp(self):
         import tempfile
@@ -426,7 +426,7 @@ class Rules(unittest.TestCase):
         rules = self.load(PLATE)
         self.assertTrue(rules.is_label("車牌："))
         self.assertTrue(rules.is_label("車號"))
-        self.assertFalse(detect.is_label("車號"))  # the rules of the service are not changed by a loaded set
+        self.assertFalse(detect.is_label("車號"))  # 載入的規則集不會改變服務本身的規則
         self.assertEqual(rules.label_kinds("車牌號碼："), ["plate"])
         self.assertEqual(rules.value_span("plate", "AB-1234"), (0, 7))
         self.assertIsNone(rules.value_span("plate", "申請中"))
@@ -447,7 +447,7 @@ pattern = '([AB]\\d{2})'
 check = "sample"
 second = "0123456789"
 """)
-        # A is 0, and 1 + 4 is 5: a multiple of 5; B is 1, and 1 + 2 + 3 is 6: not
+        # A 是 0，1 + 4 是 5：為 5 的倍數；B 是 1，1 + 2 + 3 是 6：不是
         self.assertEqual([(h.kind, h.start) for h in rules.find("A14 B23")], [("sample", 0)])
 
     def test_a_bad_rule_says_which_file_and_which_rule(self):
@@ -507,7 +507,7 @@ second = "0123456789"
 
 class Place(unittest.TestCase):
     def test_a_hit_paints_its_characters_and_nothing_else(self):
-        # "ID:" is 3 characters of 10 px; the id is characters 3..12
+        # "ID:" 是 3 個各 10 px 的字元；識別碼是第 3..12 個字元
         found = text_findings(reading(line("ID:A123456789 ok")), Options(pad=0, slack=0))
         self.assertEqual(counts(found), {"tw_id": 1})
         self.assertEqual(boxes(found), [(10 + 30, 20, 10 + 130, 32)])
@@ -519,15 +519,15 @@ class Place(unittest.TestCase):
 
     def test_the_ends_of_character_boxes_are_widened_by_a_share_of_the_line_thickness(self):
         page = reading(line("ID:A123456789", height=40))
-        (found,) = text_findings(page, Options(pad=2, slack=0.25))  # 0.25 * 40 = 10 px beats the 2 px of padding ...
-        self.assertEqual(found.box, (10 + 30 - 10, 20 - 2, 10 + 130 + 10, 20 + 40 + 2))  # ... along the line only
-        (found,) = text_findings(page, Options(pad=12, slack=0.25))  # a larger pad still wins
+        (found,) = text_findings(page, Options(pad=2, slack=0.25))  # 0.25 * 40 = 10 px，大於 2 px 的留白 ...
+        self.assertEqual(found.box, (10 + 30 - 10, 20 - 2, 10 + 130 + 10, 20 + 40 + 2))  # ... 僅沿著該行方向
+        (found,) = text_findings(page, Options(pad=12, slack=0.25))  # 較大的 pad 仍然優先
         self.assertEqual(found.box[0], 10 + 30 - 12)
 
     def test_on_a_page_lying_on_its_side_the_widening_runs_up_and_down_the_image(self):
-        # 13 characters, 40 px tall and 10 px apart, read from the bottom to the top: the id is 10 of them
+        # 13 個字元，高 40 px、間距 10 px，由下往上讀：識別碼佔其中 10 個
         page = reading(sideways("ID:A123456789"), width=200, height=200)
-        (found,) = text_findings(page, Options(pad=2, slack=0.25))  # 0.25 * 40 = 10 px along the text, 2 across it
+        (found,) = text_findings(page, Options(pad=2, slack=0.25))  # 0.25 * 40 = 10 px 沿文字方向，垂直方向 2
         self.assertEqual(found.box, (50 - 2, 20 - 10, 50 + 40 + 2, 20 + 100 + 10))
 
     def test_without_character_boxes_the_whole_line_goes(self):
@@ -556,7 +556,7 @@ class Place(unittest.TestCase):
 
 
 class Cells(unittest.TestCase):
-    """A form keeps the label in one cell and the value in the next, so they are two lines of the reading."""
+    """表單把標籤放在一格、值放在下一格，所以在讀取結果中是兩行。"""
 
     def found(self, *lines, **options):
         return text_findings(reading(*lines, width=600, height=200), Options(pad=0, slack=0, **options))
@@ -564,17 +564,17 @@ class Cells(unittest.TestCase):
     def test_the_value_to_the_right_of_a_label_cell_is_found_and_the_label_is_not(self):
         out = self.found(line("姓名：", x0=10, y0=20), line("王小明", x0=200, y0=20))
         self.assertEqual([(f.kind, f.box) for f in out], [("name", (200, 20, 230, 32))])
-        out = self.found(line("護照號碼", x0=10, y0=20), line("315123456", x0=200, y0=22))  # a little lower
+        out = self.found(line("護照號碼", x0=10, y0=20), line("315123456", x0=200, y0=22))  # 略低一些
         self.assertEqual([(f.kind, f.box) for f in out], [("passport", (200, 22, 290, 34))])
         out = self.found(line("健保卡號：", x0=10), line("0000 1234 5678", x0=200))
         self.assertEqual(counts(out), {"health_card": 1})
 
     def test_a_reading_without_character_boxes_pairs_the_cells_too(self):
-        # apple-vision gives no boxes for the characters: it used to fail on the first label of a form
+        # apple-vision 不提供字元框：以前遇到表單的第一個標籤就會失敗
         plain = reading(line("姓名：", x0=10, y0=20, chars=False), line("王小明", x0=200, y0=20, chars=False),
                         width=600, height=200, char_boxes=False)
         out = text_findings(plain, Options(pad=0, slack=0))
-        self.assertEqual([(f.kind, f.box) for f in out], [("name", (200, 20, 230, 32))])  # the line, whole
+        self.assertEqual([(f.kind, f.box) for f in out], [("name", (200, 20, 230, 32))])  # 整行
 
     def test_a_tall_line_without_character_boxes_is_taken_for_one_that_runs_up_or_down(self):
         tall = reading(line("姓名：", x0=10, y0=20, chars=False), width=600, height=200, char_boxes=False).lines[0]
@@ -589,31 +589,31 @@ class Cells(unittest.TestCase):
 
     def test_a_label_with_an_empty_cell_does_not_take_the_next_field(self):
         out = self.found(line("姓名：", x0=10, y0=20), line("備註", x0=10, y0=60), line("王小明", x0=200, y0=60))
-        self.assertEqual(out, [])  # 王小明 is in the row of 備註, not of 姓名
+        self.assertEqual(out, [])  # 王小明在 備註 那一列，不在 姓名 那一列
 
     def test_a_row_of_headings_takes_the_values_under_them_and_never_a_heading(self):
         out = self.found(line("姓名", x0=10, y0=20), line("電話", x0=200, y0=20), line("王小明", x0=10, y0=50))
         self.assertEqual([(f.kind, f.box) for f in out], [("name", (10, 50, 40, 62))])
-        self.assertEqual(self.found(line("姓名", x0=10), line("電話", x0=200)), [])  # nothing under them
+        self.assertEqual(self.found(line("姓名", x0=10), line("電話", x0=200)), [])  # 下方沒有東西
 
     def test_what_is_not_the_shape_of_the_value_is_left_alone(self):
-        self.assertEqual(self.found(line("姓名：", x0=10), line("尚未填寫的欄位", x0=200)), [])  # too long for a name
+        self.assertEqual(self.found(line("姓名：", x0=10), line("尚未填寫的欄位", x0=200)), [])  # 以姓名而言太長
         self.assertEqual(self.found(line("護照號碼：", x0=10), line("無", x0=200)), [])
         self.assertEqual(self.found(line("姓名：", x0=10), line("王小明", x0=200), entities=("phone",)), [])
 
     def test_a_label_does_not_reach_across_the_page_or_up(self):
-        self.assertEqual(self.found(line("王小明", x0=10, y0=20), line("姓名：", x0=200, y0=20)), [])  # value is left
-        self.assertEqual(self.found(line("姓名：", x0=10, y0=20), line("王小明", x0=10, y0=100)), [])  # not beside, no heading row
+        self.assertEqual(self.found(line("王小明", x0=10, y0=20), line("姓名：", x0=200, y0=20)), [])  # 值在左側
+        self.assertEqual(self.found(line("姓名：", x0=10, y0=20), line("王小明", x0=10, y0=100)), [])  # 不在旁邊，也沒有標題列
 
 
 class Snap(unittest.TestCase):
-    """A box that ends a few pixels short of its characters is widened to take in what sticks out."""
+    """比字元短了幾個像素的框，會加寬以納入突出的部分。"""
 
     def page(self, *inks):
         page = Image.new("RGB", (400, 100), "white")
         draw = ImageDraw.Draw(page)
         for box in inks:
-            draw.rectangle((box[0], box[1], box[2] - 1, box[3] - 1), fill="black")  # the end of a box is not in it
+            draw.rectangle((box[0], box[1], box[2] - 1, box[3] - 1), fill="black")  # 框的終點不包含在框內
         return page
 
     def found(self, page):
@@ -621,15 +621,15 @@ class Snap(unittest.TestCase):
         return finding.box
 
     def test_ink_that_sticks_out_at_the_ends_is_taken_in(self):
-        self.assertEqual(self.found(self.page((7, 20, 113, 32))), (7, 20, 113, 32))  # three pixels each side
+        self.assertEqual(self.found(self.page((7, 20, 113, 32))), (7, 20, 113, 32))  # 每側三個像素
 
     def test_a_box_that_is_right_stays_and_so_does_a_clean_margin(self):
         self.assertEqual(self.found(self.page((10, 20, 110, 32))), (10, 20, 110, 32))
-        self.assertEqual(self.found(self.page((10, 20, 110, 32), (125, 20, 130, 32))), (10, 20, 110, 32))  # a gap
+        self.assertEqual(self.found(self.page((10, 20, 110, 32), (125, 20, 130, 32))), (10, 20, 110, 32))  # 有間隙
 
     def test_a_ruled_line_beside_the_value_is_not_part_of_it(self):
-        self.assertEqual(self.found(self.page((10, 20, 110, 32), (110, 0, 112, 100))), (10, 20, 110, 32))  # touching it
-        self.assertEqual(self.found(self.page((10, 20, 112, 32), (113, 0, 115, 100))), (10, 20, 112, 32))  # after ink
+        self.assertEqual(self.found(self.page((10, 20, 110, 32), (110, 0, 112, 100))), (10, 20, 110, 32))  # 與它相接
+        self.assertEqual(self.found(self.page((10, 20, 112, 32), (113, 0, 115, 100))), (10, 20, 112, 32))  # 在墨跡之後
 
     def test_it_never_goes_further_than_the_limit(self):
         self.assertEqual(self.found(self.page((10, 20, 140, 32))), (10, 20, 120, 32))
@@ -644,7 +644,7 @@ class Paint(unittest.TestCase):
     def test_the_data_is_gone_and_the_rest_is_untouched(self):
         out, found = redaction.redact(self.png(), reading(line("A123456789 ok")), Options(pad=0, slack=0))
         self.assertEqual(counts(found), {"tw_id": 1})
-        self.assertEqual(out.getpixel((50, 25)), (0, 0, 0))   # inside the id
+        self.assertEqual(out.getpixel((50, 25)), (0, 0, 0))   # 識別碼內部
         self.assertEqual(out.getpixel((150, 25)), (255, 255, 255))  # "ok"
         self.assertEqual(out.getpixel((50, 80)), (255, 255, 255))
 
@@ -665,9 +665,9 @@ class Paint(unittest.TestCase):
             redaction.analyze(self.png(size=(200, 100)), reading(line("A123456789")))
 
     def test_exif_orientation_is_applied_before_the_boxes_are_used(self):
-        page = Image.new("RGB", (100, 400), "white")  # stored sideways ...
+        page = Image.new("RGB", (100, 400), "white")  # 橫向儲存 ...
         exif = Image.Exif()
-        exif[0x0112] = 6  # ... and turned upright by the viewer: 400 x 100
+        exif[0x0112] = 6  # ... 由檢視器轉正：400 x 100
         buffer = io.BytesIO()
         page.save(buffer, "JPEG", exif=exif)
         out, _ = redaction.redact(Image.open(io.BytesIO(buffer.getvalue())), reading(line("A123456789")),
@@ -682,7 +682,7 @@ class Paint(unittest.TestCase):
 
 
 def paper(size=(400, 100), colour=(243, 238, 224), noise=0, seed=7):
-    """A page of paper, with grain when `noise` is above 0."""
+    """一頁紙，`noise` 大於 0 時帶有紙紋。"""
     import numpy as np
 
     page = np.full((size[1], size[0], 3), colour, np.int16)
@@ -692,10 +692,10 @@ def paper(size=(400, 100), colour=(243, 238, 224), noise=0, seed=7):
 
 
 class Erase(unittest.TestCase):
-    """The other way to erase: what is left looks like the paper around it."""
+    """另一種抹除方式：留下的部分看起來像周圍的紙。"""
 
     def drawn(self, page, box=(40, 30, 160, 60), ink=(20, 20, 30)):
-        ImageDraw.Draw(page).rectangle((box[0] + 4, box[1] + 4, box[2] - 4, box[3] - 4), fill=ink)  # the "text"
+        ImageDraw.Draw(page).rectangle((box[0] + 4, box[1] + 4, box[2] - 4, box[3] - 4), fill=ink)  # "文字"
         return box
 
     def mean(self, image, box):
@@ -712,7 +712,7 @@ class Erase(unittest.TestCase):
         self.assertEqual(out.getpixel((10, 10)), (243, 238, 224))
         before, after = page.copy(), out
         ImageDraw.Draw(before).rectangle(box, fill=(243, 238, 224))
-        self.assertEqual(before.tobytes(), after.tobytes())  # nothing outside the box changed
+        self.assertEqual(before.tobytes(), after.tobytes())  # 框外沒有任何改變
 
     def test_grainy_paper_comes_out_the_same_shade_and_no_darker_than_its_grain(self):
         page = paper(noise=8)
@@ -722,7 +722,7 @@ class Erase(unittest.TestCase):
 
         inside = np.asarray(out)[box[1]:box[3], box[0]:box[2]]
         self.assertLess(abs(float(self.mean(out, box)[0]) - 243), 3)
-        self.assertGreater(int(inside.min()), 243 - 40)  # no trace of the ink, which was 20
+        self.assertGreater(int(inside.min()), 243 - 40)  # 原本為 20 的墨跡沒有留下任何痕跡
 
     def test_a_shaded_background_is_carried_across_the_hole(self):
         import numpy as np
@@ -733,12 +733,12 @@ class Erase(unittest.TestCase):
         out = np.asarray(redaction.erase(page, [box])).astype(int)
         expected = np.asarray(Image.fromarray(np.stack([ramp] * 3, axis=-1))).astype(int)
         hole = (slice(30, 60), slice(150, 250))
-        self.assertLess(abs(out[hole] - expected[hole]).mean(), 12)  # still the slope, not a flat patch or a smear
+        self.assertLess(abs(out[hole] - expected[hole]).mean(), 12)  # 仍是斜坡漸層，不是平板色塊或糊痕
 
     def test_what_is_next_to_the_box_does_not_leak_in_and_another_hole_is_not_sampled(self):
         page = paper()
         left = self.drawn(page, box=(20, 30, 120, 60))
-        right = self.drawn(page, box=(122, 30, 220, 60))  # two fields side by side, both to be erased
+        right = self.drawn(page, box=(122, 30, 220, 60))  # 兩個並排欄位，都要抹除
         out = redaction.erase(page, [left, right])
         self.assertEqual({out.getpixel(p) for p in ((30, 40), (110, 50), (130, 40), (210, 50))}, {(243, 238, 224)})
 
@@ -751,9 +751,9 @@ class Erase(unittest.TestCase):
 
     def test_a_box_beyond_the_page_or_with_no_paper_around_it_still_goes(self):
         page = Image.new("RGB", (60, 40), (0, 0, 0))
-        out = redaction.erase(page, [(-10, -10, 100, 100)])  # the whole page, so nothing to sample
+        out = redaction.erase(page, [(-10, -10, 100, 100)])  # 整頁，所以沒有可取樣之處
         self.assertEqual(set(out.get_flattened_data()), {(255, 255, 255)})
-        self.assertEqual(redaction.erase(paper((60, 40)), [(30, 30, 30, 35)]).size, (60, 40))  # empty box
+        self.assertEqual(redaction.erase(paper((60, 40)), [(30, 30, 30, 35)]).size, (60, 40))  # 空框
 
     def test_it_is_built_from_pixels_alone(self):
         page = paper().convert("RGBA")
@@ -768,9 +768,9 @@ class Erase(unittest.TestCase):
         x0, y0, x1, y1 = found[0].box
         import numpy as np
 
-        self.assertGreater(int(np.asarray(out)[y0:y1, x0:x1].min()), 200)  # paper, with its grain
+        self.assertGreater(int(np.asarray(out)[y0:y1, x0:x1].min()), 200)  # 紙面，帶有紙紋
         black, _ = redaction.redact(page, reading(line("A123456789 ok")), Options(pad=2, slack=0))
-        self.assertEqual(black.getpixel((x0 + 5, y0 + 5)), (0, 0, 0))  # the default is still black
+        self.assertEqual(black.getpixel((x0 + 5, y0 + 5)), (0, 0, 0))  # 預設仍是黑色
 
     def test_an_unknown_fill_is_refused(self):
         with self.assertRaises(ValueError):
@@ -781,8 +781,8 @@ PAPER, RULE, DARK = (243, 238, 224), (30, 30, 30), (20, 20, 20)
 
 
 def form():
-    """A cell of a table on paper: two lines across the page (rows 60-61 and 120-121), three down it (columns 20-21,
-    200-201 and 380-381), and nothing in it yet."""
+    """紙上的一個表格儲存格：兩條橫貫頁面的線（第 60-61 與 120-121 列）、三條直線（第 20-21、
+    200-201 與 380-381 欄），裡面還沒有任何內容。"""
     page = paper((400, 160))
     draw = ImageDraw.Draw(page)
     for y in (60, 120):
@@ -793,19 +793,19 @@ def form():
 
 
 def write(page, top, bottom, left=210, right=310):
-    """Something that looks like writing, which is thin strokes, from `top` to `bottom`."""
+    """看起來像手寫的東西，也就是細筆畫，從 `top` 到 `bottom`。"""
     draw = ImageDraw.Draw(page)
     for x in range(left, right, 6):
         draw.rectangle((x, top, x + 2, bottom), fill=DARK)
 
 
 def cell_reading():
-    """The OCR's reading of the value that is written in `form`: ten characters, 10 px each, from x=210."""
+    """寫在 `form` 中的值的 OCR 讀取結果：十個字元，各 10 px，從 x=210 起。"""
     return reading(line("A123456789", x0=210, y0=64, step=10, height=12), width=400, height=160)
 
 
 class TableLines(unittest.TestCase):
-    """The lines of a table belong to the form, not to the value that is written in it."""
+    """表格的線屬於表單，不屬於寫在其中的值。"""
 
     def written(self):
         page = form()
@@ -817,11 +817,11 @@ class TableLines(unittest.TestCase):
 
         page = paper((400, 160))
         draw = ImageDraw.Draw(page)
-        draw.rectangle((20, 30, 200, 31), fill=RULE)                      # a line across
-        draw.rectangle((300, 40, 301, 140), fill=RULE)                    # a line down
-        draw.rectangle((20, 60, 120, 72), fill=DARK)                      # a block of ink, as heavy type is
-        draw.rectangle((330, 30, 340, 31), fill=RULE)                     # a stroke too short to be a line
-        draw.rectangle((20, 100, 200, 101), fill=(200, 30, 30))           # a red line is a stamp's frame
+        draw.rectangle((20, 30, 200, 31), fill=RULE)                      # 一條橫線
+        draw.rectangle((300, 40, 301, 140), fill=RULE)                    # 一條直線
+        draw.rectangle((20, 60, 120, 72), fill=DARK)                      # 一塊墨跡，像粗體字那樣
+        draw.rectangle((330, 30, 340, 31), fill=RULE)                     # 太短而不算線條的筆畫
+        draw.rectangle((20, 100, 200, 101), fill=(200, 30, 30))           # 紅線是印章的外框
         lines = rulings(page)
         self.assertTrue(lines.horizontal[30, 100] and not lines.vertical[30, 100])
         self.assertTrue(lines.vertical[90, 300] and not lines.horizontal[90, 300])
@@ -841,15 +841,15 @@ class TableLines(unittest.TestCase):
         found = redaction.analyze(self.written(), cell_reading(), Options(pad=6, slack=0))
         (finding,) = found
         x0, y0, x1, y1 = finding.box
-        self.assertEqual((x0, x1, y1), (204, 316, 82))  # the other sides have room: the margin is as asked
-        self.assertEqual(y0, 63)  # asked for 58, but the line is at 60 and 61: stops just under it
+        self.assertEqual((x0, x1, y1), (204, 316, 82))  # 其他三側有空間：邊距照要求
+        self.assertEqual(y0, 63)  # 要求 58，但線在 60 與 61：剛好停在線的下方
 
     def test_with_black_the_line_and_the_cell_above_it_are_untouched(self):
         page = self.written()
         out, _ = redaction.redact(page, cell_reading(), Options(pad=6, slack=0))
         before, after = np.asarray(page), np.asarray(out)
-        self.assertTrue((after[64:77, 210:311][:, ::6] == 0).all())  # the value is gone
-        self.assertTrue((after[:63] == before[:63]).all())  # the line and everything above it
+        self.assertTrue((after[64:77, 210:311][:, ::6] == 0).all())  # 值已消失
+        self.assertTrue((after[:63] == before[:63]).all())  # 該線及其上方的一切
 
     def test_with_background_the_line_and_the_cell_above_it_are_untouched(self):
         page = self.written()
@@ -861,18 +861,18 @@ class TableLines(unittest.TestCase):
     def test_a_line_that_goes_through_the_value_is_kept_and_the_value_is_not(self):
         for fill in ("black", "background"):
             page = form()
-            write(page, 52, 70)  # the writing runs over the line at rows 60-61
+            write(page, 52, 70)  # 字跡壓過第 60-61 列的線
             reading_over = reading(line("A123456789", x0=210, y0=52, step=10, height=18), width=400, height=160)
             out, _ = redaction.redact(page, reading_over, Options(pad=4, slack=0, fill=fill))
             after = np.asarray(out)
             self.assertTrue((after[60:62, 206:314] == np.asarray(page)[60:62, 206:314]).all(), fill)
-            self.assertTrue((after[60:62, 206:314] < 60).all(), fill)  # the line goes on across the box, dark as it was
+            self.assertTrue((after[60:62, 206:314] < 60).all(), fill)  # 線條穿過框繼續延伸，仍如原本一樣深
             self.assertEqual(after[50, 250].tolist(), [0, 0, 0] if fill == "black" else list(PAPER))
-            self.assertTrue((after[56:59, 206:314][:, ::6] == (0 if fill == "black" else PAPER)).all(), fill)  # it is gone
+            self.assertTrue((after[56:59, 206:314][:, ::6] == (0 if fill == "black" else PAPER)).all(), fill)  # 它已消失
 
     def test_a_line_that_begins_and_ends_inside_the_box_is_part_of_what_is_erased(self):
         page = self.written()
-        ImageDraw.Draw(page).rectangle((214, 69, 300, 70), fill=DARK)  # struck through
+        ImageDraw.Draw(page).rectangle((214, 69, 300, 70), fill=DARK)  # 畫線刪除
         out, _ = redaction.redact(page, cell_reading(), Options(pad=2, slack=0))
         self.assertTrue((np.asarray(out)[69:71, 214:301] == 0).all())
 
@@ -880,7 +880,7 @@ class TableLines(unittest.TestCase):
         page = form()
         found = reading(line("ok"), regions=[region("seal", (190, 70, 215, 100))], width=400, height=160)
         out, _ = redaction.redact(page, found, Options(pad=0, visual=("seal",)), must_not_look)
-        self.assertEqual(out.getpixel((200, 85)), (0, 0, 0))  # a seal is not a value in a cell: all of it goes
+        self.assertEqual(out.getpixel((200, 85)), (0, 0, 0))  # 印章不是儲存格裡的值：整個抹除
 
     def test_what_is_kept_is_only_ever_inside_a_box_of_text(self):
         from redaction.rulings import protected, rulings
@@ -888,26 +888,26 @@ class TableLines(unittest.TestCase):
         page = form()
         lines = rulings(page)
         keep = protected(lines, [(190, 70, 215, 100)])
-        self.assertTrue(keep[85, 200] and keep[85, 201])  # the line down is the table's, wherever the box is
+        self.assertTrue(keep[85, 200] and keep[85, 201])  # 不論框在哪裡，直線都屬於表格
         self.assertFalse(keep[85, 210])
-        self.assertFalse(protected(lines, [(100, 70, 150, 100)]).any())  # no line there at all
+        self.assertFalse(protected(lines, [(100, 70, 150, 100)]).any())  # 那裡完全沒有線
 
 
 class Ripple(unittest.TestCase):
-    """What a JPEG leaves around a stroke, a few pixels beyond the box, is a shadow of the writing."""
+    """JPEG 在筆畫周圍、框外幾個像素處留下的東西，是字跡的陰影。"""
 
     box = (60, 40, 140, 60)
 
     def page(self):
         page = paper((200, 100))
-        ImageDraw.Draw(page).rectangle((60, 40, 139, 59), fill=DARK)  # the ink is the box, and ends where it ends
+        ImageDraw.Draw(page).rectangle((60, 40, 139, 59), fill=DARK)  # 墨跡就是整個框，到邊緣即止
         return page
 
     def test_faint_ripple_around_the_box_is_made_paper_too(self):
         page = self.page()
         pixels = page.load()
         assert pixels is not None
-        for x in range(58, 144):  # faint ink along two sides of the box, the ripple of the strokes
+        for x in range(58, 144):  # 沿框兩側的淡墨，即筆畫的漣漪
             for y in (38, 39):
                 pixels[x, y] = (229, 224, 210)
         for y in range(40, 60):
@@ -920,11 +920,11 @@ class Ripple(unittest.TestCase):
     def test_it_stops_beyond_the_reach_and_at_ink_so_a_neighbour_is_not_touched(self):
         page = self.page()
         draw = ImageDraw.Draw(page)
-        draw.rectangle((145, 20, 146, 80), fill=RULE)  # a line 5 px from the box
+        draw.rectangle((145, 20, 146, 80), fill=RULE)  # 距框 5 px 的一條線
         pixels = page.load()
         assert pixels is not None
         faint = (229, 224, 210)
-        for x, y in ((100, 31), (100, 69), (143, 50)):  # beyond the reach; and next to a line, which is its soft edge
+        for x, y in ((100, 31), (100, 69), (143, 50)):  # 超出可及範圍；以及線旁，那是線的柔邊
             pixels[x, y] = faint
         out = redaction.erase(page, [self.box])
         for x, y in ((100, 31), (100, 69), (143, 50)):
@@ -937,11 +937,11 @@ class Ripple(unittest.TestCase):
         page = paper((200, 100), colour=(255, 255, 255))
         draw = ImageDraw.Draw(page)
         draw.rectangle((60, 40, 139, 59), fill=DARK)
-        draw.rectangle((30, 62, 170, 62), fill=(222, 222, 222))  # a light line, 3 px under the box
+        draw.rectangle((30, 62, 170, 62), fill=(222, 222, 222))  # 框下方 3 px 的淺色線
         lines = rulings(page).both
         self.assertTrue(lines[62, 100])
         self.assertEqual(redaction.erase(page, [self.box], None, lines).getpixel((100, 62)), (222, 222, 222))
-        self.assertEqual(redaction.erase(page, [self.box]).getpixel((100, 62)), (255, 255, 255))  # not known: it is ripple
+        self.assertEqual(redaction.erase(page, [self.box]).getpixel((100, 62)), (255, 255, 255))  # 無從得知：它是漣漪
 
     def test_the_grain_of_the_paper_is_not_taken_for_ripple(self):
         page = paper((200, 100), noise=8)
@@ -977,7 +977,7 @@ class Visual(unittest.TestCase):
         self.assertEqual(counts(found), {"seal": 1})
         self.assertEqual([f.source for f in found], ["layout"])
         self.assertEqual(out.getpixel((120, 40)), (0, 0, 0))
-        self.assertEqual(out.getpixel((98, 40)), (0, 0, 0))     # the padding
+        self.assertEqual(out.getpixel((98, 40)), (0, 0, 0))     # 留白
         self.assertEqual(out.getpixel((96, 40)), (255, 255, 255))
 
     def test_regions_are_ignored_unless_asked_for(self):
@@ -997,9 +997,9 @@ class Visual(unittest.TestCase):
         self.assertEqual(asked, [["faces", "barcodes"]])
         self.assertEqual(counts(found), {"faces": 1, "barcodes": 1})
         self.assertEqual({f.source for f in found}, {"vision"})
-        self.assertEqual(out.getpixel((92, 40)), (0, 0, 0))       # 40 px face: 8 px margin
+        self.assertEqual(out.getpixel((92, 40)), (0, 0, 0))       # 40 px 的臉：8 px 邊距
         self.assertEqual(out.getpixel((90, 40)), (255, 255, 255))
-        self.assertEqual(out.getpixel((196, 40)), (0, 0, 0))      # barcode: the padding only
+        self.assertEqual(out.getpixel((196, 40)), (0, 0, 0))      # 條碼：僅留白
         self.assertEqual(out.getpixel((194, 40)), (255, 255, 255))
 
     def test_the_detector_is_asked_only_for_what_was_wanted(self):
@@ -1028,7 +1028,7 @@ class Visual(unittest.TestCase):
 
 
 def seal_page(size=(1000, 700), centre=(700, 200), radius=90, colour=(205, 25, 30), shape="round"):
-    """A white page with a red seal: a ring (or a square frame), and strokes inside it that do not touch it."""
+    """帶紅色印章的白頁：一個圓環（或方框），內有不與它相接的筆畫。"""
     import cv2
     import numpy as np
 
@@ -1039,7 +1039,7 @@ def seal_page(size=(1000, 700), centre=(700, 200), radius=90, colour=(205, 25, 3
         cv2.circle(page, (cx, cy), radius, draw, 6)
     else:
         cv2.rectangle(page, (cx - radius, cy - radius), (cx + radius, cy + radius), draw, 6)
-    for dx in (-radius // 2, radius // 4):  # the characters of the name
+    for dx in (-radius // 2, radius // 4):  # 姓名的字
         cv2.rectangle(page, (cx + dx, cy - radius // 2), (cx + dx + radius // 4, cy + radius // 2), draw, -1)
     return Image.fromarray(page), (cx - radius - 3, cy - radius - 3, cx + radius + 3, cy + radius + 3)
 
@@ -1055,13 +1055,13 @@ class Colour(unittest.TestCase):
             self.inside(redaction.red_boxes(page), expected)
 
     def test_a_pale_seal_is_still_red_but_orange_and_blue_ink_are_not(self):
-        self.inside(redaction.red_boxes(seal_page(colour=(215, 110, 115))[0]), seal_page()[1])  # a faded stamp
-        self.assertEqual(redaction.red_boxes(seal_page(colour=(255, 140, 0))[0]), [])  # orange
-        self.assertEqual(redaction.red_boxes(seal_page(colour=(20, 40, 200))[0]), [])  # blue
-        self.assertEqual(redaction.red_boxes(seal_page(colour=(20, 20, 20))[0]), [])  # black
+        self.inside(redaction.red_boxes(seal_page(colour=(215, 110, 115))[0]), seal_page()[1])  # 褪色的印章
+        self.assertEqual(redaction.red_boxes(seal_page(colour=(255, 140, 0))[0]), [])  # 橘色
+        self.assertEqual(redaction.red_boxes(seal_page(colour=(20, 40, 200))[0]), [])  # 藍色
+        self.assertEqual(redaction.red_boxes(seal_page(colour=(20, 20, 20))[0]), [])  # 黑色
 
     def test_skin_and_wood_are_not_red_ink(self):
-        for colour in ((224, 172, 138), (150, 90, 60), (120, 70, 40)):  # skin, a light and a dark brown
+        for colour in ((224, 172, 138), (150, 90, 60), (120, 70, 40)):  # 膚色、淺棕與深棕
             self.assertEqual(redaction.red_boxes(seal_page(colour=colour)[0]), [], colour)
 
     def test_a_page_with_no_red_has_nothing(self):
@@ -1072,8 +1072,8 @@ class Colour(unittest.TestCase):
         import numpy as np
 
         page = np.full((700, 1000, 3), 255, np.uint8)
-        cv2.rectangle(page, (50, 50), (600, 78), (205, 25, 30), -1)  # a line of red text
-        cv2.rectangle(page, (50, 300), (66, 316), (205, 25, 30), -1)  # a speck
+        cv2.rectangle(page, (50, 50), (600, 78), (205, 25, 30), -1)  # 一行紅字
+        cv2.rectangle(page, (50, 300), (66, 316), (205, 25, 30), -1)  # 一個小斑點
         self.assertEqual(redaction.red_boxes(Image.fromarray(page)), [])
 
     def test_two_seals_are_two_boxes_and_a_star_inside_a_ring_is_not_a_third(self):
@@ -1102,8 +1102,8 @@ class Colour(unittest.TestCase):
 
 
 def qr_page(message=b"https://example.invalid/fake-token", at=(300, 100), module=8):
-    """A white page with a QR code on it, made by Core Image."""
-    Quartz: Any = importlib.import_module("Quartz")  # pyobjc has no types
+    """上面有 QR code 的白頁，由 Core Image 產生。"""
+    Quartz: Any = importlib.import_module("Quartz")  # pyobjc 沒有型別
     Foundation: Any = importlib.import_module("Foundation")
     NSData, NSMutableData = Foundation.NSData, Foundation.NSMutableData
 

@@ -1,8 +1,8 @@
-"""Personal data in a line of text: what looks like it, and where, as character ranges of that text.
+"""一行文字中的個資：什麼看起來像個資、在哪裡，以該文字的字元範圍表示。
 
-What counts as personal data is not here. It is in rules.toml, and in the file REDACT_RULES_FILE names, which adds to
-it. This module is the engine: it reads those rules once, at import, and builds a finder from each. Phone numbers are
-found by libphonenumber (the `phonenumbers` package) and a card number's check is python-stdnum's.
+什麼算個資不在這裡。它在 rules.toml，以及 REDACT_RULES_FILE 指定的檔案（附加在其上）。本模組是引擎：匯入時讀
+一次那些規則，並為每一條建立尋找器。電話號碼由 libphonenumber（`phonenumbers` 套件）尋找，卡號檢查用
+python-stdnum 的。
 """
 from __future__ import annotations
 
@@ -22,23 +22,23 @@ RULES_FILE = Path(__file__).with_name("rules.toml")
 EXTRA_RULES_ENV = "REDACT_RULES_FILE"
 
 Span = tuple[int, int]
-Table = dict[str, Any]  # a table of a TOML file
+Table = dict[str, Any]  # TOML 檔的一個 table
 
 
 class RuleError(ValueError):
-    """A rules file that cannot be used. It says which file and which rule, never the text of a document."""
+    """無法使用的規則檔。訊息指出哪個檔案、哪條規則，絕不引用文件內容。"""
 
 
 @dataclass(frozen=True)
 class Hit:
     kind: str
-    start: int  # character index into the line's text, end exclusive
+    start: int  # 該行文字的字元索引，結尾不含
     end: int
 
 
 @dataclass(frozen=True)
 class Check:
-    """A test a found value has to pass: `fn(value, **options)`, with the options a rule may give."""
+    """找到的值必須通過的檢查：`fn(value, **options)`，選項由規則提供。"""
     fn: Callable[..., bool]
     options: tuple[str, ...] = ()
 
@@ -46,26 +46,26 @@ class Check:
 @dataclass(frozen=True)
 class Rule:
     kind: str
-    spans: Callable[[str], Iterator[Span]]  # the stretches of a normalised line that this rule finds
-    words: str | None = None  # a labelled rule: its labels, as one regular expression
-    label: re.Pattern[str] | None = None  # a line that is only the label
-    value: re.Pattern[str] | None = None  # and a line that is only the value
-    begun: re.Pattern[str] | None = None  # `cell = true`: the label, and at most a few characters of what follows it
-    checked: bool = False  # what it finds has passed a check digit
+    spans: Callable[[str], Iterator[Span]]  # 此規則在正規化後的行中找到的段落
+    words: str | None = None  # 有標籤的規則：它的各標籤，合成一個正規表示式
+    label: re.Pattern[str] | None = None  # 整行只是標籤
+    value: re.Pattern[str] | None = None  # 以及整行只是值
+    begun: re.Pattern[str] | None = None  # `cell = true`：標籤，加上後面最多幾個字元
+    checked: bool = False  # 它找到的值已通過檢查碼
 
 
 @dataclass(frozen=True)
 class Ruleset:
     rules: tuple[Rule, ...]
     checks: dict[str, Check]
-    entities: tuple[str, ...]  # what a caller can ask for, in the order the rules are tried
-    any_label: re.Pattern[str]  # every label and every other field name: a line of this is a heading
+    entities: tuple[str, ...]  # 呼叫端可要求的種類，依規則嘗試的順序
+    any_label: re.Pattern[str]  # 所有標籤與其他欄位名稱：由這些組成的行是標題
 
     def find(self, text: str, entities: Collection[str] | None = None) -> list[Hit]:
-        """Every stretch of `text` that looks like one of the asked kinds of personal data, as character ranges of `text`."""
+        """`text` 中看起來像所要求種類個資的每一段，以 `text` 的字元範圍表示。"""
         wanted = self.entities if entities is None else entities
         norm, origin = normalise(text)
-        hits: dict[Span, Hit] = {}  # two rules on the same stretch are one hit
+        hits: dict[Span, Hit] = {}  # 兩條規則命中同一段算一次
         for rule in self.rules:
             if rule.kind not in wanted:
                 continue
@@ -75,15 +75,15 @@ class Ruleset:
         return sorted(hits.values(), key=lambda h: h.start)
 
     def label_kinds(self, text: str, entities: Collection[str] | None = None) -> list[str]:
-        """The kinds this line is the label of, when it is a label and nothing else: 姓名： or 護照號碼."""
+        """當這一行只是標籤時，它是哪些種類的標籤：姓名： 或 護照號碼。"""
         wanted = self.entities if entities is None else entities
         norm, _ = normalise(text)
         kinds = (r.kind for r in self.rules if r.label is not None and r.kind in wanted and r.label.fullmatch(norm))
         return list(dict.fromkeys(kinds))
 
     def open_kinds(self, text: str, entities: Collection[str] | None = None) -> dict[str, int]:
-        """The kinds whose number has to be erased beside this line whatever was read there, and where in `text` the
-        label ends: the line is the label, or the label and a few characters that are not a number yet."""
+        """不論讀到什麼都要在這一行旁邊抹掉編號的種類，以及標籤在 `text` 中的結束位置：該行是標籤，或標籤加上
+        幾個還不成編號的字元。"""
         wanted = self.entities if entities is None else entities
         norm, origin = normalise(text)
         out: dict[str, int] = {}
@@ -93,17 +93,17 @@ class Ruleset:
         return out
 
     def is_checked(self, kind: str, text: str) -> bool:
-        """Whether the line holds a number of this kind whose check digit holds, so that it was read whole."""
+        """這一行是否含有此種類且檢查碼成立的編號，亦即它已完整讀出。"""
         norm, _ = normalise(text)
         return any(True for rule in self.rules if rule.kind == kind and rule.checked for _ in rule.spans(norm))
 
     def is_label(self, text: str) -> bool:
-        """Whether this line is a label of any kind, so that it is not taken for the value of another."""
+        """這一行是否為任何種類的標籤，以免被當成另一個標籤的值。"""
         norm, _ = normalise(text)
         return bool(self.any_label.fullmatch(norm))
 
     def value_span(self, kind: str, text: str) -> Span | None:
-        """The character range of `text`, when the whole line is a value of this kind: 王小明 for a name."""
+        """整行都是此種類的值時，`text` 的字元範圍：姓名如 王小明。"""
         norm, origin = normalise(text)
         for rule in self.rules:
             if rule.kind == kind and rule.value is not None and (match := rule.value.fullmatch(norm)):
@@ -112,8 +112,7 @@ class Ruleset:
 
 
 def normalise(text: str) -> tuple[str, list[int]]:
-    """NFKC one character at a time, so a full-width ＡＢＣ matches and every normalised character still knows
-    which character of the original it came from."""
+    """逐字元做 NFKC，使全形 ＡＢＣ 能比對到，且每個正規化字元仍知道它來自原文的哪個字元。"""
     out: list[str] = []
     origin: list[int] = []
     for i, char in enumerate(text):
@@ -123,11 +122,10 @@ def normalise(text: str) -> tuple[str, list[int]]:
     return "".join(out), origin
 
 
-# ---- reading the rules ----
+# ---- 讀取規則 ----
 
 def _need(table: Mapping[str, Any], key: str, kind: type[Any], where: str) -> Any:
-    """The value of `key`, which must be there and of this type. Whatever a TOML file holds is `Any` until it has
-    been through here."""
+    """`key` 的值，必須存在且為此型別。TOML 檔中的任何內容在經過這裡之前都是 `Any`。"""
     if key not in table:
         raise RuleError(f"{where}: `{key}` is missing")
     value = table[key]
@@ -168,7 +166,7 @@ def _luhn(value: str) -> bool:
 
 
 def _weighted_check(table: Table, where: str) -> Check:
-    """A letter and digits, the sum of their weighted values a multiple of `modulus`: a Taiwan national ID."""
+    """一個字母加數字，加權值總和為 `modulus` 的倍數：臺灣身分證字號。"""
     _only(table, {"letters", "first_value", "letter_weights", "weights", "modulus", "misread"}, where)
     letters = _need(table, "letters", str, where)
     first = _need(table, "first_value", int, where)
@@ -195,7 +193,7 @@ def _weighted_check(table: Table, where: str) -> Check:
             return False
         if not value[2:].isascii() or not value[2:].isdigit():
             return False
-        # the second character of an old resident certificate is a letter, and counts as the units of its value
+        # 舊式居留證號的第二個字元是字母，以其代表值的個位計算
         digits = [values[value[1]] % 10 if value[1] in values else int(value[1]), *map(int, value[2:])]
         rest = sum(d * w for d, w in zip(digits, weights))
         for letter in looks.get(value[0], value[0]):
@@ -247,8 +245,8 @@ def _phone_rule(table: Table, where: str) -> Rule:
 
 
 def _english(words: list[str], where: str) -> str:
-    """What may follow a label on a form in two languages, as a regular expression: Passport No., or (ID No.). A word
-    ends where no letter or digit follows, so the first letter of a number is never taken for one."""
+    """雙語表單上可跟在標籤後的內容，以正規表示式表示：Passport No.，或 (ID No.)。詞在後面沒有字母或數字時才
+    結束，所以編號的首字母絕不會被當成詞。"""
     word = "|".join(f"(?:{word})" for word in words)
     return _regex(rf"(?:[\s/(]*(?i:{word})(?![A-Za-z0-9])\.?)*\s*\)?", where).pattern
 
@@ -261,7 +259,7 @@ def _labelled_rule(table: Table, where: str, separators: str, english: str) -> R
     gap = rf"[\s{re.escape(separators)}]*"
     found = _regex(rf"(?:{labels}){gap}({value})", where)
     only = _regex(rf"\s*({value})\s*", where)
-    # a line of a label and words that cannot be its value is the label, though a word was misread: 健保卡號 NIII Card
+    # 由標籤與不可能是其值的文字組成的行就是標籤，即使有字讀錯：健保卡號 NIII Card
     words = r"[A-Za-z][A-Za-z ./()]*" if not only.fullmatch("ABCDEFGH") and not only.fullmatch("王小明") else ""
     label = _regex(rf"\s*(?:{labels})\s*(?:{words})?\s*[{re.escape(separators)}]?\s*", where)
     cell = table.get("cell", False)
@@ -328,7 +326,7 @@ def _read(path: Path) -> Table:
 
 
 def load(extra: str | os.PathLike[str] | None = None) -> Ruleset:
-    """The rules of rules.toml, and after them those of the file `extra`, when there is one."""
+    """rules.toml 的規則，之後是 `extra` 檔案的規則（有的話）。"""
     sources = [(RULES_FILE, _read(RULES_FILE))] + ([(Path(extra), _read(Path(extra)))] if extra else [])
     checks: dict[str, Check] = {"luhn": Check(_luhn)}
     names: list[str] = []
@@ -374,7 +372,7 @@ def load(extra: str | os.PathLike[str] | None = None) -> Ruleset:
 
 RULES = load(os.environ.get(EXTRA_RULES_ENV) or None)
 
-# what a caller can ask for, in the order the rules are tried
+# 呼叫端可要求的種類，依規則嘗試的順序
 ENTITIES = RULES.entities
 
 
@@ -403,7 +401,7 @@ def value_span(kind: str, text: str) -> Span | None:
 
 
 def valid_tw_id(value: str, second: str = "12") -> bool:
-    """A123456789: the check of a national ID in rules.toml; for a resident certificate of the new kind, second="89"."""
+    """A123456789：rules.toml 中身分證字號的檢查；新式居留證號用 second="89"。"""
     return RULES.checks["tw_id"].fn(value, second=second)
 
 

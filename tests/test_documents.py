@@ -1,4 +1,4 @@
-"""Job store, scheduler, result formats and background admission. Standard library only."""
+"""工作儲存區、排程器、結果格式與背景接納。僅用標準函式庫。"""
 import asyncio
 import hashlib
 import json
@@ -47,7 +47,7 @@ class Stored(unittest.TestCase):
                                  fingerprint=fingerprint, idempotency_key=key)
 
     def claimed(self, lane: str) -> tuple[str, dict, Any]:
-        """store.claim() for a test that has put work in: it is there."""
+        """供已放入工作的測試使用的 store.claim()：工作一定在。"""
         claim = self.store.claim(lane)
         assert claim is not None
         return claim
@@ -136,7 +136,7 @@ class Progress(Stored):
         job_id = self.split(2)
         _, _, number = self.claimed("dual")
         self.store.page_done(job_id, number, {"text": "one"})
-        self.claimed("dual")  # in progress when the service dies
+        self.claimed("dual")  # 服務死掉時正在進行中
         (self.folder / "files" / "stray").mkdir()
         self.store.close()
         self.store = Store(self.folder, ttl=100, clock=self.clock)
@@ -155,7 +155,7 @@ class Progress(Stored):
 
 
 class Records(Stored):
-    """What can be shown afterwards about a document that is gone."""
+    """文件消失後還能出示什麼。"""
 
     def record(self, job_id: str, owner: str = "alice") -> dict:
         statement = self.store.record(job_id, owner)
@@ -177,7 +177,7 @@ class Records(Stored):
         assert statement is not None
         self.assertNotIn("alice", statement)
         self.assertNotIn(".pdf", statement)
-        self.assertTrue(statement.isascii())  # the signed bytes survive any tool that copies them
+        self.assertTrue(statement.isascii())  # 簽章位元組經任何複製工具仍完好
         self.assertIsNone(self.store.record(job_id, "bob"))
 
     def test_the_file_of_a_finished_job_was_gone_when_it_finished(self):
@@ -205,7 +205,7 @@ class Records(Stored):
         self.clock.now = 1200.0
         self.store.expire()
         record = self.record(job_id)
-        # asked for by the caller, even though the sweep was what managed it
+        # 是呼叫端要求的，即使實際由 sweep 完成
         self.assertEqual((record["reason"], record["results_deleted_at"], record["file_deleted_at"]),
                          ("requested", 1000, 1200))
         self.assertFalse(self.store.pending_deletion(job_id, "alice"))
@@ -233,7 +233,7 @@ class Records(Stored):
         db.close()
         self.store = Store(self.folder, ttl=100, clock=self.clock)
         self.store.delete(job_id, "alice")
-        self.assertIsNone(self.record(job_id)["sha256"])  # it was not kept then
+        self.assertIsNone(self.record(job_id)["sha256"])  # 當時沒有保留
 
 
 class Signing(unittest.TestCase):
@@ -245,7 +245,7 @@ class Signing(unittest.TestCase):
         self.signer.prepare()
 
     def verifies(self, statement: str, signature: str) -> bool:
-        """As the receiver of a record would check it, with only the public key."""
+        """依紀錄接收端會做的方式驗證，只用公鑰。"""
         public = (self.folder / "record-key.pub").read_text().split()
         (self.folder / "signers").write_text(f"documents {public[0]} {public[1]}\n")
         (self.folder / "statement.sig").write_text(signature)
@@ -273,11 +273,11 @@ class Signing(unittest.TestCase):
 
 
 class Undeletable(Stored):
-    """The disk refuses to delete an upload: nobody is told it is gone, and it is tried again."""
+    """磁碟拒絕刪除上傳檔：不告訴任何人它已消失，之後再試。"""
 
     def stuck(self, job_id: str) -> pathlib.Path:
         folder = self.store.source(job_id).parent
-        folder.chmod(0o500)  # what is in a folder nobody may write to cannot be deleted
+        folder.chmod(0o500)  # 沒人可寫入的資料夾中的東西刪不掉
         self.addCleanup(lambda: folder.exists() and folder.chmod(0o700))
         return folder
 
@@ -292,7 +292,7 @@ class Undeletable(Stored):
         self.assertIsNone(self.store.get(job_id, "alice"))
         self.assertEqual((self.store.pages(job_id), self.store.active()), ([], 0))
         self.assertFalse(self.store.delete(job_id, "bob"))
-        self.assertTrue(self.create(key="k", fingerprint="other")[1])  # its key is free again
+        self.assertTrue(self.create(key="k", fingerprint="other")[1])  # 它的 key 又可用了
         folder.chmod(0o700)
         self.assertTrue(self.store.delete(job_id, "alice"))
         self.assertFalse(folder.exists())
@@ -324,7 +324,7 @@ class Undeletable(Stored):
         self.store.expire()
         self.assertFalse(folder.exists())
         self.assertEqual(len(self.store.pages(job_id)), 1)
-        self.assertTrue(self.store.source(waiting).exists())  # a job that still needs its file keeps it
+        self.assertTrue(self.store.source(waiting).exists())  # 仍需要檔案的 job 會保留它
 
     def test_half_an_upload_does_not_stop_the_start_and_is_tried_again(self):
         incoming = self.store.incoming
@@ -340,11 +340,11 @@ class Undeletable(Stored):
         arriving.write_bytes(b"so far")
         self.store.expire()
         self.assertFalse(left.exists())
-        self.assertTrue(arriving.exists())  # an upload on its way is not a stray
+        self.assertTrue(arriving.exists())  # 傳送中的上傳不算遺落檔
 
 
 class Reader:
-    """Stands in for the worker pools. `failures` maps a page to the errors it raises first; 0 is the counting."""
+    """worker pool 的替身。`failures` 把頁面對應到它先拋出的錯誤；0 代表計數。"""
 
     def __init__(self, pages=3, failures=None, block: asyncio.Event | None = None):
         self.pages, self.failures, self.block = pages, failures or {}, block
@@ -475,7 +475,7 @@ class Scheduling(Stored, unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(reader.started.wait(), 10)
             scheduler.cancel(first["id"])
             self.store.delete(first["id"], "alice")
-            assert reader.block is not None  # this test made it blocking
+            assert reader.block is not None  # 是這個測試把它設成阻塞的
             reader.block.set()
             second, _ = self.create()
             scheduler.wake()
@@ -544,11 +544,11 @@ class Background(unittest.IsolatedAsyncioTestCase):
                 await release.wait()
 
         first, second = asyncio.Event(), asyncio.Event()
-        with lane.admit():  # a caller occupies the only process
+        with lane.admit():  # 呼叫端佔用唯一的程序
             tasks = [asyncio.create_task(batch("a", first)), asyncio.create_task(batch("b", second))]
             await asyncio.sleep(0.01)
-            self.assertEqual(order, ["a"])  # one may queue, so that background work is never starved
-            with lane.admit():  # and a caller still gets in
+            self.assertEqual(order, ["a"])  # 只准一個排隊，讓背景工作永不餓死
+            with lane.admit():  # 呼叫端仍進得來
                 self.assertEqual(lane.pending, 3)
                 with self.assertRaises(Overloaded):
                     with lane.admit():

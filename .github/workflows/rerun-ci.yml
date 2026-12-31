@@ -1,10 +1,10 @@
-# Starts the macOS jobs of `ci` again when GitHub had no machine for them. Such a job is cancelled after
-# 15 minutes without having run a step, and scripts/update.sh then refuses a commit nothing is wrong with.
-# Up to 3 times, and only when no job failed for another reason. No code of the repository runs here.
+# 當 GitHub 沒有機器可給 `ci` 的 macOS job 時，重新啟動它們。這類 job 會在 15 分鐘內沒跑任何步驟後被取消，而
+# scripts/update.sh 隨後會拒絕一個其實沒問題的 commit。
+# 最多 3 次，且只在沒有 job 因其他原因失敗時。這裡不會執行 repository 的任何程式碼。
 name: rerun-ci
 
 on:
-  workflow_run: # GitHub reads this file from the default branch only
+  workflow_run: # GitHub 只從預設分支讀取這個檔案
     workflows: [ci]
     types: [completed]
 
@@ -19,8 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: write # start the jobs again
-      checks: read # the annotation that says why a job was cancelled
+      actions: write # 重新啟動 job
+      checks: read # 說明 job 為何被取消的 annotation
     steps:
       - name: Run the jobs again that got no runner
         env:
@@ -31,14 +31,14 @@ jobs:
           EVENT: ${{ github.event.workflow_run.event }}
         run: |
           api="repos/$GITHUB_REPOSITORY/actions"
-          # A newer run waits in the same concurrency group, and an old one coming back would cancel it.
+          # 較新的 run 在同一個 concurrency group 中等待，舊的 run 回來會把它取消。
           newest="$(gh api -X GET "$api/workflows/ci.yml/runs" -f branch="$BRANCH" -f event="$EVENT" -F per_page=1 \
             --jq '.workflow_runs[0].id')"
           if [ "$newest" != "$RUN" ]; then
             echo "Run $newest is newer: nothing to do."
             exit 0
           fi
-          # `ci` itself only repeats the result of the others.
+          # `ci` 本身只是重述其他 job 的結果。
           jobs="$(gh api "$api/runs/$RUN/attempts/$ATTEMPT/jobs" \
             --jq '.jobs[] | select(.name != "ci" and .conclusion != "success" and .conclusion != "skipped") | .id')"
           for job in $jobs; do

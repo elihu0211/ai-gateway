@@ -1,7 +1,6 @@
-"""Image decoding and Apple Vision (bound to the CPU). Runs in the worker processes.
+"""影像解碼與 Apple Vision（綁 CPU）。在 worker 行程中執行。
 
-Vision serialises its work inside a process, so throughput comes from running several processes:
-four recognise about three times as many pages as one.
+Vision 在行程內序列化其工作，因此吞吐量來自多行程並行：四個辨識的頁數約為一個的三倍。
 """
 import base64
 import contextlib
@@ -25,7 +24,7 @@ from pipeline.apple import bind_to_cpu
 from pipeline.layout import reading_order
 from pipeline.pixels import to_rgb
 
-# PyObjC has no types: its modules are `Any`, and everything that comes out of them is checked where it is used
+# PyObjC 沒有型別：其模組為 `Any`，從中出來的東西在使用處檢查
 objc: Any = importlib.import_module("objc")
 Quartz: Any = importlib.import_module("Quartz")
 Vision: Any = importlib.import_module("Vision")
@@ -39,7 +38,7 @@ SRGB = Quartz.CGColorSpaceCreateWithName(Quartz.kCGColorSpaceSRGB)
 
 
 def _decode_heic(raw: bytes) -> Image.Image:
-    """Decode HEIC/HEIF images natively via macOS ImageIO (zero extra Python deps)."""
+    """經 macOS ImageIO 原生解碼 HEIC/HEIF 影像（不增加 Python 相依）。"""
     with objc.autorelease_pool():
         data = NSData.dataWithBytes_length_(raw, len(raw))
         src = Quartz.CGImageSourceCreateWithData(data, None)
@@ -65,15 +64,14 @@ def _decode_heic(raw: bytes) -> Image.Image:
 
 @contextlib.contextmanager
 def open_image(source: str | bytes):
-    """The bytes of an image file, or a data URI with them: the service never fetches remote addresses. Yields the
-    image before decoding."""
+    """影像檔位元組，或含它們的 data URI：服務絕不抓遠端位址。解碼前產出影像。"""
     if isinstance(source, str):
         head, _, payload = source.partition(",")
         if not (head.startswith("data:") and head.endswith(";base64")):
             raise Rejected(400, "image_url must be an inline data:...;base64, URI")
         try:
             raw = base64.b64decode(payload, validate=True)
-        except ValueError as error:  # binascii.Error is one; text that is not ASCII raises another
+        except ValueError as error:  # binascii.Error 是其一；非 ASCII 文字拋另一種
             raise Rejected(400, f"cannot decode image: {error}") from error
     else:
         raw = source
@@ -97,8 +95,8 @@ def decode_image(source: str | bytes) -> Image.Image:
 
 
 def version() -> str | None:
-    """What reads for apple-vision. The recogniser is part of macOS and has no weights of ours, so it is named by the
-    system's version and the revision a new request takes; None when macOS does not tell its version."""
+    """apple-vision 用什麼讀。辨識器是 macOS 的一部分，沒有我們的權重，因此以系統版本與新請求採用的 revision 命名；macOS 不
+    告知版本時為 None。"""
     system = platform.mac_ver()[0]
     if not system:
         return None
@@ -107,10 +105,10 @@ def version() -> str | None:
 
 
 def vision_lines(image: Image.Image):
-    """Apple Vision on the decoded pixels; boxes are [x0, y0, x1, y1] from the top left."""
+    """對解碼像素執行 Apple Vision；框為左上起算的 [x0, y0, x1, y1]。"""
     width, height = image.size
     with objc.autorelease_pool():
-        # hand over the pixels as they are: encoding to PNG first costs more than recognition on photos
+        # 原樣交出像素：先編成 PNG 在照片上比辨識本身還貴
         pixels = image.tobytes()
         data = NSData.dataWithBytes_length_(pixels, len(pixels))
         picture = Quartz.CGImageCreate(
@@ -140,18 +138,18 @@ def vision_lines(image: Image.Image):
     return reading_order(lines)
 
 
-# Jobs: what the worker processes run. Arguments and results cross process boundaries.
+# Jobs：worker 行程執行的內容。引數與結果跨行程邊界。
 
 VISION_DOCS_BIN = Path(__file__).resolve().parent / "vision-docs-native"
 
 
 def vision_docs_available() -> bool:
-    """True when the native Swift RecognizeDocumentsRequest helper is compiled and executable."""
+    """原生 Swift RecognizeDocumentsRequest 輔助程式已編譯且可執行時為 True。"""
     return VISION_DOCS_BIN.is_file() and os.access(VISION_DOCS_BIN, os.X_OK)
 
 
 def format_document_markdown(doc: dict[str, Any]) -> str:
-    """Render paragraphs, lists, and tables from RecognizeDocumentsRequest as Markdown."""
+    """把 RecognizeDocumentsRequest 的段落、清單與表格算繪成 Markdown。"""
     blocks: list[str] = []
     for paragraph in doc.get("paragraphs", []):
         text = str(paragraph).strip()
@@ -178,7 +176,7 @@ def format_document_markdown(doc: dict[str, Any]) -> str:
 
 
 def vision_document(image: Image.Image, *, timeout: float = 30.0) -> dict[str, Any] | None:
-    """Run native macOS 26+ RecognizeDocumentsRequest via Swift CLI, or return None if unavailable."""
+    """經 Swift CLI 執行原生 macOS 26+ RecognizeDocumentsRequest，不可用時回傳 None。"""
     if not vision_docs_available():
         return None
     with tempfile.NamedTemporaryFile(suffix=".png", delete=True) as tmp:
@@ -203,6 +201,6 @@ def vision_document(image: Image.Image, *, timeout: float = 30.0) -> dict[str, A
 
 
 def warm():
-    """Load Vision's model now so that the first request does not wait for it."""
+    """現在載入 Vision 模型，使第一個請求不必等。"""
     vision_lines(Image.new("RGB", (64, 64), "white"))
 

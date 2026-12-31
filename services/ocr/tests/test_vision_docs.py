@@ -1,4 +1,4 @@
-"""Unit and optional native integration tests for RecognizeDocumentsRequest helper."""
+"""RecognizeDocumentsRequest 輔助程式的單元測試與選用的原生整合測試。"""
 import pathlib
 import sys
 import unittest

@@ -1,17 +1,15 @@
-"""Compare the architectures on your own documents before trusting the defaults.
+"""在信任預設值之前，用你自己的文件比較各架構。
 
-    python evaluate.py labels.jsonl          # one {"image": "page.png", "text": "full ground truth"} per line
+python evaluate.py labels.jsonl          # 每行一個 {"image": "page.png", "text": "full ground truth"}
 
-For each of pp-ocr, the dual read and the cascade it prints the character error rate (NFKC, spaces
-removed), the lines left for review and the seconds per image; with --full-page also the full model
-reading the whole page.
+對 pp-ocr、雙讀與串接流程，各印出字元錯誤率（NFKC、移除空格）、留待複核的行數與每張圖的秒數；加 --full-page 另含完整模型
+讀整頁。
 
-    python evaluate.py labels.jsonl --quality
+python evaluate.py labels.jsonl --quality
 
-What the `quality` of a result says of your pages, against how well pp-ocr read them: the pages with each
-defect and their error rate, and where your pages lie between the limits. The limits were found on pages
-made worse on purpose (docs/zh-TW/ocr-evaluation.md, 〈影像品質〉); this shows whether they hold for yours.
-Numbers only: no name of a file and nothing that was read is printed.
+結果中的 `quality` 對你的頁面說了什麼，與 pp-ocr 讀得多好對照：每種缺陷的頁數及其錯誤率，以及你的頁面落在各門檻之間的何
+處。門檻是在刻意弄差的頁面上找出的（docs/zh-TW/ocr-evaluation.md，〈影像品質〉）；這會顯示它們是否適用於你的頁面。只輸出
+數字：不印出任何檔名與讀到的內容。
 """
 from __future__ import annotations
 
@@ -29,16 +27,16 @@ from pipeline.dual_read_engine import DualReadEngine  # noqa: E402
 from pipeline.preprocess.stages.lighting import full_range  # noqa: E402
 from trainer_ctc import character_errors, load_rgb, read_manifest  # noqa: E402
 
-Graded = tuple[dict | None, int, int]  # the quality of a page, the characters read wrong, the characters on it
+Graded = tuple[dict | None, int, int]  # 頁面的品質、讀錯的字元數、頁面上的字元數
 
 
 def as_read(came, config: Config):
-    """The page as the service hands it to an engine: a faded or dark one with its levels spread out."""
+    """服務交給引擎的頁面：褪色或偏暗者已展開階調。"""
     return full_range(came) if config.preprocess.full_range else came
 
 
 def quality_summary(pages: Sequence[Graded], limits: Mapping[str, tuple[float, float]]) -> list[str]:
-    """The lines --quality prints."""
+    """--quality 印出的各行。"""
     def rate(part: Sequence[tuple[int, int]]) -> str:
         total = sum(characters for _, characters in part)
         return f"{len(part):5}  {100 * sum(errors for errors, _ in part) / max(1, total):6.2f}%"
@@ -60,7 +58,7 @@ def quality_summary(pages: Sequence[Graded], limits: Mapping[str, tuple[float, f
 
 
 def graded(rows: list[dict], config: Config) -> list[Graded]:
-    """pp-ocr over the pages, as the service reads and grades them."""
+    """對各頁執行 pp-ocr，如同服務的讀取與評級方式。"""
     engine = DualReadEngine(config)
     pages = []
     for row in rows:

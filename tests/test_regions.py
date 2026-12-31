@@ -1,4 +1,4 @@
-"""Sheets on top of one another, sticky notes and lines that lie on their side, on drawn pages with invented text."""
+"""疊在一起的紙張、便利貼與側躺的行，畫出的頁面配虛構文字。"""
 import pathlib
 import sys
 import unittest
@@ -27,7 +27,7 @@ def blank(height=1400, width=1000):
 
 
 def write(page, x0, y0, x1, height=24, ink=BLACK):
-    """A row of strokes that look like characters to every rule here."""
+    """一排對此處每條規則都像字元的筆畫。"""
     for x in range(x0, x1 - 12, 24):
         cv2.rectangle(page, (x, y0), (x + 14, y0 + height), ink, 3)
     return page
@@ -41,7 +41,7 @@ def text_page():
 
 
 def with_receipt(edge=12):
-    """A receipt over the top left corner: its paper hides the rows, and its two edges are faint lines."""
+    """蓋在左上角的收據：它的紙遮住橫列，兩個邊是淡淡的線。"""
     page = text_page()
     page[:600, :430] = 254
     page[:600, 430] = page[600, :431] = 254 - edge
@@ -65,7 +65,7 @@ class Sheets(unittest.TestCase):
                 cv2.line(page, (100, y), (800, y), ink, 2)
             for x in (100, 330, 560, 800):
                 cv2.line(page, (x, 300), (x, 900), ink, 2)
-        for y in range(330, 900, 100):  # in the cells, close above the rulings
+        for y in range(330, 900, 100):  # 在儲存格內，緊貼框線上方
             for x in (120, 350, 580):
                 write(pale, x, y + 40, x + 180)
         crease = text_page()
@@ -88,10 +88,10 @@ class Sheets(unittest.TestCase):
     def test_an_edge_among_many_like_it_proves_nothing(self):
         page = blank()
         for y in range(80, 1300, 60):
-            write(page, 74, y, 434 if y < 600 else 940)  # the upper lines are short, as at the end of a paragraph
+            write(page, 74, y, 434 if y < 600 else 940)  # 上面的行較短，如段落結尾
         page[:610, 430] = page[610, 430:] = 242
-        self.assertEqual(len(sheets.find(page)), 1)  # on flat paper these two lines are the edges of a sheet
-        # folds in the paper, or the stripes of a photographed screen: more lines like them on both sides
+        self.assertEqual(len(sheets.find(page)), 1)  # 在平整紙面上這兩條線是紙張的邊緣
+        # 紙的摺痕，或拍攝螢幕的條紋：兩側有更多類似的線
         for off in (-48, -32, -16, 16, 32, 48):
             page[:600, 430 + off] = np.minimum(page[:600, 430 + off], 242)
             page[610 + off, 440:] = np.minimum(page[610 + off, 440:], 242)
@@ -174,7 +174,7 @@ class Parts(unittest.TestCase):
 
         lines = regions.detect(page, detector)
         self.assertEqual([regions.place(line) for line in lines[1:]], [(2, None), (1, 1)])
-        self.assertLess(254 - int(seen[0][:600, :420].min()), 3)  # nothing of the receipt is left on the bill
+        self.assertLess(254 - int(seen[0][:600, :420].min()), 3)  # 帳單上沒有留下收據的任何東西
         self.assertGreater(int(seen[0][1000:1090, 600:900].min()), 250)
         self.assertLess(max(seen[1].shape[:2]), 640)
 
@@ -197,7 +197,7 @@ class Order(unittest.TestCase):
         self.assertEqual([part["text"] for part in page_order(page)], ["bill 1", "bill 2", "margin", "receipt", "note"])
 
     def test_a_sheet_at_an_angle_of_its_own_keeps_its_rows(self):
-        def line(x, y, width, text, **more):  # on a sheet that climbs 1.5 pixels in 100 to the right
+        def line(x, y, width, text, **more):  # 在每 100 像素向右上升 1.5 像素的紙張上
             corners = [(x, y), (x + width, y), (x + width, y + 40), (x, y + 40)]
             polygon = [(px, py - 0.015 * px) for px, py in corners]
             ys = [py for _, py in polygon]
@@ -237,7 +237,7 @@ class Direction(unittest.TestCase):
 
 class Sideways(unittest.TestCase):
     def engine(self, polygons, up, down):
-        """An engine whose reader A knows a crop by its first dark column: writing that runs up starts at the bottom."""
+        """讀取器 A 依第一個深色欄辨認裁切的引擎：向上走的文字從底部開始。"""
         engine = DualReadEngine.__new__(DualReadEngine)
         self.crops = []
 
@@ -260,7 +260,7 @@ class Sideways(unittest.TestCase):
 
     def page(self):
         page = blank()
-        cv2.rectangle(page, (510, 560), (530, 590), BLACK, -1)  # the first character, at the bottom
+        cv2.rectangle(page, (510, 560), (530, 590), BLACK, -1)  # 第一個字元，在底部
         return page
 
     def test_a_line_that_runs_up_is_turned_for_every_reader(self):
@@ -269,10 +269,10 @@ class Sideways(unittest.TestCase):
         found, = self.read(self.engine([box(500, 300, 540, 600)], sure, unsure), self.page())
         self.assertEqual((found["text"], found["upward"], found["vertical"]), ("甲乙", True, False))
         self.assertEqual(found["bbox"], [500, 300, 540, 600])
-        self.assertEqual(found["polygon"][0], [500, 600])  # where the text begins
+        self.assertEqual(found["polygon"][0], [500, 600])  # 文字開始處
         self.assertEqual(self.crops[-1][0].shape[:2], (40, 300))
         first, second = (np.array(char["polygon"]) for char in found["chars"])
-        self.assertGreater(first[:, 1].mean(), second[:, 1].mean())  # the first character is the lower one
+        self.assertGreater(first[:, 1].mean(), second[:, 1].mean())  # 第一個字元是較低的那個
 
     def test_a_column_stays_a_column(self):
         for name, up, down in (("as sure both ways", LineRead("甲乙", (0.9, 0.9)), LineRead("丙丁", (0.8, 0.8))),

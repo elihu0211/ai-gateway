@@ -1,4 +1,4 @@
-"""Paint the boxes out of an image."""
+"""把框從影像上塗掉。"""
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -16,24 +16,23 @@ from redaction.shapes import Box, Detector, Mask
 if TYPE_CHECKING:
     from aigw_client import Reading
 
-    Other = tuple[Reading, Mapping[str, Sequence[str]]]  # another reading of the picture, and what was `told` of it
+    Other = tuple[Reading, Mapping[str, Sequence[str]]]  # 同一張圖的另一次讀取，以及從中「得知」的內容
 
 
 class SizeMismatch(ValueError):
-    """The reading is of a picture of another size than this one."""
+    """讀取結果對應的圖片尺寸和本圖不同。"""
 
 
 def upright(image: Image.Image) -> Image.Image:
-    """The OCR service applies EXIF orientation before it reads, so its boxes are in this orientation."""
+    """OCR 服務讀取前會套用 EXIF 方向，所以它的框是這個方向。"""
     return ImageOps.exif_transpose(image)
 
 
 def paint(image: Image.Image, boxes: list[Box], fill: str = "black", keep: Mask | None = None,
           lines: Mask | None = None) -> Image.Image:
-    """A new image with the boxes in solid black or the `#RRGGBB` colour of `fill`, or made to look like the paper
-    around them when `fill` is "background". Built from pixels alone: no EXIF, no text chunks, no alpha channel that could hide what is
-    underneath. The pixels `keep` marks, which are the table lines that cross a box, are left as they were; `lines`
-    are all the table lines of the page, which the background fill leaves alone around the boxes too."""
+    """回傳框以 `fill` 的純黑或 `#RRGGBB` 顏色塗滿的新影像；`fill` 為 "background" 時則做成像周圍的紙。只由
+    像素建立：沒有 EXIF、沒有文字區塊，沒有可能遮藏下層內容的 alpha 通道。`keep` 標記的像素（穿過框的表格線）
+    保持原樣；`lines` 是頁面所有表格線，背景填補時框周圍也不動它們。"""
     if not is_fill(fill):
         raise ValueError(f"fill is one of {', '.join(FILLS)}, or #RRGGBB")
     if fill == "background":
@@ -51,8 +50,7 @@ def paint(image: Image.Image, boxes: list[Box], fill: str = "black", keep: Mask 
 
 
 def _checked(image: Image.Image, reading: Reading) -> Image.Image:
-    """The picture the boxes belong to. A reading of a picture of another size is refused: its boxes would paint
-    the wrong place and leave the data showing."""
+    """框所屬的圖片。其他尺寸圖片的讀取結果會被拒絕：它的框會塗錯位置而讓資料露出。"""
     image = upright(image)
     if image.size != (reading.width, reading.height):
         raise SizeMismatch(f"the reading is of a {reading.width}x{reading.height} image, this one is "
@@ -63,8 +61,8 @@ def _checked(image: Image.Image, reading: Reading) -> Image.Image:
 def analyze(image: Image.Image, reading: Reading, options: Options = Options(),
             detect: Detector = vision_boxes, told: Mapping[str, Sequence[str]] = NOTHING,
             also: Sequence[Other] = ()) -> list[Finding]:
-    """(image, reading of the same image) -> what would be painted, without painting it. `also` are other readings
-    of that image: each is planned as it would be alone, and what two of them found is listed once."""
+    """（影像, 同一影像的讀取結果）-> 會塗掉什麼，但不實際塗。`also` 是該影像的其他讀取結果：各自照單獨處理
+    的方式規劃，兩者都找到的只列一次。"""
     for other, _ in also:
         _checked(image, other)
     image = _checked(image, reading)
@@ -75,17 +73,16 @@ def analyze(image: Image.Image, reading: Reading, options: Options = Options(),
 def redact(image: Image.Image, reading: Reading, options: Options = Options(),
            detect: Detector = vision_boxes, told: Mapping[str, Sequence[str]] = NOTHING,
            also: Sequence[Other] = ()) -> tuple[Image.Image, list[Finding]]:
-    """(image, reading of the same image) -> (the image with the data painted over, what was found). `also` as for
-    analyze()."""
+    """（影像, 同一影像的讀取結果）->（塗掉資料後的影像, 找到什麼）。`also` 同 analyze()。"""
     for other, _ in also:
         _checked(image, other)
     image = _checked(image, reading)
     lines = rulings(image)
     found = [plan(image, each, options, detect, lines, known) for each, known in ((reading, told), *also)]
     painted = image
-    for findings in found:  # each reading as it would be alone, on the one picture: none undoes what another painted
-        # a table line that crosses a box of text is the table's, and stays; it is never kept inside a seal, a
-        # picture, a face or a barcode, whose strokes it could be made of
+    for findings in found:  # 各次讀取照單獨處理的方式作用於同一張圖：沒有一次會撤銷另一次塗的
+        # 穿過文字框的表格線屬於表格，保留；在印章、圖片、人臉或條碼內絕不保留，
+        # 那些線可能是它們的筆畫
         keep = protected(lines, [finding.box for finding in findings if finding.source in ("text", "review")])
         painted = paint(painted, [finding.box for finding in findings], options.fill, keep, lines.both)
     return painted, reduce(together, found)

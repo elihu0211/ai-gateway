@@ -1,4 +1,4 @@
-"""Tests for gateway/record_caller.py. Standard library only: python3 -m unittest discover -s tests"""
+"""gateway/record_caller.py 的測試。僅用標準函式庫：python3 -m unittest discover -s tests"""
 import pathlib
 import sys
 import types
@@ -17,7 +17,7 @@ def request(host: str | None) -> Any:
 
 class Ocr(unittest.TestCase):
     def merge(self, litellm_metadata: dict[str, Any], metadata: dict[str, Any]) -> Any:
-        def add_missing(litellm_metadata: Any, metadata: Any) -> Any:  # as LiteLLM's: only the fields of the key
+        def add_missing(litellm_metadata: Any, metadata: Any) -> Any:  # 比照 LiteLLM 的：只有金鑰的欄位
             litellm_metadata.update({k: v for k, v in metadata.items() if "user_api_key" in k})
             return litellm_metadata
 
@@ -52,7 +52,7 @@ class Documents(unittest.TestCase):
                     request=request(host), user_api_key_dict="hash", body=body)
                 self.assertEqual(kwargs["litellm_params"]["metadata"],
                                  {"user_api_key": "hash", "requester_ip_address": expected})
-        kwargs = self.helpers().init_kwargs_for_pass_through_endpoint(request(CALLER), "hash")  # by position
+        kwargs = self.helpers().init_kwargs_for_pass_through_endpoint(request(CALLER), "hash")  # 依位置
         self.assertEqual(kwargs["litellm_params"]["metadata"]["requester_ip_address"], CALLER)
 
 

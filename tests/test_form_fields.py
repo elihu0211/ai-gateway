@@ -1,4 +1,4 @@
-"""Fields from the lines of a form: beside a label in a table, or after "label:" on a line. All values are made up."""
+"""從表單的行取欄位：表格中標籤旁，或一行中 "label:" 之後。所有值皆虛構。"""
 import pathlib
 import sys
 import unittest
@@ -17,7 +17,7 @@ def line(text, x0=0, y0=0, x1=10, y1=10, **more):
 
 
 def cell(text, column, row, rowspan=1):
-    """A cell of 100 by 20 pixels, or higher."""
+    """100 x 20 像素或更高的儲存格。"""
     box = (100 * column, 20 * row, 100 * column + 100, 20 * (row + rowspan))
     return Place(box, row, rowspan, [line(text, *box)] if text else [])
 
@@ -55,7 +55,7 @@ class InTables(unittest.TestCase):
         value = (100, 0, 200, 20)
         self.assertEqual(of_table([label, Place(value, 0, 1, [name, seal])]),
                          [{"key": "姓名", "value": "王小明", "confidence": None, "bbox": [100, 5, 160, 15], "review": True}])
-        self.assertEqual(read(of_table([label, Place(value, 0, 1, [seal])])), [("姓名", "覆核")])  # nothing else is there
+        self.assertEqual(read(of_table([label, Place(value, 0, 1, [seal])])), [("姓名", "覆核")])  # 沒有其他東西
 
     def test_the_same_label_in_two_groups(self):
         cells = [cell("產出", 0, 0, 2), cell("名稱", 1, 0), cell("甲廠", 2, 0), cell("電話", 1, 1), cell("甲", 2, 1),

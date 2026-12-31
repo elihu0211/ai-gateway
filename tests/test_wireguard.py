@@ -1,7 +1,6 @@
-"""scripts/wireguard.sh, scripts/wireguard_watch.py, their LaunchAgent and the template of the configuration.
+"""scripts/wireguard.sh、scripts/wireguard_watch.py、其 LaunchAgent 與設定範本。
 
-`wireproxy`, `launchctl`, `security` and `curl` are stubs: no key is made, no tunnel is opened, and nothing on this Mac
-is loaded or unloaded.
+`wireproxy`、`launchctl`、`security` 與 `curl` 為替身：不產生金鑰、不開 tunnel，本機不載入或卸載任何東西。
 """
 import base64
 import configparser
@@ -23,7 +22,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "deploy" / "wireproxy.example.conf"
 PREFIX = "local.macos-ai-gateway."
-KEY = base64.b64encode(bytes(range(32))).decode()  # the shape of a key, and nobody's
+KEY = base64.b64encode(bytes(range(32))).decode()  # 金鑰的格式，不屬於任何人
 
 spec = importlib.util.spec_from_file_location("wireguard_watch", ROOT / "scripts" / "wireguard_watch.py")
 assert spec and spec.loader
@@ -35,7 +34,7 @@ LAUNCHCTL = """#!/bin/bash
 case "$1" in bootstrap) job="$(basename "$3" .plist)" ;; kickstart) job="${3##*/}" ;; *) job="${2##*/}" ;; esac
 echo "$1 ${job#local.macos-ai-gateway.}" >>"$CALLS"
 """
-# answers from the third call on, as a gateway that is still starting
+# 從第三次呼叫起回應，如仍在啟動中的閘道
 CURL = """#!/bin/bash
 echo curl >>"$CALLS"
 [ "$(grep -c curl "$CALLS")" -ge 3 ]
@@ -59,7 +58,7 @@ class WireGuard(unittest.TestCase):
                      "scripts/wireguard_watch.py", "lib/aigw/__init__.py", "lib/aigw/settings.py"):
             self.write(self.root / name, (ROOT / name).read_text())
         self.write(self.root / "services/demo/service.env", "PORT=1\n")
-        # env.sh puts this folder first in PATH
+        # env.sh 把這個資料夾放在 PATH 最前面
         for name, text in (("launchctl", LAUNCHCTL), ("curl", CURL), ("wireproxy", WIREPROXY), ("sleep", "#!/bin/bash\n"),
                            ("litellm", "#!/bin/bash\n"), ("python", f'#!/bin/bash\nexec "{sys.executable}" "$@"\n')):
             self.stub(name, text)
@@ -109,7 +108,7 @@ class WireGuard(unittest.TestCase):
         self.keychain("")
         refused("WIREGUARD_PRIVATE_KEY from the Keychain")
         self.keychain(KEY[:-2])
-        self.assertNotIn(KEY[:-2], refused("not a WireGuard key"))  # wireproxy would write it to the log
+        self.assertNotIn(KEY[:-2], refused("not a WireGuard key"))  # wireproxy 會把它寫進日誌
         self.keychain(KEY)
         self.config.write_text(TEMPLATE.read_text().replace("$WIREGUARD_PRIVATE_KEY", KEY))
         self.assertNotIn(KEY, refused("belongs in the Keychain"))
@@ -137,12 +136,12 @@ class WireGuard(unittest.TestCase):
     def test_the_template_leads_to_the_gateway_on_loopback_and_nowhere_else(self):
         found = configparser.ConfigParser(interpolation=None)
         found.read_string(TEMPLATE.read_text())
-        self.assertEqual(found.sections(), ["Interface", "Peer", "TCPServerTunnel"])  # no proxy into this network
+        self.assertEqual(found.sections(), ["Interface", "Peer", "TCPServerTunnel"])  # 沒有進入本網路的 proxy
         self.assertEqual(dict(found["TCPServerTunnel"]), {"listenport": "4000", "target": "127.0.0.1:4000"})
         self.assertEqual(found["Interface"]["PrivateKey"], "$WIREGUARD_PRIVATE_KEY")
         self.assertNotIn("ListenPort", found["Interface"])
         self.assertEqual(found["Peer"]["PersistentKeepalive"], "25")
-        # values for documentation only, in a public repository
+        # 僅供文件使用的值，在公開 repository 中
         self.assertRegex(found["Peer"]["PublicKey"], r"^<.+>$")
         self.assertRegex(found["Peer"]["Endpoint"], r"^<.+>:\d+$")
         for address in (found["Interface"]["Address"], found["Peer"]["AllowedIPs"]):
@@ -160,7 +159,7 @@ A, B = ("192.0.2.2", 51820), ("192.0.2.3", 51820)
 
 
 def metrics(*peers):
-    """What wireproxy 1.1.3 answers on /metrics."""
+    """wireproxy 1.1.3 在 /metrics 的回應。"""
     return "private_key=REDACTED\nlisten_port=50000\n" + "".join(
         f"public_key={'0' * 64}\npreshared_key=REDACTED\nprotocol_version=1\nendpoint={endpoint}\n"
         f"last_handshake_time_sec={handshake}\nlast_handshake_time_nsec=5\ntx_bytes=1\nrx_bytes=1\n"
@@ -168,7 +167,7 @@ def metrics(*peers):
 
 
 class Watch(unittest.TestCase):
-    """When a restart is of use. It takes every peer down for a moment, so it has to be."""
+    """何時重啟有用。它會讓每個 peer 暫時中斷，所以必須確實有用。"""
 
     def why(self, *peers, since=NOW - 3600, at: tuple | None = (A, B)):
         with mock.patch.object(watch, "addresses", return_value=at):
@@ -177,7 +176,7 @@ class Watch(unittest.TestCase):
     def test_it_reads_the_address_and_the_last_handshake_of_every_peer(self):
         self.assertEqual(watch.read(metrics(("192.0.2.2:51820", 7), ("[2001:db8::2]:51820", 0))),
                          [watch.Peer(A, 7), watch.Peer(("2001:db8::2", 51820), 0)])
-        self.assertEqual(watch.read(metrics(("[::ffff:192.0.2.2]:51820", 7))), [watch.Peer(A, 7)])  # the same address
+        self.assertEqual(watch.read(metrics(("[::ffff:192.0.2.2]:51820", 7))), [watch.Peer(A, 7)])  # 同一位址
 
     def test_a_tunnel_that_works_is_left_alone(self):
         self.assertIsNone(self.why((A, NOW - 130)))
@@ -198,8 +197,8 @@ class Watch(unittest.TestCase):
     def test_a_peer_that_moved_to_another_address_is_worth_a_restart(self):
         moved = ("192.0.2.4", 51820)
         self.assertIn("another address", self.why((A, NOW - 60), (B, NOW - 900), at=(A, moved)))
-        self.assertIsNone(self.why((A, NOW - 60), (B, NOW - 60), at=(A, moved)))  # it answers where it was
-        self.assertIsNone(self.why((A, NOW - 60), (B, NOW - 900), at=None))  # nobody knows where it is
+        self.assertIsNone(self.why((A, NOW - 60), (B, NOW - 60), at=(A, moved)))  # 它仍在原處回應
+        self.assertIsNone(self.why((A, NOW - 60), (B, NOW - 900), at=None))  # 沒人知道它在哪
         self.assertIsNone(self.why((A, NOW - 60), (None, 0)))
 
     def test_no_answer_from_wireproxy_itself_counts_as_silence(self):
@@ -220,10 +219,10 @@ class Watch(unittest.TestCase):
                 self.assertEqual(watch.addresses(file.name), {A, ("2001:db8::9", 51820), ("2001:db8::2", 7)})
             with mock.patch.object(watch.socket, "getaddrinfo", side_effect=OSError):
                 self.assertIsNone(watch.addresses(file.name))
-        self.assertIsNone(watch.addresses(file.name))  # the file is gone
+        self.assertIsNone(watch.addresses(file.name))  # 檔案不見了
 
 
-# answers /metrics with the file next to it; `-n` is the check of the configuration
+# 以旁邊的檔案回應 /metrics；`-n` 是檢查設定
 SERVER = """#!{python}
 import http.server, os, pathlib, sys
 here = pathlib.Path(__file__).parent
@@ -243,7 +242,7 @@ http.server.HTTPServer((host, int(port)), Metrics).serve_forever()
 
 
 class Running(unittest.TestCase):
-    """The watch around a stub of wireproxy that serves metrics."""
+    """包住提供 metrics 的 wireproxy 替身的監看程式。"""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -255,7 +254,7 @@ class Running(unittest.TestCase):
         self.config.write_text("[Peer]\nEndpoint = 192.0.2.2:51820\n")
 
     def start(self, handshake, silent=1):
-        """The watch with a short patience, as a process of its own, the way launchd runs it."""
+        """耐心很短的監看程式，作為獨立程序，如 launchd 執行的方式。"""
         (self.tmp / "metrics").write_text(metrics(("192.0.2.2:51820", handshake)))
         code = ("import sys, runpy; watch = runpy.run_path(sys.argv[1]); watch['run'].__globals__.update("
                 f"EVERY=0.2, SILENT={silent}); sys.exit(watch['run'](sys.argv[2]))")
@@ -282,7 +281,7 @@ class Running(unittest.TestCase):
         self.gone(pid)
 
     def test_it_stays_while_the_configuration_would_not_start(self):
-        (self.tmp / "check").write_text("1")  # such as a name that cannot be looked up while the network is away
+        (self.tmp / "check").write_text("1")  # 例如網路中斷時查不到的名稱
         process, _ = self.start(handshake=0)
         with self.assertRaises(subprocess.TimeoutExpired):
             process.wait(timeout=3)

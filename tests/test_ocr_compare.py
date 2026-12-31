@@ -1,4 +1,4 @@
-"""The comparison of the OCR setups (services/ocr/comparison): the parts that need no model and no service."""
+"""OCR 配置的比較（services/ocr/comparison）：不需要模型與服務的部分。"""
 import pathlib
 import subprocess
 import sys
@@ -129,7 +129,7 @@ class Guard(unittest.TestCase):
         self.addCleanup(bystander.kill)
         with tempfile.TemporaryDirectory() as folder:
             log = pathlib.Path(folder, "log")
-            tight = measure.Limits(min_free=0, max_bytes=1)  # anything that runs is too much
+            tight = measure.Limits(min_free=0, max_bytes=1)  # 任何在執行的東西都太多
             with compare.Service(["sh", "-c", "sleep 30 & sleep 30"], pathlib.Path(folder), {}, log) as service:
                 sampler = measure.Sampler(service.process.pid, tight, pathlib.Path(folder, "fp"), service.kill, False)
                 started = time.monotonic()
@@ -210,7 +210,7 @@ class Report(unittest.TestCase):
         self.assertNotIn("fast", text)
 
     def test_the_flash_phase_has_a_section_of_its_own(self):
-        # no Mac of the developers has the Flash weights, so this is the only run its report gets before the host
+        # 開發者的 Mac 都沒有 Flash 權重，所以這是其報告上主機前唯一一次執行
         meta = {"written": "now", "host": {"chip": "c", "model": "m", "cores": 1, "performance_cores": 1,
                                            "ram_gb": 48, "macos": "27"},
                 "main": "a" * 40, "port": "b" * 40, "fast": {"cpu": 4, "main-gpu": 2}, "dual": 2, "limit": None,

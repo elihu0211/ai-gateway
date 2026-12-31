@@ -2,27 +2,22 @@ openapi: 3.1.0
 info:
   title: macos-ai-gateway API
   version: 1.0.0
-  description: 'OCR, document processing and de-identification behind one gateway, in the shapes of OpenAI''s Chat
+  description: '一個閘道提供 OCR、整份文件處理與去識別化，格式依 OpenAI 的 Chat Completions、Mistral 的 OCR API 與
 
-    Completions, Mistral''s OCR API and Standard Webhooks. Every request needs a virtual key, sent as
+    Standard Webhooks。每個請求都需要虛擬金鑰，以 `Authorization: Bearer <key>` 送出；只有 `/health/liveliness` 不需要。
 
-    `Authorization: Bearer <key>`; only `/health/liveliness` needs none. Files are sent inline or uploaded: no request
-
-    names a URL the server would fetch.
+    檔案以內嵌或上傳方式傳送：任何請求都不會指定讓伺服器去抓取的 URL。
 
 
-    Every error has one shape (Error), whether the gateway or a service behind it answers: a `code` that does not
-    change
-
-    between releases, whether the same request can work later, and after how many seconds.
+    不論由閘道或後端服務回應，錯誤都是同一格式（Error）：跨版本不變的 `code`、同一請求之後能否成功，以及要等幾秒。
 
 
-    Guide: docs/zh-TW/integration-spec.md.'
+    指南：docs/zh-TW/integration-spec.md。'
   license:
     name: MIT
 servers:
 - url: https://{host}
-  description: The address your administrator gives you
+  description: 管理者提供給你的位址
   variables:
     host:
       default: ai.example.com
@@ -31,7 +26,7 @@ paths:
     post:
       tags:
       - chat
-      summary: Read one image, or de-identify one image or PDF
+      summary: 讀取一張影像，或將一張影像或 PDF 去識別化
       operationId: chat_completions
       security:
       - HTTPBearer: []
@@ -51,7 +46,7 @@ paths:
                     url: data:image/png;base64,iVBORw0KGgo...
       responses:
         '200':
-          description: 'The answer, or with `stream` its events, ending with `data: [DONE]`'
+          description: '回應；使用 `stream` 時為其事件，以 `data: [DONE]` 結束'
           headers:
             x-request-id:
               $ref: '#/components/headers/RequestId'
@@ -67,37 +62,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/ChatCompletionChunk'
         '400':
-          description: The request or the image has a problem
+          description: 請求或影像有問題
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '401':
-          description: Invalid API key
+          description: API 金鑰無效
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not use this model, or there is no such model
+          description: 金鑰不得使用此模型，或沒有這個模型
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '413':
-          description: Too large
+          description: 過大
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: Invalid field
+          description: 欄位無效
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: A limit of the key or team, or the queue is full
+          description: 達到金鑰或團隊的上限，或佇列已滿
           headers:
             Retry-After:
               $ref: '#/components/headers/RetryAfter'
@@ -106,7 +101,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Model files missing, or a worker being replaced
+          description: 缺少模型檔案，或 worker 正在替換
           headers:
             Retry-After:
               $ref: '#/components/headers/RetryAfter'
@@ -118,19 +113,19 @@ paths:
     get:
       tags:
       - models
-      summary: The models this key may use
+      summary: 這把金鑰可用的模型
       operationId: list_models
       security:
       - HTTPBearer: []
       responses:
         '200':
-          description: The models
+          description: 模型清單
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ModelList'
         '401':
-          description: Invalid API key
+          description: API 金鑰無效
           content:
             application/json:
               schema:
@@ -139,12 +134,12 @@ paths:
     get:
       tags:
       - health
-      summary: Whether the gateway is up
+      summary: 閘道是否啟動
       operationId: liveliness
       security: []
       responses:
         '200':
-          description: Up; it says nothing about the models
+          description: 已啟動；不代表模型可用
           content:
             application/json:
               schema:
@@ -153,12 +148,11 @@ paths:
     post:
       tags:
       - ocr
-      summary: Read an image or a short PDF
+      summary: 讀取一張影像或短 PDF
       operationId: ocr
       security:
       - HTTPBearer: []
-      description: Up to 5 pages a request, unless the server sets OCR_SYNC_MAX_PAGES. An option that had no effect,
-        a misspelt one included, is in `warnings` as `ignored_<name>`.
+      description: 每個請求最多 5 頁，除非伺服器設定了 OCR_SYNC_MAX_PAGES。沒有作用的選項（含拼錯的）會以 `ignored_<name>` 列在 `warnings`。
       requestBody:
         required: true
         content:
@@ -184,7 +178,7 @@ paths:
                 contentType: application/json
       responses:
         '200':
-          description: What was read
+          description: 讀取結果
           content:
             application/json:
               schema:
@@ -197,43 +191,43 @@ paths:
             x-ratelimit-api_key-remaining-requests:
               $ref: '#/components/headers/Remaining'
         '400':
-          description: The request or the file has a problem, or an option is not supported
+          description: 請求或檔案有問題，或不支援某個選項
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '401':
-          description: Invalid API key
+          description: API 金鑰無效
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not use this model, or there is no such model
+          description: 金鑰不得使用此模型，或沒有這個模型
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '413':
-          description: Too large, or too many pages
+          description: 檔案過大，或頁數過多
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '415':
-          description: Not a PDF or a supported image
+          description: 不是 PDF 或支援的影像
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: Invalid field
+          description: 欄位無效
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: Queue full, or a limit of the key reached
+          description: 佇列已滿，或達到金鑰上限
           content:
             application/json:
               schema:
@@ -242,7 +236,7 @@ paths:
             Retry-After:
               $ref: '#/components/headers/RetryAfter'
         '503':
-          description: Model files missing, or a worker being replaced
+          description: 缺少模型檔案，或 worker 正在替換
           content:
             application/json:
               schema:
@@ -254,8 +248,8 @@ paths:
     post:
       tags:
       - documents
-      summary: Upload a document
-      description: Store the file and return at once. Pages are then read in the background, several at a time.
+      summary: 上傳文件
+      description: 儲存檔案後立即回傳。頁面接著在背景同時讀取數頁。
       operationId: create_document_v1_documents_post
       security:
       - HTTPBearer: []
@@ -278,54 +272,54 @@ paths:
               $ref: '#/components/schemas/Body_create_document_v1_documents_post'
       responses:
         '202':
-          description: Successful Response
+          description: 成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Document'
           headers:
             Retry-After:
-              description: Seconds to wait before asking how far it is
+              description: 查詢進度前要等待的秒數
               schema:
                 type: integer
         '400':
-          description: The request or the file has a problem
+          description: 請求或檔案有問題
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '401':
-          description: Invalid API key
+          description: API 金鑰無效
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not do this
+          description: 金鑰不得執行此操作
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '413':
-          description: Too large
+          description: 過大
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '415':
-          description: Not a PDF or a supported image
+          description: 不是 PDF 或支援的影像
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: Invalid field, or an Idempotency-Key reused for a different request
+          description: 欄位無效，或 Idempotency-Key 重複用於不同請求
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: Too many unfinished documents
+          description: 未完成的文件過多
           content:
             application/json:
               schema:
@@ -334,7 +328,7 @@ paths:
             Retry-After:
               $ref: '#/components/headers/RetryAfter'
         '503':
-          description: Model or gateway not available, or the record could not be signed
+          description: 模型或閘道無法使用，或紀錄無法簽署
           content:
             application/json:
               schema:
@@ -345,7 +339,7 @@ paths:
     get:
       tags:
       - documents
-      summary: The caller's documents, newest first
+      summary: 呼叫端的文件，最新的在前
       operationId: list_documents_v1_documents_get
       security:
       - HTTPBearer: []
@@ -367,9 +361,9 @@ paths:
           - type: string
             maxLength: 64
           - type: 'null'
-          description: '`last_id` of the page before'
+          description: 上一頁的 `last_id`
           title: After
-        description: '`last_id` of the page before'
+        description: 上一頁的 `last_id`
       - name: order
         in: query
         required: false
@@ -378,10 +372,10 @@ paths:
           - desc
           - asc
           type: string
-          description: By time of upload
+          description: 依上傳時間
           default: desc
           title: Order
-        description: By time of upload
+        description: 依上傳時間
       - name: status
         in: query
         required: false
@@ -394,36 +388,36 @@ paths:
             - failed
             type: string
           - type: 'null'
-          description: Only documents in this state
+          description: 只列此狀態的文件
           title: Status
-        description: Only documents in this state
+        description: 只列此狀態的文件
       responses:
         '200':
-          description: Successful Response
+          description: 成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DocumentList'
         '401':
-          description: Invalid API key
+          description: API 金鑰無效
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not do this
+          description: 金鑰不得執行此操作
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: Invalid field, or an Idempotency-Key reused for a different request
+          description: 欄位無效，或 Idempotency-Key 重複用於不同請求
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Model or gateway not available, or the record could not be signed
+          description: 模型或閘道無法使用，或紀錄無法簽署
           content:
             application/json:
               schema:
@@ -435,7 +429,7 @@ paths:
     get:
       tags:
       - documents
-      summary: Progress and state of every page
+      summary: 進度與每頁狀態
       operationId: get_document_v1_documents__document_id__get
       security:
       - HTTPBearer: []
@@ -448,36 +442,36 @@ paths:
           title: Document Id
       responses:
         '200':
-          description: Successful Response
+          description: 成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Document'
           headers:
             Retry-After:
-              description: Seconds to wait before asking again; only while the document is queued or processing
+              description: 再次查詢前要等待的秒數；僅在文件排隊或處理中時提供
               schema:
                 type: integer
         '401':
-          description: Invalid API key, or one that may not use documents
+          description: API 金鑰無效，或不得使用文件功能
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not do this
+          description: 金鑰不得執行此操作
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: No such document for this caller
+          description: 此呼叫端沒有這份文件
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: A rate limit of the key or team
+          description: 達到金鑰或團隊的速率限制
           headers:
             Retry-After:
               $ref: '#/components/headers/RetryAfter'
@@ -486,7 +480,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Model or gateway not available, or the record could not be signed
+          description: 模型或閘道無法使用，或紀錄無法簽署
           content:
             application/json:
               schema:
@@ -497,11 +491,8 @@ paths:
     delete:
       tags:
       - documents
-      summary: Cancel and delete
-      description: 'Stops the remaining pages and removes the file and every result. Confirmed only when the file
-        is gone,
-
-        and then answered with the signed record of it.'
+      summary: 取消並刪除
+      description: 停止剩餘頁面，移除檔案與所有結果。僅在檔案確實消失時才確認，接著以簽章的刪除紀錄回應。
       operationId: delete_document_v1_documents__document_id__delete
       security:
       - HTTPBearer: []
@@ -514,31 +505,31 @@ paths:
           title: Document Id
       responses:
         '200':
-          description: Successful Response
+          description: 成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Deleted'
         '401':
-          description: Invalid API key, or one that may not use documents
+          description: API 金鑰無效，或不得使用文件功能
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not do this
+          description: 金鑰不得執行此操作
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: No such document for this caller
+          description: 此呼叫端沒有這份文件
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: A rate limit of the key or team
+          description: 達到金鑰或團隊的速率限制
           headers:
             Retry-After:
               $ref: '#/components/headers/RetryAfter'
@@ -547,13 +538,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '500':
-          description: The file could not be deleted yet
+          description: 檔案暫時無法刪除
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Model or gateway not available, or the record could not be signed
+          description: 模型或閘道無法使用，或紀錄無法簽署
           content:
             application/json:
               schema:
@@ -565,7 +556,7 @@ paths:
     get:
       tags:
       - documents
-      summary: Progress as Server-Sent Events
+      summary: 以 Server-Sent Events 傳送進度
       operationId: document_events_v1_documents__document_id__events_get
       security:
       - HTTPBearer: []
@@ -578,31 +569,31 @@ paths:
           title: Document Id
       responses:
         '200':
-          description: Events page, progress, done and deleted
+          description: 事件 page、progress、done 與 deleted
           content:
             text/event-stream:
               schema:
                 type: string
         '401':
-          description: Invalid API key, or one that may not use documents
+          description: API 金鑰無效，或不得使用文件功能
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not do this
+          description: 金鑰不得執行此操作
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: No such document for this caller
+          description: 此呼叫端沒有這份文件
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: A rate limit of the key or team
+          description: 達到金鑰或團隊的速率限制
           headers:
             Retry-After:
               $ref: '#/components/headers/RetryAfter'
@@ -611,7 +602,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Model or gateway not available, or the record could not be signed
+          description: 模型或閘道無法使用，或紀錄無法簽署
           content:
             application/json:
               schema:
@@ -623,7 +614,7 @@ paths:
     get:
       tags:
       - documents
-      summary: The recognised text
+      summary: 辨識出的文字
       operationId: document_result_v1_documents__document_id__result_get
       security:
       - HTTPBearer: []
@@ -648,7 +639,7 @@ paths:
           title: Format
       responses:
         '200':
-          description: JSON, plain text or Markdown, by `format`
+          description: 依 `format` 回 JSON、純文字或 Markdown
           content:
             application/json:
               schema:
@@ -660,37 +651,37 @@ paths:
               schema:
                 type: string
         '401':
-          description: Invalid API key, or one that may not use documents
+          description: API 金鑰無效，或不得使用文件功能
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not do this
+          description: 金鑰不得執行此操作
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: No such document for this caller
+          description: 此呼叫端沒有這份文件
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: Not finished yet, nothing could be read, or not deleted yet
+          description: 尚未完成、什麼都沒讀到，或尚未刪除
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: Invalid field, or an Idempotency-Key reused for a different request
+          description: 欄位無效，或 Idempotency-Key 重複用於不同請求
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: A rate limit of the key or team
+          description: 達到金鑰或團隊的速率限制
           headers:
             Retry-After:
               $ref: '#/components/headers/RetryAfter'
@@ -699,7 +690,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Model or gateway not available, or the record could not be signed
+          description: 模型或閘道無法使用，或紀錄無法簽署
           content:
             application/json:
               schema:
@@ -711,8 +702,8 @@ paths:
     get:
       tags:
       - documents
-      summary: Signed record of a deletion
-      description: What was done to a document that is gone, deleted by a caller or expired, signed by this server.
+      summary: 刪除的簽章紀錄
+      description: 已消失文件（由呼叫端刪除或過期）的處理紀錄，由本伺服器簽章。
       operationId: deletion_record_v1_documents__document_id__deletion_record_get
       security:
       - HTTPBearer: []
@@ -725,37 +716,37 @@ paths:
           title: Document Id
       responses:
         '200':
-          description: Successful Response
+          description: 成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DeletionRecord'
         '401':
-          description: Invalid API key, or one that may not use documents
+          description: API 金鑰無效，或不得使用文件功能
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not do this
+          description: 金鑰不得執行此操作
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: No such document for this caller
+          description: 此呼叫端沒有這份文件
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: Not finished yet, nothing could be read, or not deleted yet
+          description: 尚未完成、什麼都沒讀到，或尚未刪除
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: A rate limit of the key or team
+          description: 達到金鑰或團隊的速率限制
           headers:
             Retry-After:
               $ref: '#/components/headers/RetryAfter'
@@ -764,7 +755,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Model or gateway not available, or the record could not be signed
+          description: 模型或閘道無法使用，或紀錄無法簽署
           content:
             application/json:
               schema:
@@ -775,7 +766,7 @@ paths:
 webhooks:
   document.completed:
     post:
-      summary: A document was read
+      summary: 文件已讀取完成
       operationId: document_completed
       parameters:
       - name: webhook-id
@@ -783,13 +774,13 @@ webhooks:
         required: true
         schema:
           type: string
-        description: 'Same for every try of one event: use it to drop repeats'
+        description: 同一事件的每次傳送都相同：用它去除重複
       - name: webhook-timestamp
         in: header
         required: true
         schema:
           type: string
-        description: Unix time of this try; refuse an old one
+        description: 本次傳送的 Unix 時間；太舊的應拒絕
       - name: webhook-signature
         in: header
         required: true
@@ -804,13 +795,12 @@ webhooks:
               $ref: '#/components/schemas/WebhookEvent'
       responses:
         2XX:
-          description: Received. Answer within 10 seconds and do the work afterwards
+          description: 已收到。請在 10 秒內回應，之後再處理
         default:
-          description: Sent again after 5 s, 30 s, 120 s, 600 s, 3600 s, 10800 s, then given up. Redirects are not
-            followed
+          description: 在 5 s, 30 s, 120 s, 600 s, 3600 s, 10800 s 後重送，之後放棄。不跟隨重新導向
   document.failed:
     post:
-      summary: A document could not be read, or not all of it
+      summary: 文件無法讀取，或無法全部讀取
       operationId: document_failed
       parameters:
       - name: webhook-id
@@ -818,13 +808,13 @@ webhooks:
         required: true
         schema:
           type: string
-        description: 'Same for every try of one event: use it to drop repeats'
+        description: 同一事件的每次傳送都相同：用它去除重複
       - name: webhook-timestamp
         in: header
         required: true
         schema:
           type: string
-        description: Unix time of this try; refuse an old one
+        description: 本次傳送的 Unix 時間；太舊的應拒絕
       - name: webhook-signature
         in: header
         required: true
@@ -839,10 +829,9 @@ webhooks:
               $ref: '#/components/schemas/WebhookEvent'
       responses:
         2XX:
-          description: Received. Answer within 10 seconds and do the work afterwards
+          description: 已收到。請在 10 秒內回應，之後再處理
         default:
-          description: Sent again after 5 s, 30 s, 120 s, 600 s, 3600 s, 10800 s, then given up. Redirects are not
-            followed
+          description: 在 5 s, 30 s, 120 s, 600 s, 3600 s, 10800 s 後重送，之後放棄。不跟隨重新導向
 components:
   schemas:
     Body_create_document_v1_documents_post:
@@ -852,7 +841,7 @@ components:
           format: binary
           contentMediaType: application/octet-stream
           title: File
-          description: PDF, PNG, JPEG, TIFF, WebP or BMP
+          description: PDF、PNG、JPEG、TIFF、WebP 或 BMP
         model:
           type: string
           enum:
@@ -873,14 +862,13 @@ components:
             - kv
           - type: 'null'
           title: Task
-          description: 'Omitted: text, or markdown when fields or stamps are asked for. apple-vision and auto-ocr
-            read text only; kv needs hybrid-ocr or sikadeer-ocr'
+          description: 省略時為 text，要求欄位或蓋章檢查時為 markdown。apple-vision 與 auto-ocr 只讀文字；kv 需要 hybrid-ocr 或 sikadeer-ocr
         dpi:
           type: integer
           maximum: 300.0
           minimum: 72.0
           title: Dpi
-          description: Resolution PDF pages are rendered at
+          description: PDF 頁面的渲染解析度
           default: 200
         pages:
           anyOf:
@@ -888,22 +876,21 @@ components:
             maxLength: 1000
           - type: 'null'
           title: Pages
-          description: 'Pages to read, such as "1-3,5"; omitted: all. The same as page_range'
+          description: 要讀的頁面，例如 "1-3,5"；省略時全部。同 page_range
         page_range:
           anyOf:
           - type: string
             maxLength: 1000
           - type: 'null'
           title: Page Range
-          description: Pages to read, counted from 1, such as "1-3,5"; the same field as on /v1/ocr
+          description: 要讀的頁面，從 1 起算，例如 "1-3,5"；與 /v1/ocr 的欄位相同
         document_annotation_format:
           anyOf:
           - type: string
             maxLength: 65536
           - type: 'null'
           title: Document Annotation Format
-          description: A JSON Schema of the fields wanted, as on /v1/ocr; the result in format document.v1 has them
-            in document_annotation
+          description: 要擷取欄位的 JSON Schema，同 /v1/ocr；format=document.v1 的結果中放在 document_annotation
         stamp_fields:
           anyOf:
           - items:
@@ -911,8 +898,7 @@ components:
             type: array
           - type: 'null'
           title: Stamp Fields
-          description: Labels of places that should carry a red or blue stamp; repeated, or with commas between
-            them
+          description: 應蓋紅章或藍章位置的標籤；可重複給，或以逗號分隔
         redact_entities:
           anyOf:
           - items:
@@ -920,32 +906,32 @@ components:
             type: array
           - type: 'null'
           title: Redact Entities
-          description: Kinds of personal data to find; repeated, or with commas between them
+          description: 要找的個資種類；可重複給，或以逗號分隔
         banned_chars:
           anyOf:
           - type: string
           - type: 'null'
           title: Banned Chars
-          description: Characters no reader may write; pp-ocr and hybrid-ocr only
+          description: 任何讀取器都不得寫出的字元；僅 pp-ocr 與 hybrid-ocr
         char_boxes:
           anyOf:
           - type: boolean
           - type: 'null'
           title: Char Boxes
-          description: Add lines[].chars; pp-ocr and hybrid-ocr only
+          description: 加上 lines[].chars；僅 pp-ocr 與 hybrid-ocr
         dewarp:
           anyOf:
           - type: boolean
           - type: 'null'
           title: Dewarp
-          description: false reads a photographed page as it was sent
+          description: false 時，拍照的頁面照原樣讀取
         metadata:
           anyOf:
           - type: string
             maxLength: 16384
           - type: 'null'
           title: Metadata
-          description: A JSON object of up to 16 strings, given back with the document and its webhooks
+          description: 最多 16 個字串的 JSON 物件，隨文件與其 webhook 回傳
       type: object
       required:
       - file
@@ -981,7 +967,7 @@ components:
                 type: integer
               finish_reason:
                 type: string
-                description: 'length: the output may be cut off, check the page'
+                description: length：輸出可能被截斷，請核對頁面
                 enum:
                 - stop
                 - length
@@ -995,8 +981,7 @@ components:
                     const: assistant
                   content:
                     type: string
-                    description: The recognised text; a JSON string with response_format json_object or json_schema
-                      and for redact
+                    description: 辨識出的文字；response_format 為 json_object 或 json_schema 時，以及 redact，為 JSON 字串
         usage:
           type: object
           properties:
@@ -1006,12 +991,12 @@ components:
               type: integer
             total_tokens:
               type: integer
-          description: 'Always 0: nothing is counted in tokens'
+          description: 一律為 0：沒有任何東西以 token 計算
         warnings:
           type: array
           items:
             type: object
-          description: 'Only with json_schema: fields a person should check'
+          description: 僅 json_schema：需要人工核對的欄位
     ChatCompletionChunk:
       type: object
       required:
@@ -1046,7 +1031,7 @@ components:
               finish_reason:
                 anyOf:
                 - type: string
-                  description: 'length: the output may be cut off, check the page'
+                  description: length：輸出可能被截斷，請核對頁面
                   enum:
                   - stop
                   - length
@@ -1060,7 +1045,7 @@ components:
               type: integer
             total_tokens:
               type: integer
-          description: 'Always 0: nothing is counted in tokens'
+          description: 一律為 0：沒有任何東西以 token 計算
     ChatRequest:
       type: object
       required:
@@ -1069,7 +1054,7 @@ components:
       properties:
         model:
           type: string
-          description: The models a key may use are listed by GET /v1/models
+          description: 金鑰可用的模型由 GET /v1/models 列出
           enum:
           - apple-vision
           - pp-ocr
@@ -1112,13 +1097,12 @@ components:
                         properties:
                           url:
                             type: string
-                            description: A `data:...;base64,` URI; no other URL is fetched
-          description: Exactly one image in all, or for `redact` one image or PDF. Text parts are not read
+                            description: '`data:...;base64,` URI；不抓取其他 URL'
+          description: 整個請求恰好一張影像；`redact` 則是一張影像或一個 PDF。文字部分不讀取
         stream:
           type: boolean
           default: false
-          description: Answer as Server-Sent Events. The page is read first and the text then arrives in one chunk,
-            so it does not arrive sooner; an error still has its HTTP status
+          description: 以 Server-Sent Events 回應。先讀完整頁，文字再以一個區塊送達，所以不會更早收到；錯誤仍有自己的 HTTP 狀態碼
         stream_options:
           type: object
           properties:
@@ -1144,12 +1128,11 @@ components:
                   type: string
                 schema:
                   type: object
-          description: 'OCR models. json_object: `content` is the whole reading as JSON. json_schema: `content`
-            is the object of fields asked for, found by their labels on the page, a field not found is null; hybrid-ocr,
-            pp-ocr or sikadeer-ocr'
+          description: OCR 模型。json_object：`content` 是整份讀取結果的 JSON。json_schema：`content` 是所要求欄位的物件，依頁面上的標籤尋找，找不到的欄位為
+            null；限 hybrid-ocr、pp-ocr 或 sikadeer-ocr
         task:
           type: string
-          description: 'OCR models; omitted: text. kv: hybrid-ocr and sikadeer-ocr. table: paddleocr-vl'
+          description: OCR 模型；省略時為 text。kv：hybrid-ocr 與 sikadeer-ocr。table：paddleocr-vl
           enum:
           - text
           - markdown
@@ -1158,31 +1141,31 @@ components:
           - table
         banned_chars:
           type: string
-          description: 'pp-ocr and hybrid-ocr: characters no reader may write'
+          description: pp-ocr 與 hybrid-ocr：任何讀取器都不得寫出的字元
           maxLength: 20000
         char_boxes:
           type: boolean
-          description: 'pp-ocr and hybrid-ocr: a polygon for every character'
+          description: pp-ocr 與 hybrid-ocr：每個字元一個多邊形
         dewarp:
           type: boolean
           default: true
-          description: 'pp-ocr and hybrid-ocr: false reads a photographed page as sent, without making it flat first'
+          description: pp-ocr 與 hybrid-ocr：false 時，拍照的頁面照原樣讀取，不先攤平
         max_tokens:
           type: integer
-          description: paddleocr-vl and uzhi-ocr only
+          description: 僅 paddleocr-vl 與 uzhi-ocr
         entities:
           type: array
           items:
             type: string
-          description: 'redact: kinds of text to erase; omitted: all, []: none'
+          description: redact：要抹除的文字種類；省略時全部，[] 表示不抹
         visual:
           type: array
           items:
             type: string
-          description: 'redact: seal, image, red_seal, faces, barcodes'
+          description: redact：seal、image、red_seal、faces、barcodes
         ocr_model:
           type: string
-          description: 'redact: who reads the page'
+          description: redact：由誰讀頁面
           enum:
           - pp-ocr
           - hybrid-ocr
@@ -1190,7 +1173,7 @@ components:
           default: pp-ocr
         mask_review:
           type: boolean
-          description: 'redact with hybrid-ocr: erase the lines left for review too'
+          description: redact 搭配 hybrid-ocr：待覆核的行也一併抹除
         pad:
           type: integer
           minimum: 0
@@ -1198,17 +1181,17 @@ components:
           default: 4
         fill:
           type: string
-          description: 'redact: black, background or #RRGGBB'
+          description: 'redact：black、background 或 #RRGGBB'
           default: black
         dpi:
           type: integer
           minimum: 72
           maximum: 300
-          description: 'redact: PDF only'
+          description: redact：僅 PDF
         dry_run:
           type: boolean
-          description: 'redact: only report what would be erased'
-      description: With an OpenAI SDK, send what is not an OpenAI field in `extra_body`
+          description: redact：只回報會抹除什麼
+      description: 使用 OpenAI SDK 時，非 OpenAI 的欄位放在 `extra_body`
     Deleted:
       properties:
         id:
@@ -1225,7 +1208,7 @@ components:
           anyOf:
           - $ref: '#/components/schemas/DeletionRecord'
           - type: 'null'
-          description: Null when it could not be signed now; fetch it later
+          description: 目前無法簽署時為 null；稍後再取
       type: object
       required:
       - id
@@ -1238,15 +1221,15 @@ components:
         statement:
           type: string
           title: Statement
-          description: 'The signed text, itself JSON: parse it after checking the signature'
+          description: 被簽署的文字，本身是 JSON：先驗簽再解析
         signature:
           type: string
           title: Signature
-          description: SSH signature over the statement, namespace deletion-record
+          description: 對 statement 的 SSH 簽章，namespace 為 deletion-record
         key_id:
           type: string
           title: Key Id
-          description: Fingerprint of the public key that verifies it
+          description: 驗證用公鑰的指紋
       type: object
       required:
       - statement
@@ -1298,13 +1281,13 @@ components:
             type: string
           type: object
           title: Metadata
-          description: What the caller sent with the upload
+          description: 呼叫端隨上傳送來的內容
         pages:
           $ref: '#/components/schemas/PageCount'
         review_lines:
           type: integer
           title: Review Lines
-          description: Lines, or for sikadeer-ocr places, a person still has to check
+          description: 仍需人工核對的行數（sikadeer-ocr 為處數）
         error:
           anyOf:
           - type: string
@@ -1319,7 +1302,7 @@ components:
         expires_at:
           type: integer
           title: Expires At
-          description: Unix time after which the job and its results are deleted
+          description: 超過此 Unix 時間後，工作與結果會刪除
         page_status:
           items:
             $ref: '#/components/schemas/PageStatus'
@@ -1364,7 +1347,7 @@ components:
           - type: string
           - type: 'null'
           title: Last Id
-          description: Give it as `after` for the next page
+          description: 取下一頁時放在 `after`
         has_more:
           type: boolean
           title: Has More
@@ -1420,16 +1403,15 @@ components:
           - type: string
           - type: 'null'
           title: Error
-          description: Set when the document failed; the pages that were read are still here
+          description: 文件失敗時設定；已讀到的頁面仍在
         pages:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Pages
-          description: 'Per page: page, status, error, text, lines and what the engine adds. A page that was read
-            has model_versions: each model that read it and the SHA-256 prefix of its weights, null when that could
-            not be told'
+          description: 逐頁：page、status、error、text、lines，以及引擎加上的內容。讀到的頁面有 model_versions：讀過它的每個模型與其權重的 SHA-256 前綴，無法得知時為
+            null
         review:
           items:
             $ref: '#/components/schemas/ReviewLine'
@@ -1492,13 +1474,13 @@ components:
             type: string
           type: object
           title: Metadata
-          description: What the caller sent with the upload
+          description: 呼叫端隨上傳送來的內容
         pages:
           $ref: '#/components/schemas/PageCount'
         review_lines:
           type: integer
           title: Review Lines
-          description: Lines, or for sikadeer-ocr places, a person still has to check
+          description: 仍需人工核對的行數（sikadeer-ocr 為處數）
         error:
           anyOf:
           - type: string
@@ -1513,7 +1495,7 @@ components:
         expires_at:
           type: integer
           title: Expires At
-          description: Unix time after which the job and its results are deleted
+          description: 超過此 Unix 時間後，工作與結果會刪除
       type: object
       required:
       - id
@@ -1533,7 +1515,7 @@ components:
       title: DocumentSummary
     DocumentV1:
       title: document.v1
-      description: See docs/zh-TW/document-format.md. Fields may be added; their meaning does not change.
+      description: 見 docs/zh-TW/document-format.md。欄位可能增加；既有欄位的意義不變。
       type: object
       required:
       - schema
@@ -1689,8 +1671,7 @@ components:
                       - type: number
                       - type: 'null'
                     status:
-                      description: How the two readers of hybrid-ocr compare; null with one reader. Whether a person
-                        has to look is in review
+                      description: hybrid-ocr 兩個讀取器比對的結果；只有一個讀取器時為 null。是否需要人看在 review
                       enum:
                       - agreed
                       - resolved
@@ -1720,7 +1701,7 @@ components:
                     chars:
                       type: array
                     sheet:
-                      description: 'Only where sheets of paper lie on one another: 1 is the lowest'
+                      description: 僅在紙張互相疊放時：1 是最底層
                       type: integer
                       minimum: 1
               blocks:
@@ -1901,12 +1882,12 @@ components:
                 items:
                   type: string
         redact_entities:
-          description: 'Only when the request has redact_entities: the kinds that were looked for'
+          description: 僅請求帶 redact_entities 時：找過的種類
           type: array
           items:
             type: string
         stamps:
-          description: Only when the request has stamp_fields
+          description: 僅請求帶 stamp_fields 時
           type: array
           items:
             type: object
@@ -1936,7 +1917,7 @@ components:
                 - type: number
                 - type: 'null'
         stamp_checks:
-          description: 'Only when the request has stamp_fields: one entry a field'
+          description: 僅請求帶 stamp_fields 時：每個欄位一筆
           type: array
           items:
             type: object
@@ -1992,28 +1973,28 @@ components:
           title: Message
           type: string
         type:
-          description: rate_limit_error for 429, else invalid_request_error or, from 500 on, server_error
+          description: 429 為 rate_limit_error，其餘為 invalid_request_error，500 以上為 server_error
           title: Type
           type: string
         param:
           anyOf:
           - type: string
           - type: 'null'
-          description: The field at fault, when the gateway names one
+          description: 出錯的欄位（閘道有指明時）
           title: Param
         code:
-          description: Does not change between releases; branch on it, not on the message
+          description: 跨版本不變；請依它判斷，不要依訊息
           title: Code
           type: string
         retryable:
-          description: Whether the same request can work later
+          description: 同一請求之後能否成功
           title: Retryable
           type: boolean
         retry_after:
           anyOf:
           - type: integer
           - type: 'null'
-          description: Seconds, the same as Retry-After, which every retryable error has
+          description: 秒數，同 Retry-After；每個可重試的錯誤都有
           title: Retry After
       required:
       - message
@@ -2037,36 +2018,35 @@ components:
             type: string
           - type: 'null'
           default: null
-          description: 'Omitted: markdown, and text for apple-vision and auto-ocr. kv needs hybrid-ocr or sikadeer-ocr'
+          description: 省略時為 markdown，apple-vision 與 auto-ocr 為 text。kv 需要 hybrid-ocr 或 sikadeer-ocr
           title: Task
         dpi:
           default: 200
-          description: Resolution PDF pages are rendered at
+          description: PDF 頁面的渲染解析度
           maximum: 300
           minimum: 72
           title: Dpi
           type: integer
         banned_chars:
           default: ''
-          description: Characters no reader may write; pp-ocr and hybrid-ocr only
+          description: 任何讀取器都不得寫出的字元；僅 pp-ocr 與 hybrid-ocr
           maxLength: 20000
           title: Banned Chars
           type: string
         char_boxes:
           default: false
-          description: Add lines[].chars, a polygon a character; pp-ocr and hybrid-ocr only
+          description: 加上 lines[].chars，每個字元一個多邊形；僅 pp-ocr 與 hybrid-ocr
           title: Char Boxes
           type: boolean
         dewarp:
           default: true
-          description: A photographed page is made flat before it is read; false reads it as it was sent. false
-            works with pp-ocr and hybrid-ocr only
+          description: 拍照的頁面會先攤平再讀；false 時照原樣讀取。false 僅適用於 pp-ocr 與 hybrid-ocr
           title: Dewarp
           type: boolean
         stamp_fields:
           default: []
-          description: Labels of the places that should carry a red or blue stamp, as printed on the form. The answer
-            is in `stamp_checks`, and the stamps found are in `stamps`; pp-ocr and hybrid-ocr with markdown or json
+          description: 應蓋紅章或藍章位置的標籤，照表單上印的字。結果在 `stamp_checks`，找到的章在 `stamps`；pp-ocr 與 hybrid-ocr，task 為 markdown
+            或 json
           items:
             maxLength: 100
             minLength: 1
@@ -2077,17 +2057,15 @@ components:
           type: array
         redact_entities:
           default: []
-          description: Kinds of personal data to look for, such as `tw_id`, `arc` and `passport`; the names are
-            those of the `redact` model. Where they stand is in `redactions`; the text and the lines still hold
-            them. pp-ocr and hybrid-ocr with text, markdown or json
+          description: 要找的個資種類，例如 `tw_id`、`arc` 與 `passport`；名稱同 `redact` 模型。位置在 `redactions`；文字與各行仍保留原內容。pp-ocr
+            與 hybrid-ocr，task 為 text、markdown 或 json
           items:
             maxLength: 40
             type: string
           maxItems: 50
           title: Redact Entities
           type: array
-      description: The same options as at the top level, where older versions of the gateway dropped them. What
-        is given here wins
+      description: 與最上層相同的選項，供舊版閘道會丟掉它們時使用。此處給的值優先
     ModelList:
       type: object
       required:
@@ -2129,20 +2107,20 @@ components:
               properties:
                 index:
                   type: integer
-                  description: Counted from 0; `page` counts from 1
+                  description: 從 0 起算；`page` 從 1 起算
                 markdown:
                   type: string
-                  description: 'Never null here: a task without Markdown gives the plain text'
+                  description: 這裡絕不為 null：沒有 Markdown 的 task 給純文字
                 images:
                   type: array
                   maxItems: 0
-                  description: 'Always empty: pictures are not cut out'
+                  description: 一律為空：不裁出圖片
                 dimensions:
                   type: object
                   properties:
                     dpi:
                       type: integer
-                      description: As asked for; an image is not rescaled to it
+                      description: 照請求的值；影像不會依它重新縮放
                     width:
                       type: integer
                     height:
@@ -2162,13 +2140,12 @@ components:
                         type: integer
                       content:
                         type: string
-                        description: The text of its lines, or the HTML of a table
+                        description: 其各行的文字，或表格的 HTML
           document_annotation:
             anyOf:
             - type: string
             - type: 'null'
-            description: The object that `document_annotation_format` asked for, as a JSON string; a field not found
-              is null
+            description: '`document_annotation_format` 要求的物件，以 JSON 字串表示；找不到的欄位為 null'
           usage_info:
             type: object
             properties:
@@ -2184,8 +2161,8 @@ components:
       properties:
         model:
           type: string
-          description: paddleocr-vl and uzhi-ocr take one image, with `task` text, markdown or table and `max_tokens`
-            as the only options, and answer without lines, boxes and `review`
+          description: paddleocr-vl 與 uzhi-ocr 只接受一張影像，選項只有 `task`（text、markdown 或 table）與 `max_tokens`，回應沒有行、框與
+            `review`
           enum:
           - apple-vision
           - pp-ocr
@@ -2205,8 +2182,7 @@ components:
             type: array
           - type: 'null'
           default: null
-          description: 'Pages to read, counted from 0: `[0, 2]` or `"0-2,4"`, up to 1000 numbers or characters.
-            Omitted: all'
+          description: 要讀的頁面，從 0 起算：`[0, 2]` 或 `"0-2,4"`，上限 1000 個數字或字元。省略時全部
           title: Pages
         page_range:
           anyOf:
@@ -2214,7 +2190,7 @@ components:
             type: string
           - type: 'null'
           default: null
-          description: Pages to read, counted from 1, such as "1-3,5", as /v1/documents takes them; instead of `pages`
+          description: 要讀的頁面，從 1 起算，例如 "1-3,5"，寫法同 /v1/documents；取代 `pages`
           title: Page Range
         document_annotation_format:
           type: object
@@ -2233,8 +2209,8 @@ components:
                   type: string
                 schema:
                   type: object
-          description: 'The fields wanted, as `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`.
-            A property is found by its label on the page: its name, `title` or `description`. The answer is in `document_annotation`'
+          description: '要擷取的欄位，寫成 `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`。每個屬性依它在頁面上的標籤尋找：屬性名稱、`title`
+            或 `description`。答案在 `document_annotation`'
         task:
           anyOf:
           - enum:
@@ -2245,36 +2221,35 @@ components:
             type: string
           - type: 'null'
           default: null
-          description: 'Omitted: markdown, and text for apple-vision and auto-ocr. kv needs hybrid-ocr or sikadeer-ocr'
+          description: 省略時為 markdown，apple-vision 與 auto-ocr 為 text。kv 需要 hybrid-ocr 或 sikadeer-ocr
           title: Task
         dpi:
           default: 200
-          description: Resolution PDF pages are rendered at
+          description: PDF 頁面的渲染解析度
           maximum: 300
           minimum: 72
           title: Dpi
           type: integer
         banned_chars:
           default: ''
-          description: Characters no reader may write; pp-ocr and hybrid-ocr only
+          description: 任何讀取器都不得寫出的字元；僅 pp-ocr 與 hybrid-ocr
           maxLength: 20000
           title: Banned Chars
           type: string
         char_boxes:
           default: false
-          description: Add lines[].chars, a polygon a character; pp-ocr and hybrid-ocr only
+          description: 加上 lines[].chars，每個字元一個多邊形；僅 pp-ocr 與 hybrid-ocr
           title: Char Boxes
           type: boolean
         dewarp:
           default: true
-          description: A photographed page is made flat before it is read; false reads it as it was sent. false
-            works with pp-ocr and hybrid-ocr only
+          description: 拍照的頁面會先攤平再讀；false 時照原樣讀取。false 僅適用於 pp-ocr 與 hybrid-ocr
           title: Dewarp
           type: boolean
         stamp_fields:
           default: []
-          description: Labels of the places that should carry a red or blue stamp, as printed on the form. The answer
-            is in `stamp_checks`, and the stamps found are in `stamps`; pp-ocr and hybrid-ocr with markdown or json
+          description: 應蓋紅章或藍章位置的標籤，照表單上印的字。結果在 `stamp_checks`，找到的章在 `stamps`；pp-ocr 與 hybrid-ocr，task 為 markdown
+            或 json
           items:
             maxLength: 100
             minLength: 1
@@ -2285,9 +2260,8 @@ components:
           type: array
         redact_entities:
           default: []
-          description: Kinds of personal data to look for, such as `tw_id`, `arc` and `passport`; the names are
-            those of the `redact` model. Where they stand is in `redactions`; the text and the lines still hold
-            them. pp-ocr and hybrid-ocr with text, markdown or json
+          description: 要找的個資種類，例如 `tw_id`、`arc` 與 `passport`；名稱同 `redact` 模型。位置在 `redactions`；文字與各行仍保留原內容。pp-ocr
+            與 hybrid-ocr，task 為 text、markdown 或 json
           items:
             maxLength: 40
             type: string
@@ -2304,8 +2278,8 @@ components:
       properties:
         model:
           type: string
-          description: paddleocr-vl and uzhi-ocr take one image, with `task` text, markdown or table and `max_tokens`
-            as the only options, and answer without lines, boxes and `review`
+          description: paddleocr-vl 與 uzhi-ocr 只接受一張影像，選項只有 `task`（text、markdown 或 table）與 `max_tokens`，回應沒有行、框與
+            `review`
           enum:
           - apple-vision
           - pp-ocr
@@ -2317,7 +2291,7 @@ components:
         file:
           type: string
           format: binary
-          description: PDF, PNG, JPEG, TIFF, WebP, BMP, or a single HEIC image
+          description: PDF、PNG、JPEG、TIFF、WebP、BMP，或單張 HEIC 影像
         pages:
           anyOf:
           - type: string
@@ -2327,8 +2301,7 @@ components:
             type: array
           - type: 'null'
           default: null
-          description: 'Pages to read, counted from 0: `[0, 2]` or `"0-2,4"`, up to 1000 numbers or characters.
-            Omitted: all'
+          description: 要讀的頁面，從 0 起算：`[0, 2]` 或 `"0-2,4"`，上限 1000 個數字或字元。省略時全部
           title: Pages
         page_range:
           anyOf:
@@ -2336,7 +2309,7 @@ components:
             type: string
           - type: 'null'
           default: null
-          description: Pages to read, counted from 1, such as "1-3,5", as /v1/documents takes them; instead of `pages`
+          description: 要讀的頁面，從 1 起算，例如 "1-3,5"，寫法同 /v1/documents；取代 `pages`
           title: Page Range
         document_annotation_format:
           type: object
@@ -2355,8 +2328,8 @@ components:
                   type: string
                 schema:
                   type: object
-          description: 'The fields wanted, as `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`.
-            A property is found by its label on the page: its name, `title` or `description`. The answer is in `document_annotation`'
+          description: '要擷取的欄位，寫成 `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`。每個屬性依它在頁面上的標籤尋找：屬性名稱、`title`
+            或 `description`。答案在 `document_annotation`'
         task:
           anyOf:
           - enum:
@@ -2367,36 +2340,35 @@ components:
             type: string
           - type: 'null'
           default: null
-          description: 'Omitted: markdown, and text for apple-vision and auto-ocr. kv needs hybrid-ocr or sikadeer-ocr'
+          description: 省略時為 markdown，apple-vision 與 auto-ocr 為 text。kv 需要 hybrid-ocr 或 sikadeer-ocr
           title: Task
         dpi:
           default: 200
-          description: Resolution PDF pages are rendered at
+          description: PDF 頁面的渲染解析度
           maximum: 300
           minimum: 72
           title: Dpi
           type: integer
         banned_chars:
           default: ''
-          description: Characters no reader may write; pp-ocr and hybrid-ocr only
+          description: 任何讀取器都不得寫出的字元；僅 pp-ocr 與 hybrid-ocr
           maxLength: 20000
           title: Banned Chars
           type: string
         char_boxes:
           default: false
-          description: Add lines[].chars, a polygon a character; pp-ocr and hybrid-ocr only
+          description: 加上 lines[].chars，每個字元一個多邊形；僅 pp-ocr 與 hybrid-ocr
           title: Char Boxes
           type: boolean
         dewarp:
           default: true
-          description: A photographed page is made flat before it is read; false reads it as it was sent. false
-            works with pp-ocr and hybrid-ocr only
+          description: 拍照的頁面會先攤平再讀；false 時照原樣讀取。false 僅適用於 pp-ocr 與 hybrid-ocr
           title: Dewarp
           type: boolean
         stamp_fields:
           default: []
-          description: Labels of the places that should carry a red or blue stamp, as printed on the form. The answer
-            is in `stamp_checks`, and the stamps found are in `stamps`; pp-ocr and hybrid-ocr with markdown or json
+          description: 應蓋紅章或藍章位置的標籤，照表單上印的字。結果在 `stamp_checks`，找到的章在 `stamps`；pp-ocr 與 hybrid-ocr，task 為 markdown
+            或 json
           items:
             maxLength: 100
             minLength: 1
@@ -2407,9 +2379,8 @@ components:
           type: array
         redact_entities:
           default: []
-          description: Kinds of personal data to look for, such as `tw_id`, `arc` and `passport`; the names are
-            those of the `redact` model. Where they stand is in `redactions`; the text and the lines still hold
-            them. pp-ocr and hybrid-ocr with text, markdown or json
+          description: 要找的個資種類，例如 `tw_id`、`arc` 與 `passport`；名稱同 `redact` 模型。位置在 `redactions`；文字與各行仍保留原內容。pp-ocr
+            與 hybrid-ocr，task 為 text、markdown 或 json
           items:
             maxLength: 40
             type: string
@@ -2425,7 +2396,7 @@ components:
           - type: integer
           - type: 'null'
           title: Total
-          description: Unknown until the file has been opened
+          description: 檔案開啟前未知
         completed:
           type: integer
           title: Completed
@@ -2477,7 +2448,7 @@ components:
         text:
           type: string
           title: Text
-          description: The line, or the surroundings, with the uncertain part as ⟦a|b⟧
+          description: 該行或其周圍文字，不確定處寫成 ⟦a|b⟧
         bbox:
           anyOf:
           - items:
@@ -2485,7 +2456,7 @@ components:
             type: array
           - type: 'null'
           title: Bbox
-          description: Null for results of sikadeer-ocr, which have no line boxes
+          description: sikadeer-ocr 的結果沒有行框，為 null
       type: object
       required:
       - page
@@ -2494,7 +2465,7 @@ components:
       - bbox
       title: ReviewLine
     Source:
-      description: '`document`: the file as a data URI, in the field its type names.'
+      description: '`document`：data URI 形式的檔案，放在其型別指名的欄位。'
       properties:
         type:
           enum:
@@ -2507,14 +2478,14 @@ components:
           - type: string
           - type: 'null'
           default: null
-          description: data:application/pdf;base64,... for a PDF. No http(s) address
+          description: PDF 用 data:application/pdf;base64,...。不收 http(s) 位址
           title: Document Url
         image_url:
           anyOf:
           - type: string
           - type: 'null'
           default: null
-          description: data:image/png;base64,... for an image. No http(s) address
+          description: 影像用 data:image/png;base64,...。不收 http(s) 位址
           title: Image Url
       required:
       - type
@@ -2535,7 +2506,7 @@ components:
           const: event
         type:
           type: string
-          description: webhook.test is what an administrator sends to try an address
+          description: webhook.test 是管理者用來測試位址時送出的事件
           enum:
           - document.completed
           - document.failed
@@ -2583,27 +2554,26 @@ components:
               type:
               - string
               - 'null'
-          description: 'No file name and no recognised text: fetch the result with your key'
+          description: 不含檔名與辨識文字：請用你的金鑰取結果
   headers:
     RequestId:
-      description: Quote it when you report a problem. An error has it too, unless the key was refused
+      description: 回報問題時請附上。錯誤回應也有，金鑰被拒時除外
       schema:
         type: string
     RetryAfter:
-      description: Seconds to wait before trying again
+      description: 重試前要等待的秒數
       schema:
         type: integer
     Limit:
-      description: Requests a minute of the key; also `x-ratelimit-team-limit-requests` for the team. Not on a streamed
-        reply
+      description: 金鑰每分鐘的請求上限；團隊的另見 `x-ratelimit-team-limit-requests`。串流回應沒有
       schema:
         type: integer
     Remaining:
-      description: What is left this minute; also `x-ratelimit-team-remaining-requests`. Not on a streamed reply
+      description: 本分鐘剩餘次數；另有 `x-ratelimit-team-remaining-requests`。串流回應沒有
       schema:
         type: integer
   securitySchemes:
     HTTPBearer:
       type: http
       scheme: bearer
-      description: A virtual key of the gateway
+      description: 閘道的虛擬金鑰

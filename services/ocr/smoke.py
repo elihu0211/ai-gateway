@@ -1,7 +1,6 @@
-"""Run one real recognition per engine against the running service; exit non-zero if any fails.
+"""對執行中的服務每個引擎做一次真實辨識；任一失敗即以非零結束。
 
-A health endpoint only proves the process answers. This proves it can still do its job, so that
-`scripts/update.sh` rolls back an update that breaks inference.
+健康端點只證明行程有回應。這個檢查證明它仍能做事，讓 `scripts/update.sh` 能回復弄壞推論的更新。
 """
 import base64
 import json
@@ -26,7 +25,7 @@ if (folders.sikadeer_full / "model.safetensors").is_file():
     models.append("sikadeer-ocr")
 
 checks = [(model, "text") for model in models]
-# markdown also runs the layout and table models
+# markdown 也會執行版面與表格模型
 if (folders.structure / "layout/inference.onnx").is_file():
     checks.append(("pp-ocr", "markdown"))
 

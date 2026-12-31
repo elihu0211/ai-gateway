@@ -1,88 +1,85 @@
-# Cascade: every line is read by PP-OCRv6 and SikaDeer-Flash-OCR (CTC); only disputed lines go to the
-# decoder of the full SikaDeer-OCR. markdown / json / kv use the full model on the whole page.
-# Relative paths start at the repository root.
-# Environment overrides: SIKADEER_MODEL_DIR, SIKADEER_FULL_MODEL_DIR, PPOCR_MODEL_DIR, ORIENTATION_MODEL_DIR,
-# STRUCTURE_MODEL_DIR, DEWARP_MODEL_DIR, OCR_FAST_WORKERS, OCR_DUAL_WORKERS, OCR_COREML, OCR_CONFIG.
+# 串接流程：每一行都由 PP-OCRv6 與 SikaDeer-Flash-OCR（CTC）讀取；只有爭議行送到完整版 SikaDeer-OCR 的 decoder。
+# markdown / json / kv 則以完整模型處理整頁。
+# 相對路徑從 repository 根目錄起算。
+# 環境變數覆寫：SIKADEER_MODEL_DIR、SIKADEER_FULL_MODEL_DIR、PPOCR_MODEL_DIR、ORIENTATION_MODEL_DIR、
+# STRUCTURE_MODEL_DIR、DEWARP_MODEL_DIR、OCR_FAST_WORKERS、OCR_DUAL_WORKERS、OCR_COREML、OCR_CONFIG。
 
 models:
-  ppocr: models/pp-ocrv6                        # det/ and rec/, fetched by services/ocr/fetch.sh
-  sikadeer: models/sikadeer-flash-ocr           # charset.json, config.json, onnx/flash.int8.onnx, model.safetensors
-  sikadeer_full: models/sikadeer-ocr            # the full model (2.3 GB): disputed lines, kv and sikadeer-ocr pages
-  common_chars: services/ocr/config/tw_common_chars.txt   # Big5 frequently used block, 5401 characters
-  orientation: models/orientation               # page direction classifier, fetched by services/ocr/fetch.sh
-  structure: models/structure                   # layout/ and table/, fetched by services/ocr/fetch.sh
-  dewarp: models/dewarp                         # UVDoc: flattens photographed pages, fetched by services/ocr/fetch.sh
+  ppocr: models/pp-ocrv6                        # det/ 與 rec/，由 services/ocr/fetch.sh 下載
+  sikadeer: models/sikadeer-flash-ocr           # charset.json、config.json、onnx/flash.int8.onnx、model.safetensors
+  sikadeer_full: models/sikadeer-ocr            # 完整模型（2.3 GB）：爭議行、kv 與 sikadeer-ocr 頁面
+  common_chars: services/ocr/config/tw_common_chars.txt   # Big5 常用字區，5401 字
+  orientation: models/orientation               # 頁面方向分類器，由 services/ocr/fetch.sh 下載
+  structure: models/structure                   # layout/ 與 table/，由 services/ocr/fetch.sh 下載
+  dewarp: models/dewarp                         # UVDoc：攤平拍攝的頁面，由 services/ocr/fetch.sh 下載
 
 cpu:
-  fast_workers: 0        # processes for apple-vision and pp-ocr; 0 = auto from cores and memory
-  dual_workers: 0        # processes for hybrid-ocr; 0 = auto from cores and memory
-  full_workers: 0        # processes for SikaDeer-OCR full model; 0 = 2 on >= 48 GB Macs, 1 otherwise
+  fast_workers: 0        # apple-vision 與 pp-ocr 的行程數；0 = 依核心數與記憶體自動決定
+  dual_workers: 0        # hybrid-ocr 的行程數；0 = 依核心數與記憶體自動決定
+  full_workers: 0        # SikaDeer-OCR 完整模型的行程數；0 = 48 GB 以上的 Mac 為 2，否則為 1
   det_threads: 4
-  reader_a_threads: 4    # the two readers run at the same time, each with its own threads
+  reader_a_threads: 4    # 兩個讀取器同時執行，各用自己的執行緒
   reader_b_threads: 4
 
-# PP-OCRv6 (the detector and reader A) and SikaDeer-Flash (reader B, PyTorch MPS BF16) can run on the GPU of Apple
-# silicon: PP-OCRv6 through ONNX Runtime's CoreML provider and Flash by reusing encoder.*/ctc.* from
-# models/sikadeer-flash-ocr/model.safetensors (or models/sikadeer-ocr/model.safetensors). On by default (set
-# OCR_COREML=false to force CPU). A CoreML session is built for each width below, for rec_batch lines, and for each page
-# size; lines and pages are padded up to one of them, and what fits none stays on the CPU. One inference process holds
-# the GPU models, and every fast and dual process sends it what it has prepared. Core ML keeps GPU buffers for every
-# shape, so keep the lists short and measure with `footprint` after a change (the resident size leaves GPU memory out).
-# The first start with it on compiles the shapes; the result is in cache_dir.
-# On a 48 GB Mac Studio M5 Max, CoreML + Flash MPS fits comfortably alongside the full model.
+# PP-OCRv6（偵測器與讀取器 A）與 SikaDeer-Flash（讀取器 B，PyTorch MPS BF16）可在 Apple silicon 的 GPU 上執行：PP-OCRv6
+# 透過 ONNX Runtime 的 CoreML provider，Flash 則重用 models/sikadeer-flash-ocr/model.safetensors（或
+# models/sikadeer-ocr/model.safetensors）中的 encoder.*/ctc.*。預設開啟（設 OCR_COREML=false 可強制使用 CPU）。下列每個
+# 寬度（rec_batch 行）與每個頁面尺寸各建立一個 CoreML session；行與頁面會補白到其中一個尺寸，都放不下的則留在 CPU。由一
+# 個推論行程持有 GPU 模型，每個 fast 與 dual 行程把準備好的資料送給它。Core ML 會為每個形狀保留 GPU 緩衝區，因此清單要
+# 精簡，修改後用 `footprint` 量測（常駐大小不含 GPU 記憶體）。開啟後首次啟動會編譯形狀，結果存在 cache_dir。
+# 在 48 GB 的 Mac Studio M5 Max 上，CoreML + Flash MPS 可與完整模型一起舒適容納。
 coreml:
   enabled: true
-  cache_dir: var/coreml          # from the repository root; deleting it only costs the rebuild
-  rec_widths: [320, 480, 640, 960, 1280, 1920]   # canvas widths; height = recognizer.a_height. Fewer pad more
-  rec_batch: 4                   # lines in one GPU call; tuned for M5 Max 32/40 GPU cores
-  # [height, width] of pages for the detector; the two large ones take about 2.7 GB each. []: it stays on the CPU, which
-  # reads less than half as many pages a minute and saves memory only with few fast processes
+  cache_dir: var/coreml          # 自 repository 根目錄起算；刪掉只是要重建
+  rec_widths: [320, 480, 640, 960, 1280, 1920]   # 畫布寬度；高度 = recognizer.a_height。越少則補白越多
+  rec_batch: 4                   # 單次 GPU 呼叫的行數；針對 M5 Max 32/40 GPU 核心調校
+  # 偵測器用的頁面 [height, width]；兩個大尺寸各佔約 2.7 GB。[]：偵測器留在 CPU，每分鐘讀到的頁數不到一半，只有在 fast
+  # 行程很少時才省記憶體
   det_shapes: [[1024, 1024], [2048, 1536], [1536, 2048]]
 
 preprocess:
-  max_side: 4000         # larger images are scaled down first
-  min_side: 64           # tiny images are scaled up
-  # a faded or dark page that uses few of the 256 levels is spread over all of them before it is read, by
-  # apple-vision too; with this off a page's `quality` is graded by what it takes to read a page as it came
+  max_side: 4000         # 較大的圖片會先縮小
+  min_side: 64           # 極小的圖片會放大
+  # 只用到 256 階中少數幾階的褪色或偏暗頁面，會在讀取前展開到全部階調，apple-vision 亦然；關閉此項時，頁面的 `quality`
+  # 依原樣讀取所需的條件評定
   full_range: true
-  # where the detector sees the lines of a page lower than this many pixels, it looks again so that it sees them
-  # `enlarge_to` high, at most 3 times closer: at a large page less reduced, and a page it saw in full is enlarged,
-  # up to max_side. 0 = never
+  # 當偵測器看到的頁面文字行高度低於這個像素數時，會再看一次，使文字行達到 `enlarge_to` 高，最多放大 3 倍：大頁面少縮一
+  # 些，而原本完整看過的頁面則放大，上限為 max_side。0 = 永不
   enlarge_below: 12
   enlarge_to: 20
-  orientation: true      # turn sideways or upside-down pages upright before reading
-  # a page is set straight by what its ink says, up to deskew_max_angle degrees, and by the lines found on it where
-  # those still run 3 degrees or more off, whatever the angle: a sheet photographed lying aslant
+  orientation: true      # 讀取前把橫躺或倒置的頁面轉正
+  # 依墨跡呈現的方向把頁面扶正，最多 deskew_max_angle 度；若扶正後找到的文字行仍偏差 3 度以上，再依文字行扶正，不論角度：
+  # 例如斜放拍攝的紙張
   deskew: true
   deskew_max_angle: 10
-  illumination: true     # flatten uneven light and shadows; an evenly lit page stays as it is
-  border_trim: true      # crop the thick dark border of a scanner
+  illumination: true     # 攤平不均勻的光線與陰影；光線均勻的頁面維持原樣
+  border_trim: true      # 裁掉掃描器的粗黑邊框
 
 detector:
-  # detection only; lines are cut from the prepared page. A larger page is reduced to this, unless its lines are too
-  # small then (enlarge_below): it is looked at in pieces of this size
+  # 僅用於偵測；文字行從處理好的頁面裁出。較大的頁面縮到此尺寸，除非其文字行因此過小（enlarge_below）：此時分塊以此尺寸
+  # 檢視
   max_side: 2048
-  threshold: null        # null = value shipped with the model
+  threshold: null        # null = 使用模型出廠值
   box_threshold: null
   unclip_ratio: null
 
 recognizer:
   a_height: 48
-  a_max_ratio: 40        # a line wider than 40 x its height is read in pieces
-  a_batch: 1             # lines in one call on the CPU: in a batch each line takes PP-OCRv6 about 5 times as long
-  b_height: 0            # 0 = keep the crop's own height
+  a_max_ratio: 40        # 寬度超過高度 40 倍的行分段讀取
+  a_batch: 1             # CPU 上單次呼叫的行數：放在批次中，PP-OCRv6 處理每一行的時間約長 5 倍
+  b_height: 0            # 0 = 保留裁切圖原本的高度
   b_max_ratio: 25
   b_batch: 16
-  b_backend: onnx        # onnx: int8, no PyTorch | torch: fp32, for fine-tuned weights
-  traditional_only: true # pp-ocr and hybrid-ocr never write Simplified forms; OCR_LANGUAGES decides when it is set
+  b_backend: onnx        # onnx：int8，不需 PyTorch | torch：fp32，用於微調權重
+  traditional_only: true # pp-ocr 與 hybrid-ocr 絕不寫出簡體字形；設定了 OCR_LANGUAGES 時由它決定
 
 arbiter:
-  accept_confidence: 0.9   # a disagreement is settled only if the winner is at least this sure
-  margin: 0.2              # and leads the other reading by this much
-  dictionary_weight: 0.2   # bonus for common Traditional characters
-  uncertain_below: 0.9     # characters each reader reports as unsure
+  accept_confidence: 0.9   # 只有勝方至少有這麼高的把握，才裁定分歧
+  margin: 0.2              # 且領先另一個讀法這麼多
+  dictionary_weight: 0.2   # 常用繁體字的加分
+  uncertain_below: 0.9     # 每個讀取器回報為不確定的字元
 
 full:
-  escalate: true           # false: the text task uses no language model; disputed lines stay marked
-  device: auto             # cpu | mps | auto. auto takes the Apple GPU (mps) when there is one, about 3 times faster
-  threads: 8               # used when device is cpu
+  escalate: true           # false：text 任務不使用語言模型；爭議行保留標記
+  device: auto             # cpu | mps | auto。auto 在有 Apple GPU（mps）時使用它，約快 3 倍
+  threads: 8               # device 為 cpu 時使用

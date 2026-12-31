@@ -1,7 +1,7 @@
-"""What the worker processes run. Arguments and results cross process boundaries.
+"""worker 行程執行的內容。引數與結果跨行程邊界傳遞。
 
-A process loads only what its jobs need: the fast pool PP-OCRv6, Apple Vision and the layout and table
-models, the dual pool also SikaDeer-Flash-OCR, the full pool the whole SikaDeer-OCR.
+行程只載入其工作所需的東西：fast 池載入 PP-OCRv6、Apple Vision 與版面、表格模型，dual 池另載 SikaDeer-Flash-OCR，full 池
+載入整個 SikaDeer-OCR。
 """
 import fcntl
 import json
@@ -24,7 +24,7 @@ loaded = {}
 
 
 def present(name):
-    """Are the files of one model there? name: ppocr | flash | full | structure."""
+    """某個模型的檔案是否存在？name：ppocr | flash | full | structure。"""
     models = config.models
     if name == "ppocr":
         return all((models.ppocr / part / "inference.onnx").is_file() for part in ("det", "rec"))
@@ -56,7 +56,7 @@ def full():
     if "full" not in loaded:
         from recognizers.sikadeer_full_reader import SikaDeerFullReader
 
-        # load one process at a time, so memory peaks do not stack
+        # 一次載入一個行程，讓記憶體峰值不疊加
         with open(config.models.sikadeer_full / ".load.lock", "w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             loaded["full"] = SikaDeerFullReader(config.models.sikadeer_full, config.full.device, config.full.threads)
@@ -65,7 +65,7 @@ def full():
 
 
 def warm_fast():
-    native()  # now, not at the first page: an update may have changed the sources by then
+    native()  # 在此刻而非第一頁時：屆時更新可能已改了原始碼
     vision.warm()
     if present("ppocr"):
         engine()
@@ -84,14 +84,14 @@ def warm_full():
 
 
 def load(source):
-    """An image as its bytes or as an inline data URI, or one page of an uploaded document."""
+    """位元組或內嵌 data URI 形式的圖片，或上傳文件中的一頁。"""
     if isinstance(source, PageRef):
         return render(source, vision.MAX_PIXELS)
     return vision.decode_image(source)
 
 
 class Read(NamedTuple):
-    """A page and what the caller asked of its reading. A bare source reads with the defaults."""
+    """一頁以及呼叫端對讀取它的要求。只給來源時以預設值讀取。"""
 
     source: object
     options: ReadOptions
@@ -102,8 +102,8 @@ def unpack(job):
 
 
 def page(source):
-    """-> (its size, the page as it came, the page as it is read: a faded or dark one with its levels spread out)"""
-    from pipeline.preprocess.stages.lighting import full_range  # OpenCV is for the processes that read, not for the one that answers
+    """-> (其尺寸, 原樣的頁面, 讀取用的頁面：褪色或偏暗者已展開階調)"""
+    from pipeline.preprocess.stages.lighting import full_range  # OpenCV 供讀取的行程使用，而非負責回應的那個
 
     image = load(source)
     pixels = np.asarray(image)
@@ -111,8 +111,7 @@ def page(source):
 
 
 def graded(pixels, result, engine="pp-ocr"):
-    """The result with what the page is like to read from, measured on the page as it came and graded for the
-    engine that read it."""
+    """附上頁面好不好讀的結果，依原樣頁面量測，並按讀它的引擎評級。"""
     from pipeline import quality
 
     result["quality"] = quality.measure(pixels, result["lines"], engine, config.preprocess.full_range)
@@ -125,7 +124,7 @@ def count_pages(upload):
 
 
 def apple_vision(source):
-    """apple-vision: (size, result)."""
+    """apple-vision：(size, result)。"""
     size, came, pixels = page(source)
     lines = vision.vision_lines(Image.fromarray(pixels))
     return size, graded(came, {"text": "\n".join(line["text"] for line in lines), "lines": lines,
@@ -133,7 +132,7 @@ def apple_vision(source):
 
 
 def apple_vision_document(source):
-    """Structured Apple Vision document extraction (macOS 26+ RecognizeDocumentsRequest), with fallback."""
+    """結構化的 Apple Vision 文件擷取（macOS 26+ RecognizeDocumentsRequest），附備援。"""
     size, came, pixels = page(source)
     doc = vision.vision_document(Image.fromarray(pixels))
     if doc is None:
@@ -155,8 +154,7 @@ def pp_ocr(job):
 
 
 def page_turn(source):
-    """How a page stands, as `rotation` and `model_versions` of a result: auto-ocr asks before it sends a page to the
-    vision model unread."""
+    """頁面的狀態，以結果中的 `rotation` 與 `model_versions` 呈現：auto-ocr 在未讀就把頁面送給視覺模型之前會先詢問。"""
     _, _, pixels = page(source)
     upright = engine().orientation
     if not upright:
@@ -165,7 +163,7 @@ def page_turn(source):
 
 
 def pp_ocr_described(job):
-    """Single-pass pp-ocr + layout/tables: decodes and renders the page once instead of twice."""
+    """單趟的 pp-ocr + layout／表格：頁面只解碼算繪一次，而非兩次。"""
     source, options, task, stamp_fields = job
     size, came, pixels = page(source)
     result = graded(came, engine().read_single(pixels, options))
@@ -179,13 +177,13 @@ def pp_ocr_described(job):
 
 
 def pp_ocr_lines(source):
-    """Line texts from PP-OCRv6 for fast parallel verification of kv form extraction."""
+    """取自 PP-OCRv6 的行文字，供快速平行驗證 kv 表單擷取。"""
     _, _, pixels = page(source)
     return [line["text"] for line in engine().read_single(pixels)["lines"]]
 
 
 def first_pass(job):
-    """hybrid-ocr, first half: (size, result, crops of the disputed lines)."""
+    """hybrid-ocr 前半段：(size, result, 爭議行的裁切圖)。"""
     source, options = unpack(job)
     size, came, pixels = page(source)
     result, crops = engine().first_pass(pixels, options)
@@ -193,8 +191,7 @@ def first_pass(job):
 
 
 def describe(job):
-    """markdown and json: layout and tables over lines already read -> the result with Markdown and regions, and
-    with the places that should carry a stamp where the caller names some."""
+    """markdown 與 json：對已讀的行做版面與表格分析 -> 含 Markdown 與區域的結果；呼叫端指名時，附上應蓋章的位置。"""
     source, result, task, *stamp_fields = job
     _, _, pixels = page(source)
     models = structure()
@@ -207,7 +204,7 @@ def describe(job):
 
 
 def unknown_entities(entities):
-    """Refuses a kind of personal data that there is no rule for, before a page is read for it."""
+    """在為此讀任何頁面之前，拒絕沒有對應規則的個資類型。"""
     from redaction import ENTITIES
 
     unknown = [kind for kind in entities if kind not in ENTITIES]
@@ -216,27 +213,26 @@ def unknown_entities(entities):
 
 
 def personal_data(job):
-    """Where personal data stands on a page that was read with character boxes: the boxes the de-identification
-    service would paint, found by the same rules (services/redact/src/redaction). They never carry what was read."""
+    """以字元框讀取的頁面上個資的位置：去識別化服務會塗黑的框，依相同規則找出（services/redact/src/redaction）。它們絕不帶
+    有讀到的內容。"""
     from aigw_client.ocr import parse_result
     from redaction import Options, analyze
 
     source, result, entities = job
-    image: Any = load(source)  # the type check sees the Pillow of each service's virtualenv as a class of its own
+    image: Any = load(source)  # 型別檢查把各服務 virtualenv 的 Pillow 視為各自不同的類別
     reading = parse_result({**result, "width": image.width, "height": image.height, "engine": "", "seconds": 0})
     return [{"type": found.kind, "source": found.source, "bbox": list(found.box)}
             for found in analyze(image, reading, Options(entities=tuple(entities)))]
 
 
 def read_disputed(crops):
-    """Disputed line crops -> for each, the decoder's text and the version of its weights; crops may come from several
-    requests, and each gets back its own part of the list."""
+    """爭議行裁切圖 -> 各自的 decoder 文字與其權重版本；裁切圖可能來自多個請求，每個請求取回自己那段清單。"""
     reader = full()
     return [(text, reader.version) for text in reader.read_lines(crops)]
 
 
 def orientation():
-    """The page direction model for the full pool, or None when it or a text model is missing."""
+    """full 池用的頁面方向模型；它或某個文字模型缺少時為 None。"""
     if "orientation" not in loaded:
         from pipeline.detector import TextDetector
         from pipeline.orientation import Orientation
@@ -252,7 +248,7 @@ def orientation():
 
 
 def read_kv_fast(source):
-    """Fast kv path: run only llm_read('kv') on the full model; caller verifies fields against PP-OCRv6 lines."""
+    """快速 kv 路徑：只在完整模型上執行 llm_read('kv')；由呼叫端拿 PP-OCRv6 的行驗證欄位。"""
     size, _, pixels = page(source)
     upright = orientation()
     turn = upright.page_turn(pixels) if upright else 0
@@ -264,7 +260,7 @@ def read_kv_fast(source):
 
 
 def read_page(job):
-    """The full model on a whole page, turned upright first: it reads nothing on a sideways one."""
+    """完整模型處理整頁，先轉正：它對橫躺的頁面什麼都讀不到。"""
     source, task = job
     size, _, pixels = page(source)
     upright = orientation()

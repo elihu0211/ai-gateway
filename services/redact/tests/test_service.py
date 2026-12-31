@@ -1,6 +1,6 @@
-"""The service: what a request may ask for, the job that serves it, and what comes back.
+"""服務本身：請求可以要求什麼、處理它的工作，以及回傳什麼。
 
-The OCR service is replaced by a small server on a free port that answers with a prepared reading.
+OCR 服務以一個開在空閒連接埠的小型伺服器取代，回答預先備好的讀取結果。
 
     uv run --project services/redact python -m unittest discover -s services/redact/tests
 """
@@ -32,11 +32,11 @@ from PIL import Image  # noqa: E402
 from test_redaction import line, region  # noqa: E402
 
 SECRET = "A123456789"
-jobs.NAME_MODEL = False  # no test asks the model of this Mac; test_names.py stands in for it
+jobs.NAME_MODEL = False  # 沒有任何測試去詢問這台 Mac 的模型；由 test_names.py 代替它
 
 
 def uri_of(value: str | None) -> str:
-    """A data URI of an answer, which has to be there."""
+    """回答中的 data URI，必須存在。"""
     assert value is not None
     return value
 
@@ -48,17 +48,17 @@ def data_uri(size=(400, 100), fmt="PNG", media="image/png"):
 
 
 class FakeOcr:
-    """Answers every chat completion with `reading`, and remembers what it was asked."""
+    """對每個 chat completion 都回答 `reading`，並記住被問了什麼。"""
 
     def __init__(self, reading, status=200, finish="stop"):
         self.reading, self.status, self.finish, self.asked = reading, status, finish, []
-        self.as_sent: Any = None  # what a request with dewarp=false is answered with, when it differs
+        self.as_sent: Any = None  # 回應 dewarp=false 請求的內容（與上者不同時）
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                body["messages"] = "..."  # the page itself is of no interest here
+                body["messages"] = "..."  # 頁面本身無關緊要
                 outer.asked.append(body)
                 if outer.status == 200:
                     reading = outer.as_sent if body.get("dewarp") is False else outer.reading
@@ -91,7 +91,7 @@ def page(*lines, width=400, height=100, regions=(), review=0):
 
 
 class Structured(unittest.TestCase):
-    """What POST /v1/redact and POST /v1/ocr answer."""
+    """POST /v1/redact 與 POST /v1/ocr 的回應內容。"""
 
     def test_a_redaction_gives_places_and_the_file_but_no_text(self):
         result = {"image": "data:image/png;base64,AAAA", "pdf": None, "width": 400, "height": 100, "pages": None,
@@ -131,7 +131,7 @@ class Structured(unittest.TestCase):
 
 
 class Uploaded(unittest.IsolatedAsyncioTestCase):
-    """POST /v1/redact with a multipart file instead of JSON."""
+    """以 multipart 檔案（而非 JSON）POST /v1/redact。"""
 
     async def send(self, data: bytes, **fields: str) -> list[dict]:
         parts = [f'--x\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
@@ -171,7 +171,7 @@ class Uploaded(unittest.IsolatedAsyncioTestCase):
 
 
 class Asked:
-    """Just enough of a Request: a body, and a caller who stays."""
+    """剛好夠用的 Request：一段本文，以及一個不會離線的呼叫端。"""
 
     headers: dict[str, str] = {}
 
@@ -188,12 +188,12 @@ class Asked:
 
 
 async def chat(request: object) -> dict[str, Any]:
-    """worker.chat_completions with a stand-in for the request, which needs only `stream()` and `is_disconnected()`."""
+    """以請求替身呼叫 worker.chat_completions，替身只需要 `stream()` 與 `is_disconnected()`。"""
     return cast(dict[str, Any], await worker.chat_completions(cast(Request, request)))
 
 
 class Inline:
-    """A pool that runs the job here instead of in another process."""
+    """在本行程直接執行工作（而非另一個行程）的行程池。"""
 
     async def run(self, function, payload, batch=False, wanted=None, tenant="default", priority=1, max_wait=0):
         return function(payload)
@@ -237,8 +237,8 @@ class WhatMayBeAsked(unittest.TestCase):
     def test_regions_need_the_layout_model_so_not_apple_vision(self):
         self.assertEqual(self.refused(visual=["seal"], ocr_model="apple-vision")[0], 400)
         self.assertEqual(self.refused(visual=["image"], ocr_model="apple-vision")[0], 400)
-        worker.plan_of(request_of(visual=["faces", "barcodes"], ocr_model="apple-vision"))  # Vision runs here
-        worker.plan_of(request_of(visual=["red_seal"], ocr_model="apple-vision"))  # colour needs no layout model
+        worker.plan_of(request_of(visual=["faces", "barcodes"], ocr_model="apple-vision"))  # Vision 在此執行
+        worker.plan_of(request_of(visual=["red_seal"], ocr_model="apple-vision"))  # 顏色偵測不需要版面模型
 
     def test_only_hybrid_ocr_has_lines_to_review(self):
         self.assertEqual(self.refused(mask_review=True)[0], 400)
@@ -309,13 +309,13 @@ class TheJob(unittest.TestCase):
 
     def test_a_flattened_page_is_read_as_sent_too_and_what_either_holds_is_painted(self):
         card = "4111-1111-1111-1111"
-        # flattened: the ID is read, the card number is cut short; as sent: the card in full, and the ID where it was
+        # 攤平後：讀到身分證字號，卡號被截短；原樣送出：卡號完整，身分證字號在原本位置
         self.ocr.reading = {**page(line(f"ID:{SECRET}"), line("card 4111-11", y0=60)),
                             "model_versions": {"dewarp": "sha256:made-up"}}
         self.ocr.as_sent = page(line(f"ID:{SECRET}"), line(f"card {card}", y0=60))
         result = jobs.run(self.job())
         self.assertEqual([a.get("dewarp") for a in self.ocr.asked], [None, False])
-        self.assertEqual(result["counts"], {"tw_id": 1, "card": 1})  # the ID both read is one finding
+        self.assertEqual(result["counts"], {"tw_id": 1, "card": 1})  # 兩次都讀到的身分證字號只算一項結果
         painted = Image.open(io.BytesIO(base64.b64decode(uri_of(result["image"]).partition(",")[2])))
         self.assertEqual((painted.getpixel((60, 25)), painted.getpixel((200, 66))), ((0, 0, 0), (0, 0, 0)))
         self.assertNotIn(card, json.dumps({k: v for k, v in result.items() if k != "image"}))
@@ -400,13 +400,13 @@ class TheJob(unittest.TestCase):
 
     def test_a_broken_reading_is_refused_without_quoting_the_page(self):
         broken = line(f"ID:{SECRET}")
-        broken["chars"] = broken["chars"][:-1]  # one box short of its text
+        broken["chars"] = broken["chars"][:-1]  # 比文字少一個框
         self.ocr.reading = page(broken)
         with self.assertRaises(Rejected) as caught:
             jobs.run(self.job())
         self.assertEqual(caught.exception.status, 502)
         self.assertNotIn(SECRET, caught.exception.message)
-        # what a worker process sends home is the formatted traceback, and the original error is left out of it
+        # 工作行程傳回的是格式化後的 traceback，其中不含原始錯誤
         self.assertNotIn(SECRET, "".join(traceback.format_exception(caught.exception)))
 
     def test_what_the_ocr_service_refuses_the_caller_hears_as_is(self):
@@ -479,7 +479,7 @@ class TheEndpoint(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({chunk["object"] for chunk in chunks}, {"chat.completion.chunk"})
         said = [json.loads(chunks[1]["choices"][0]["delta"]["content"]), json.loads(reply["choices"][0]["message"]["content"])]
         for content in said:
-            content.pop("seconds")  # each call took its own time
+            content.pop("seconds")  # 每次呼叫耗時各不相同
         self.assertEqual(said[0], said[1])
         self.assertEqual((chunks[2]["choices"][0]["finish_reason"], chunks[3]["choices"]), ("stop", []))
 
@@ -494,7 +494,7 @@ class TheEndpoint(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_full_lane_answers_at_once_and_reads_nothing(self):
         worker.state["lane"] = lane = Lane(1, 0)
-        with lane.admit(), self.assertRaises(Overloaded):  # its one place is taken
+        with lane.admit(), self.assertRaises(Overloaded):  # 唯一的名額已被佔用
             await chat(Asked())
         self.assertEqual(self.ocr.asked, [])
 

@@ -1,4 +1,4 @@
-"""Rows or columns, where the characters stand as close one way as the other: the words decide."""
+"""直排或橫排，字元在兩個方向上一樣密時由詞語決定。"""
 import pathlib
 import sys
 import unittest
@@ -23,12 +23,12 @@ LEFT, TOP, SIZE = 100, 50, 20
 
 
 def across(text):
-    """The same characters, read the other way."""
+    """同樣的字元，換個方向讀。"""
     return ["".join(line[i] for line in text) for i in range(len(text[0]))]
 
 
 def lines(text, vertical, step=(24, 22), at=(LEFT, TOP)):
-    """What the engine has of a text: polygons, whether they are columns, readings. step: right and down the page."""
+    """引擎對一段文字所掌握的：多邊形、是否為欄、讀取結果。step：向右與向下的步距。"""
     polygons, reads = [], []
     for number, line in enumerate(text):
         x0, y0 = (at[0] + number * step[0], at[1]) if vertical else (at[0], at[1] + number * step[1])
@@ -40,7 +40,7 @@ def lines(text, vertical, step=(24, 22), at=(LEFT, TOP)):
 
 
 def page(*texts):
-    """Several of those on one page."""
+    """同一頁上的多個這種結構。"""
     return ([polygon for polygons, _, _ in texts for polygon in polygons],
             [way for _, vertical, _ in texts for way in vertical], [read for _, _, reads in texts for read in reads])
 
@@ -114,7 +114,7 @@ class Direction(unittest.TestCase):
                          direction.Turned([], []))
 
     def test_the_cell_beside_it_is_not_joined_to_one_that_is_set_right(self):
-        """The head of a table, its right cell read as columns."""
+        """表格的表頭，其右格被讀成直欄。"""
         left = lines(["已完成或未", "完成之說明"], False)
         right = (LEFT + 5 * 24 + 12, TOP)
         turned = direction.set_right(*page(left, lines(across(["因應改進", "善後措施"]), True, at=right)))
@@ -122,7 +122,7 @@ class Direction(unittest.TestCase):
         self.assertBoxes(turned.polygons, lines(["因應改進", "善後措施"], False, at=right)[0])
 
     def test_a_line_goes_on_after_a_character_that_was_not_read(self):
-        """Half of the page read as rows, one of them without its last character, the other half as columns."""
+        """半頁讀成橫列（其中一列少最後一個字），另一半讀成直欄。"""
         left = lines([line[:3 if number == 2 else 4] for number, line in enumerate(TEXT)], False)
         right = lines(across([line[4:] for line in TEXT]), True, at=(LEFT + 4 * 24, TOP))
         turned = direction.set_right(*page(left, right))
@@ -143,8 +143,7 @@ class Direction(unittest.TestCase):
         words.assert_not_called()
 
     def test_lines_that_all_read_as_words_by_themselves_stay(self):
-        # The two lines of a watermark lying aslant make a word or two down the page by chance, and more along each
-        # line. The line of print under them is what has the first of them looked at.
+        # 斜放浮水印的兩行，湊巧在頁面往下方向組成一兩個詞，沿每行則組成更多。正是它們下方那行印刷字使第一行被重看。
         polygons = [np.array(corners, np.float32) for corners in (
             [[833, 2971], [2454, 1959], [2592, 2177], [971, 3190]],
             [[357, 2170], [1012, 1777], [1132, 1975], [477, 2368]],
@@ -161,7 +160,7 @@ class Direction(unittest.TestCase):
 
 
 class Reading(unittest.TestCase):
-    """The engine: the lines that are cut again are read again, the others are not."""
+    """引擎：重新切割的行會重讀，其他不會。"""
 
     def setUp(self):
         columns, _, wrong = lines(across(TEXT), True)
@@ -183,7 +182,7 @@ class Reading(unittest.TestCase):
                             ("reader_a", reader("a")), ("_reader_b", reader("b")), ("versions", dict),
                             ("arbitrate", Arbitrator(config.arbiter, load_common_characters(config.models.common_chars))),
                             ("parallel", ThreadPoolExecutor(1)),
-                            ("_run_up", lambda crops, vertical: [False] * len(crops))):  # it reads the columns as well
+                            ("_run_up", lambda crops, vertical: [False] * len(crops))):  # 它也讀直欄
             setattr(self.engine, name, value)
         self.addCleanup(self.engine.parallel.shutdown)
         prepared = mock.patch("pipeline.dual_read_engine.prepare",

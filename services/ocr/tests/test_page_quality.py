@@ -1,4 +1,4 @@
-"""What a page is like to read from, in the result of a reading and in document.v1, and the page a reader is given.
+"""頁面好不好讀，寫在讀取結果與 document.v1 中，以及讀取器拿到的頁面。
 
     uv run --project services/ocr python -m unittest discover -s services/ocr/tests
 """
@@ -25,16 +25,16 @@ LINE = {"text": "甲", "confidence": 0.9, "bbox": [300, 400, 1900, 440]}
 
 
 def scan(paper, ink):
-    """A page with one line on it, in these two levels, as the bytes of a PNG file."""
+    """只有一行字、用這兩個灰階的頁面，以 PNG 檔的位元組表示。"""
     pixels = np.full((1200, 2200, 3), paper, np.uint8)
-    pixels[400:440, 300:1900:8] = ink  # strokes
+    pixels[400:440, 300:1900:8] = ink  # 筆畫
     out = io.BytesIO()
     Image.fromarray(pixels).save(out, "PNG", compress_level=1)
     return out.getvalue()
 
 
 class Engine:
-    """Stands in for the pipeline: finds the one line and remembers the page it was given."""
+    """管線的替身：找到那一行，並記住拿到的頁面。"""
 
     def read_single(self, pixels, options):
         self.given = pixels
@@ -56,7 +56,7 @@ class Read(unittest.TestCase):
         self.assertEqual(size, (2200, 1200))
         self.assertEqual((int(self.engine.given.min()), int(self.engine.given.max())), (0, 255))
         quality = result["quality"]
-        self.assertAlmostEqual(quality["contrast"], 12 / 255, places=2)  # what came, not what was read
+        self.assertAlmostEqual(quality["contrast"], 12 / 255, places=2)  # 是送進來的，不是讀取的
         self.assertEqual((quality["defects"], quality["text_height"]), (["faint"], 40.0))
         self.assertLess(quality["score"], 0.5)
 
@@ -70,7 +70,7 @@ class Read(unittest.TestCase):
         with mock.patch.object(jobs, "config", options):
             _, result = jobs.pp_ocr(scan(250, 215))
         self.assertEqual(int(self.engine.given.min()), 215)
-        self.assertEqual(result["quality"]["defects"], ["faint"])  # 35 levels: enough only when they are spread
+        self.assertEqual(result["quality"]["defects"], ["faint"])  # 35 個灰階：只有拉開時才夠
         self.assertEqual(jobs.pp_ocr(scan(250, 215))[1]["quality"]["defects"], [])
 
     def test_the_first_half_of_hybrid_ocr_grades_the_page_too(self):
@@ -82,7 +82,7 @@ class Read(unittest.TestCase):
 
         def lines(image):
             given.append(np.asarray(image))
-            return [dict(LINE, bbox=[300, 400, 1900, 418])]  # 18 pixels high: enough for pp-ocr, not for Apple Vision
+            return [dict(LINE, bbox=[300, 400, 1900, 418])]  # 18 像素高：pp-ocr 夠用，Apple Vision 不夠
 
         with (mock.patch.object(jobs.vision, "vision_lines", lines),
               mock.patch.object(jobs.vision, "version", lambda: "1")):
@@ -95,7 +95,7 @@ class Read(unittest.TestCase):
         self.assertEqual(result["model_versions"], {"apple_vision": "1"})
 
     def test_the_process_that_answers_does_not_load_opencv(self):
-        """The reading processes need it; in the one that takes the requests it would only take memory."""
+        """讀取程序需要它；在接收要求的程序中它只會佔記憶體。"""
         code = "import sys, jobs; print('cv2' in sys.modules)"
         import subprocess
 

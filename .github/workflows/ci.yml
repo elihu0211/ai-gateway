@@ -1,10 +1,9 @@
-# CI for every commit. Deployment is pull based: scripts/update.sh applies a commit on the server only
-# when the `ci` job below passed for it. No runner and no secret of this repository lives on the server.
+# 每個 commit 都跑 CI。部署採拉取式：scripts/update.sh 只有在下面的 `ci` job 通過某個 commit 時，才在伺服器上套用它。伺
+# 服器上沒有這個 repository 的任何 runner 與任何 secret。
 #
-# A pull request runs the Linux job only. The macOS jobs are slow to get a runner and cost many times as much
-# a minute, so they run where a result is needed before a deploy: on main, weekly, and on demand
-# (`gh workflow run ci.yml --ref <branch>`). Before pushing, run scripts/test.sh on your own Mac.
-# A pull request of Dependabot runs all of it: nobody runs it first, and automerge.yml merges it when it passes.
+# pull request 只跑 Linux job。macOS job 要很久才排得到 runner，每分鐘費用也貴上好幾倍，因此只在部署前需要結果的地方跑：
+# main、每週、以及手動觸發（`gh workflow run ci.yml --ref <branch>`）。推送前請在自己的 Mac 上跑 scripts/test.sh。
+# Dependabot 的 pull request 全部都跑：沒有人會先跑它，而 automerge.yml 在它通過後就合併。
 name: ci
 
 on:
@@ -12,7 +11,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    - cron: "23 1 * * 1" # weekly: Homebrew, the runner image and the model host change without a commit
+    - cron: "23 1 * * 1" # 每週一次：Homebrew、runner 映像與模型主機的變動不需要任何 commit
   workflow_dispatch:
 
 permissions:
@@ -20,8 +19,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
-  # Only the newest commit of a branch matters, also on main: a release is made from it (scripts/release.sh), and an
-  # older run that waits for a macOS runner would hold up its run
+  # 只有分支上最新的 commit 重要，main 也一樣：版本是從它發布的（scripts/release.sh），而還在等 macOS runner 的舊 run 會
+  # 擋住它的 run
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
@@ -56,9 +55,8 @@ jobs:
       - name: Unit tests (queues, arbiter, deploy script, Documents API, de-identification)
         run: scripts/test.sh
 
-  # The documented installation on a clean Mac, up to launchd services that read real text. The two
-  # SikaDeer models are gated on Hugging Face and CI holds no token, so SKIP_GATED_MODELS leaves them out and this
-  # runs apple-vision and pp-ocr. An installation anywhere else fails without them.
+  # 在乾淨的 Mac 上照文件安裝，一路到能讀出真實文字的 launchd 服務。兩個 SikaDeer 模型在 Hugging Face 上是 gated，CI 沒
+  # 有 token，所以 SKIP_GATED_MODELS 把它們略過，這裡跑 apple-vision 與 pp-ocr。其他地方的安裝缺了它們就會失敗。
   install:
     if: github.event_name != 'pull_request' || github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: macos-26
@@ -66,16 +64,16 @@ jobs:
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       SKIP_GATED_MODELS: "1"
-      HEALTH_TRIES: "180" # a fresh database makes the gateway migrate every table on a small runner
+      HEALTH_TRIES: "180" # 全新資料庫會讓閘道在小型 runner 上遷移每一張資料表
     defaults:
       run:
-        shell: bash # with pipefail
+        shell: bash # 搭配 pipefail
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Tools
-        run: brew install uv postgresql@18 # node, the third one the docs install, is already on the runner
+        run: brew install uv postgresql@18 # node（文件安裝的第三個項目）runner 上已經有了
       - name: A keychain that launchd jobs can read without a prompt
         run: |
           security create-keychain -p ci ci.keychain
@@ -97,16 +95,15 @@ jobs:
       - name: Health and smoke tests
         run: |
           scripts/healthcheck.sh 2>&1 | tee "$RUNNER_TEMP/health.txt"
-          # Homebrew's PostgreSQL asks no password, and the health check has to say so
+          # Homebrew 的 PostgreSQL 不要求密碼，健康檢查必須指出這一點
           grep "without a password" "$RUNNER_TEMP/health.txt"
-      # Only a real launchd shows that the update job survives the service.sh install it runs itself. The
-      # release is an empty commit, signed here and served from this disk. GitHub has never seen it, so a
-      # stand-in for curl answers for its CI.
+      # 只有真正的 launchd 才能證明更新 job 撐得過它自己執行的 service.sh install。這裡的版本是一個空 commit，在此簽章並
+      # 從本機磁碟提供。GitHub 從沒見過它，所以用一個 curl 替身回答它的 CI 結果。
       - name: The update job deploys a signed release
         run: |
           cd "$RUNNER_TEMP"
           ssh-keygen -q -t ed25519 -N "" -f release
-          # update.sh works on a branch with an upstream; a pull request is checked out as a detached commit
+          # update.sh 要在有 upstream 的分支上運作；pull request 會以 detached commit 簽出
           git -C "$GITHUB_WORKSPACE" checkout -q -B main
           git -C "$GITHUB_WORKSPACE" config branch.main.remote origin
           git -C "$GITHUB_WORKSPACE" config branch.main.merge refs/heads/main
@@ -135,14 +132,14 @@ jobs:
           mkdir -p "$settings"
           echo "release namespaces=\"git\" $(cat "$RUNNER_TEMP/release.pub")" >"$settings/allowed_signers"
           echo "AUTO_UPDATE=true" >>"$settings/settings.env"
-          echo "SKIP_GATED_MODELS=1" >>"$settings/settings.env" # launchd does not pass this job's environment on
+          echo "SKIP_GATED_MODELS=1" >>"$settings/settings.env" # launchd 不會把這個 job 的環境變數傳下去
 
           scripts/service.sh install
           job="gui/$(id -u)/local.macos-ai-gateway.update"
           launchctl kickstart "$job"
           for _ in $(seq 120); do
             ! grep -qE '^(ok|failed) ' var/release-result 2>/dev/null || break
-            launchctl print "$job" >/dev/null || break # it was unloaded, so nothing more will come
+            launchctl print "$job" >/dev/null || break # 它已被卸載，之後不會再有任何東西
             sleep 5
           done
           rm gateway/.venv/bin/curl
@@ -150,7 +147,7 @@ jobs:
           scripts/service.sh status
           grep -q '^ok .* v1\.0\.0: updated to ' var/release-result
           [ "$(git rev-parse HEAD)" = "$(git -C "$RUNNER_TEMP/author" rev-parse HEAD)" ]
-          launchctl print "$job" >/dev/null # still loaded, for the next night
+          launchctl print "$job" >/dev/null # 仍然載入中，等下一個晚上
       - name: A virtual key calls chat, OCR and documents through the gateway
         run: |
           OCR_API_KEY="$(scripts/documents-key.sh new ci)"
@@ -163,11 +160,11 @@ jobs:
           /usr/bin/python3 services/ocr/examples/documents.py two-pages.pdf --model pp-ocr | tee result.txt
           test -s result.txt
           OCR_MODEL=apple-vision services/ocr/examples/documents.sh samples/hello.png json
-          # LiteLLM's own /v1/ocr: an upload, its page numbers from 0, and options in extra_body
+          # LiteLLM 自己的 /v1/ocr：上傳檔案、從 0 起算的頁碼，以及 extra_body 中的選項
           ocr() { curl -sS --fail-with-body http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" "$@"; }
           ocr -F model=pp-ocr -F file=@two-pages.pdf -F pages=1 | tee ocr.json
           jq -e '.schema == "document.v1" and [.pages[].page] == [2] and (.pages[0].markdown | length > 0)' ocr.json
-          # chat and OCR share a model name; with a wrong weight or endpoint filter only some of the calls fail
+          # chat 與 OCR 共用模型名稱；權重或端點過濾設錯時，只有部分呼叫會失敗
           jq -n --arg image "data:image/png;base64,$(base64 -i samples/hello.png)" '{model: "apple-vision",
             messages: [{role: "user", content: [{type: "image_url", image_url: {url: $image}}]}]}' >chat.json
           for _ in $(seq 8); do
@@ -175,13 +172,13 @@ jobs:
             curl -sS --fail-with-body http://127.0.0.1:4000/v1/chat/completions -H "Authorization: Bearer $OCR_API_KEY" \
               -H "Content-Type: application/json" -d @chat.json | jq -e '.choices[0].message.content | length > 0'
           done
-          # the redact model with its own parameters (extra_body) through LiteLLM, on a page without data to paint
+          # 經由 LiteLLM 呼叫 redact 模型並帶自己的參數（extra_body），用一張沒有資料要塗的頁面
           /usr/bin/python3 services/redact/examples/redact.py samples/hello.png redacted.png --visual barcodes
           test -s redacted.png
-          # and a PDF, which has to reach the service as it is and come back as a PDF
+          # 以及 PDF，它必須原樣送到服務，回來時仍是 PDF
           /usr/bin/python3 services/redact/examples/redact.py two-pages.pdf redacted.pdf
           head -c 5 redacted.pdf | grep -q '%PDF-'
-      # with the real database, because LiteLLM decides at the insert what a row keeps
+      # 使用真實資料庫，因為哪些內容留在資料列裡是 LiteLLM 在 insert 時決定的
       - name: A new key is limited, and a failed request leaves no error text in the database
         run: |
           key="$(scripts/documents-key.sh new ci-limits)"
@@ -191,8 +188,8 @@ jobs:
 
           curl -s http://127.0.0.1:4000/v1/chat/completions -H "Authorization: Bearer $key" -H "Content-Type: application/json" \
             -d '{"model": "apple-vision", "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,bm90IGFuIGltYWdl"}}]}]}' |
-            grep "cannot decode image" # the caller is told
-          for _ in $(seq 60); do # rows are written in batches
+            grep "cannot decode image" # 呼叫端會被告知
+          for _ in $(seq 60); do # 資料列以批次寫入
             rows="$(db "select status, metadata from \"LiteLLM_SpendLogs\" where status = 'failure'")"
             [ -z "$rows" ] || break
             sleep 2
@@ -210,7 +207,7 @@ jobs:
       - name: Uninstall
         run: scripts/service.sh uninstall
 
-  # the one check scripts/update.sh and branch rules look at
+  # scripts/update.sh 與分支規則只看這一項檢查
   ci:
     if: always()
     needs: [lint, test, install]
@@ -220,7 +217,7 @@ jobs:
       - name: Every job that should have run passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
-          # a person's pull request runs lint alone; Dependabot's and every other event run the three
+          # 一般人的 pull request 只跑 lint；Dependabot 的以及其他所有事件三個都跑
           WANT: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' && 'success skipped skipped' || 'success success success' }}
         run: |
           echo "$RESULTS (want $WANT)"

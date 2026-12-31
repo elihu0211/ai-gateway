@@ -1,5 +1,4 @@
-# Updates arrive as pull requests and go through CI like any change. A release has to be a week old
-# before it is proposed, which leaves time for a malicious one to be pulled from the index.
+# 更新以 pull request 送達，和其他變更一樣經過 CI。版本要發布滿一週才會被提出，讓惡意版本有時間從套件索引下架。
 version: 2
 updates:
   - package-ecosystem: uv

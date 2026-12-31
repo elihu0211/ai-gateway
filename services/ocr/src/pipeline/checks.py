@@ -1,12 +1,10 @@
-"""Do the amounts and dates on a page agree with one another? Rules only, standard library only, no model.
+"""頁面上的金額與日期彼此一致嗎？只用規則與標準函式庫，不用模型。
 
-A wrong digit that every reader is sure of shows up here: the lines of an invoice no longer add up, the amount in
-Chinese capitals is another one, or a receipt and the bill it lies on name different sums. Nothing is corrected. What
-does not agree is named in a warning, and the lines are marked for a person, who sees which of them is wrong.
+每個讀取器都很確定的錯誤數字在此現形：發票各行不再加得起來、中文大寫金額是另一個數，或收據與它壓著的帳單寫著不同總額。不
+做任何修正。不一致之處在警告中指名，相關行標記給人，由人判斷哪一邊錯。
 
-Only what can be read as a whole is compared. An amount, a date or a label that is not clear gives no warning. A page
-names many sums that have nothing to do with one another, a premium and the sum insured, a total and a deposit, so an
-amount is only held against another one when its label says that both are the same.
+只比對能整體讀出的內容。不清楚的金額、日期或標籤不產生警告。一頁會寫許多彼此無關的金額（保費與保額、總額與訂金），因此只
+有在標籤表明兩者相同時，才拿一個金額去比對另一個。
 """
 from __future__ import annotations
 
@@ -18,7 +16,7 @@ from typing import Any, NamedTuple
 
 Line = Mapping[str, Any]  # text, plain, bbox
 
-# NT and $ apart: with NT\$? next to \$, a line of $NT$NT... could be read in twice as many ways with each one more
+# NT 與 $ 分開：若寫成 NT$\? 接著 \$，一行 $NT$NT... 的可能讀法會隨每多一個而加倍
 _AMOUNT = re.compile(r"(?:NT|TWD|\$|新[台臺]幣)*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:元|圓)?整?")
 _DATE = re.compile(r"(?<!\d)(\d{2,4})\s*(?:年|[/.-])\s*(\d{1,2})\s*(?:月|[/.-])\s*(\d{1,2})(?!\d)")
 _CAPITALS = re.compile(r"[零壹貳貮參叁肆伍陸柒捌玖拾佰仟萬億]{2,}(?=[元圓])")
@@ -32,7 +30,7 @@ _TAX = re.compile("營業稅|稅額")
 _TOTAL = re.compile("總計|總額|總金額|合計|總保險費|[應實]?[收付繳]金額|應[收付繳]總額")
 _PAID = re.compile("(?<!應)[收付繳]金額")
 _PAID_ON = re.compile("(?:繳費|收費|繳款|收款|付款|交易|消費)日期")
-# what may stand between a label and its amount in capitals: brackets, the currency, 大寫 and the same amount in figures
+# 標籤與大寫金額之間可以出現的東西：括號、幣別、大寫二字，以及阿拉伯數字寫的同一金額
 _BETWEEN = r"(?:[():\d,.元圓整]|新[台臺]幣|NT|TWD|\$|中文|國字|大寫)*"
 _NAMED_TOTAL = re.compile(f"(?:{_TOTAL.pattern}|^金額(?=.*大寫)|^(?=.*大寫)){_BETWEEN}$")
 _NO_NAME = re.compile(_BETWEEN)
@@ -42,7 +40,7 @@ _AFTER_CAPITALS = re.compile(r"[元圓][整正]?(?:\(.*|\))?。?")
 class Labelled(NamedTuple):
     label: str
     value: Decimal
-    lines: tuple[int, ...]  # where it was read, as places in the list of lines
+    lines: tuple[int, ...]  # 讀到的位置，以行清單中的索引表示
 
 
 class Finding(NamedTuple):
@@ -56,14 +54,13 @@ def _plain(text: str) -> str:
 
 
 def amount(text: str) -> Decimal | None:
-    """"NT$3,480元" -> 3480; None for anything that is not an amount alone."""
+    """ "NT$3,480元" -> 3480；不是單獨金額時回傳 None。"""
     found = _AMOUNT.fullmatch(_plain(text))
     return Decimal(found[1].replace(",", "") + (found[2] or "")) if found else None
 
 
 def dates(text: str) -> set[tuple[int, int, int]]:
-    """The dates in a text, all in the common era: 115/03/18 and 2026-03-18 are the same day. A year of two digits, or
-    one that is cut off, could be either, so it is left out."""
+    """文字中的日期，一律換算為西元：115/03/18 與 2026-03-18 是同一天。兩位數年份或被截斷的年份兩者皆可能，故略過。"""
     found = set()
     for year, month, day in _DATE.findall(unicodedata.normalize("NFKC", text)):
         if len(year) == 4 and year[:2] in ("19", "20"):
@@ -78,7 +75,7 @@ def dates(text: str) -> set[tuple[int, int, int]]:
 
 
 def capitals(text: str) -> Decimal | None:
-    """An amount in Chinese capitals: 參仟肆佰貳拾柒元整 -> 3427. None when it is not a well-formed number."""
+    """中文大寫金額：參仟肆佰貳拾柒元整 -> 3427。不是合法數字時回傳 None。"""
     found = _CAPITALS.search(_plain(text))
     if not found:
         return None
@@ -87,11 +84,11 @@ def capitals(text: str) -> Decimal | None:
     for at, character in enumerate(found[0]):
         if character in _DIGITS:
             if digit:
-                return None  # two digits in a row: a unit is missing between them
+                return None  # 連續兩個數字：中間缺了單位
             digit = _DIGITS[character]
         elif character in _UNITS:
             if digit is None and character != "拾":
-                return None  # the digit before this unit is missing: 佰萬
+                return None  # 此單位前缺數字：佰萬
             section += (1 if digit is None else digit) * _UNITS[character]
             digit = None
         else:
@@ -118,12 +115,12 @@ def _written(line: Line) -> str:
 
 
 def _amounts(lines: Sequence[Line], places: Sequence[int], label: re.Pattern[str]) -> list[Labelled]:
-    """The amounts with such a label: behind it on its line, or in the nearest line to its right."""
+    """帶此類標籤的金額：在同一行其後，或右側最近的行。"""
     found = []
     for at in places:
         text = _written(lines[at])
         named = label.search(text)
-        if not named or len(text) > 40:  # a sentence that mentions a total
+        if not named or len(text) > 40:  # 提到總額的句子
             continue
         value = amount(text[named.end():].lstrip(":：)）"))
         if value is not None:
@@ -136,13 +133,13 @@ def _amounts(lines: Sequence[Line], places: Sequence[int], label: re.Pattern[str
             if value is not None:
                 found.append(Labelled(named[0], value, (at, other)))
             elif _written(lines[other]).upper() in ("NT", "NT$", "$"):
-                continue  # the currency was found as a line of its own
+                continue  # 幣別被找成獨立的一行
             break
     return found
 
 
 def _under(lines: Sequence[Line], places: Sequence[int], head: int) -> list[int]:
-    """The lines below a column head, from top to bottom: those that reach over its middle or end near it."""
+    """欄標題下方的行，由上而下：跨過其中線或結束在其附近者。"""
     left, _, right, bottom = lines[head]["bbox"]
     reach = 1.5 * (right - left)
     return sorted((at for at in places if lines[at]["bbox"][1] >= bottom - 2
@@ -151,12 +148,12 @@ def _under(lines: Sequence[Line], places: Sequence[int], head: int) -> list[int]
 
 
 def _names(text: str) -> bool:
-    """Whether a text says what an amount is, and is not just a currency, brackets or figures."""
+    """文字是否說明金額是什麼，而非只是幣別、括號或數字。"""
     return not _NO_NAME.fullmatch(text) or "大寫" in text
 
 
 def _name_beside(lines: Sequence[Line], places: Sequence[int], at: int) -> str | None:
-    """What names an amount in the lines to its left: the nearest one that says something."""
+    """左側各行中為金額命名者：最近且有說明內容的那個。"""
     beside = [other for other in places if lines[other]["bbox"][2] <= lines[at]["bbox"][0] + 2
               and _same_row(lines[at], lines[other])]
     written = (_written(lines[other]) for other in sorted(beside, key=lambda other: -lines[other]["bbox"][2]))
@@ -164,8 +161,7 @@ def _name_beside(lines: Sequence[Line], places: Sequence[int], at: int) -> str |
 
 
 def _is_the_total(lines: Sequence[Line], places: Sequence[int], at: int) -> bool:
-    """Whether an amount in capitals is named as the total: by the label before it on its line, else by the nearest one
-    to its left, else by the amount or the label right above it."""
+    """大寫金額是否被稱為總額：依同行前方的標籤，否則依左側最近者，否則依正上方的金額或標籤。"""
     text = _written(lines[at])
     found = _CAPITALS.search(text)
     if not found or not _AFTER_CAPITALS.fullmatch(text[found.end():]):
@@ -184,8 +180,8 @@ def _is_the_total(lines: Sequence[Line], places: Sequence[int], at: int) -> bool
 
 
 def _items(lines: Sequence[Line], places: Sequence[int]) -> tuple[list[Finding], list[Labelled], list[int]]:
-    """The rows of an invoice under 數量, 單價 and 金額 -> (rows that do not multiply out, the sum of each row, or none
-    when one of the rows cannot be read, and what else stands under 金額: a discount, the postage, a tax)."""
+    """數量、單價、金額欄下的發票列 -> (乘不起來的列, 各列小計, 若有某列無法讀取則無, 以及金額欄下還有什麼：折扣、運
+    費、稅)。"""
     heads = [[at for at in places if name.search(_written(lines[at])) and len(_written(lines[at])) <= 8]
              for name in (_QUANTITY, _PRICE, _SUM)]
     row = next(([quantity, price, total] for quantity in heads[0] for price in heads[1] for total in heads[2]
@@ -213,7 +209,7 @@ def _items(lines: Sequence[Line], places: Sequence[int]) -> tuple[list[Finding],
             continue
         sums.append(Labelled(_written(lines[total]), whole, (beside[1],)))
         used.update((at, *beside))
-        if abs(count * each - whole) >= 1:  # a unit price is often rounded
+        if abs(count * each - whole) >= 1:  # 單價常經四捨五入
             findings.append(Finding("amounts_do_not_multiply", tuple(_written(lines[head]) for head in row),
                                     (at, *beside)))
     others = [at for at in columns[2] if at not in used and any(map(str.isdigit, _written(lines[at])))]
@@ -227,7 +223,7 @@ def _finding(code: str, *groups: Iterable[Labelled]) -> Finding:
 
 
 def of_sheet(lines: Sequence[Line], places: Sequence[int]) -> list[Finding]:
-    """What does not add up on one sheet."""
+    """單張紙上加不起來之處。"""
     findings, items, others = _items(lines, places)
     subtotals = _amounts(lines, places, _SUBTOTAL)
     taken = {part.lines for part in subtotals}
@@ -237,7 +233,7 @@ def of_sheet(lines: Sequence[Line], places: Sequence[int]) -> list[Finding]:
     values = {part.value for part in (*subtotals, *totals)}
     if items and stated and sum(part.value for part in items) not in values:
         first = min(lines[part.lines[-1]]["bbox"][1] for part in stated)
-        if not any(lines[at]["bbox"][3] <= first for at in others):  # else the total is not of the items alone
+        if not any(lines[at]["bbox"][3] <= first for at in others):  # 否則總額不只由品項構成
             findings.append(_finding("amounts_do_not_add_up", items, stated))
     if len(subtotals) == 1 and len(taxes) == 1 and totals:
         if subtotals[0].value + taxes[0].value not in {part.value for part in totals}:
@@ -251,8 +247,7 @@ def of_sheet(lines: Sequence[Line], places: Sequence[int]) -> list[Finding]:
 
 
 def between(lines: Sequence[Line], sheets: Sequence[Sequence[int]]) -> list[Finding]:
-    """What the sheets of one page state differently: the amount that was paid, and the day. Two receipts that only have
-    a total each are two purchases."""
+    """同一頁各張紙說法不同之處：已付金額與日期。兩張各只有總額的收據是兩筆消費。"""
     findings = []
     totals = [_amounts(lines, places, _TOTAL) for places in sheets]
     named = [part for part in totals if part]
@@ -276,7 +271,7 @@ def between(lines: Sequence[Line], sheets: Sequence[Sequence[int]]) -> list[Find
 
 
 def of_page(lines: Sequence[Line]) -> list[Finding]:
-    """Everything on a page that does not agree. Notes and stamps are not part of a sheet's sums."""
+    """頁面上所有不一致之處。便條與印章不屬於某張紙的加總。"""
     sheets: dict[int, list[int]] = {}
     for at, line in enumerate(lines):
         if not line.get("note") and not line.get("upward") and line.get("stamp") != "text":

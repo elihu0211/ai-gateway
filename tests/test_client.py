@@ -35,7 +35,7 @@ RESULT = {
                "chars": [{"text": c, "confidence": 0.9, "polygon": [[5, 2], [9, 2], [9, 4], [5, 4]]} for c in "230"]}],
 }
 
-SECRET = "\u865b\u69cb\u7684\u5167\u5bb9"  # stands for what a page says: it may not turn up in an error
+SECRET = "\u865b\u69cb\u7684\u5167\u5bb9"  # 代表頁面上寫的內容：不可出現在錯誤中
 
 
 def file_page(number: int, *lines: dict[str, Any], **extra: Any) -> dict[str, Any]:
@@ -50,7 +50,7 @@ def file_line(name: str, text: str, **extra: Any) -> dict[str, Any]:
 
 
 def file_answer(*pages: dict[str, Any], **extra: Any) -> dict[str, Any]:
-    """What the gateway's POST /v1/ocr answers: document.v1 and the fields of Mistral's OCR API."""
+    """閘道 POST /v1/ocr 的回應：document.v1 與 Mistral OCR API 的欄位。"""
     return {"schema": "document.v1", "id": None, "status": "completed", "model": "hybrid-ocr",
             "source": {"media_type": "application/pdf", "sha256": "00", "page_count": len(pages)},
             "pages": list(pages), "review": [], "redactions": [], "output": None, "warnings": [],
@@ -62,8 +62,8 @@ def completion(result=RESULT, finish="stop"):
 
 
 class Gateway(http.server.BaseHTTPRequestHandler):
-    """Answers from `script`, one reply per call: (status, body, headers). Without a status the body goes out as it
-    is, in place of the whole answer, and the connection closes."""
+    """依 `script` 回應，每次呼叫一個回覆：(status, body, headers)。沒有 status 時 body 原樣送出、取代整個回應，然後
+    連線關閉。"""
 
     script: list = []
     seen: list = []
@@ -88,7 +88,7 @@ class Gateway(http.server.BaseHTTPRequestHandler):
 
 
 class Elsewhere(http.server.BaseHTTPRequestHandler):
-    """Where a redirect points: not the gateway, though it answers like one. `seen` is every call that got here."""
+    """重新導向指向之處：不是閘道，但回應得像閘道。`seen` 是到達這裡的每次呼叫。"""
 
     seen: list = []
 
@@ -137,7 +137,7 @@ class Client(unittest.TestCase):
         reading = self.client.read(b"png", char_boxes=True, banned_chars="\u51c8")
         self.assertEqual((reading.text, reading.width, reading.engine, reading.truncated), ("\u91cd\u91cf230", 900, "pp-ocr", False))
         first, second = reading.lines
-        assert first.chars is not None and second.chars is not None  # asked for char_boxes
+        assert first.chars is not None and second.chars is not None  # 要求了 char_boxes
         self.assertEqual(first.bbox, (1, 2, 3, 4))
         self.assertEqual([c.text for c in first.chars], ["\u91cd", "\u91cf"])
         self.assertEqual(first.chars[0].polygon, ((1, 2), (2, 2), (2, 4), (1, 4)))
@@ -150,7 +150,7 @@ class Client(unittest.TestCase):
         self.assertTrue(self.client.read(b"png").dewarped)
         self.assertFalse(self.client.read(b"png", dewarp=False).dewarped)
         first, second = (body for _, _, body in Gateway.seen)
-        self.assertNotIn("dewarp", first)  # a gateway from before the field takes the request
+        self.assertNotIn("dewarp", first)  # 沒有這個欄位的舊版閘道仍接受要求
         self.assertIs(second["dewarp"], False)
 
     def test_boxes_that_do_not_match_the_text_are_a_broken_answer(self):
@@ -159,7 +159,7 @@ class Client(unittest.TestCase):
         Gateway.script = [(200, completion(broken), {})]
         with self.assertRaises(InvalidResponse):
             self.client.read(b"png", char_boxes=True)
-        broken["lines"][1]["chars"] = broken["lines"][0]["chars"]  # boxes of some other text
+        broken["lines"][1]["chars"] = broken["lines"][0]["chars"]  # 是別段文字的框
         Gateway.script = [(200, completion(broken), {})]
         with self.assertRaises(InvalidResponse):
             self.client.read(b"png", char_boxes=True)
@@ -220,7 +220,7 @@ class Client(unittest.TestCase):
         self.assertEqual(self.slept, [1.0, 2.0])  # backoff * 2 ** attempt * (0.5 + 0.5)
 
     def test_no_wait_is_longer_than_max_wait(self):
-        for asked in ("86400", "inf"):  # a day; and what time.sleep() refuses outright
+        for asked in ("86400", "inf"):  # 一天；以及 time.sleep() 直接拒絕的值
             Gateway.script = [self.error(429, headers={"Retry-After": asked}), (200, completion(), {})]
             self.slept.clear()
             self.client.read(b"png")
@@ -230,7 +230,7 @@ class Client(unittest.TestCase):
         Gateway.script = [self.error(429, headers={"Retry-After": "7"}), self.error(503), (200, completion(), {})]
         self.slept.clear()
         hasty.read(b"png")
-        self.assertEqual(self.slept, [5.0, 5.0])  # the gateway's 7, and the client's own 100
+        self.assertEqual(self.slept, [5.0, 5.0])  # 閘道的 7，以及用戶端自己的 100
 
     def test_a_redirect_is_refused_and_nothing_goes_where_it_points(self):
         to = {"Location": self.elsewhere + "/v1/chat/completions"}
@@ -241,16 +241,16 @@ class Client(unittest.TestCase):
                 with self.assertRaises(Rejected) as caught:
                     call()
                 self.assertEqual((caught.exception.status, len(Gateway.seen)), (status, 1))
-        # neither the key nor the header of the service token, and no reading from an address nobody configured
+        # 金鑰與 service token 的 header 都沒有，也沒有來自無人設定位址的讀取結果
         self.assertEqual((Elsewhere.seen, self.slept), ([], []))
 
     def test_a_refused_redirect_names_the_host_and_nothing_else_of_the_address(self):
         token = "a-token-of-the-proxy"
         for status, address, said in (
                 (307, f"https://someone:{token}@sign-in.test/login?meta={token}", "redirect (307 to sign-in.test)"),
-                # urllib follows http, https and ftp only, and its own error quotes any other address in full
+                # urllib 只跟隨 http、https 與 ftp，其自身錯誤會完整引用任何其他位址
                 (302, f"app://sign-in.test/login?meta={token}", "redirect (302 to sign-in.test)"),
-                (302, f"http://[sign-in.test/login?meta={token}", "redirect (302)")):  # no address at all
+                (302, f"http://[sign-in.test/login?meta={token}", "redirect (302)")):  # 根本不是位址
             with self.subTest(address=address):
                 Gateway.script = [(status, b"<html>", {"Location": address})]
                 with self.assertRaises(Rejected) as caught:
@@ -295,7 +295,7 @@ class Client(unittest.TestCase):
             self.assertEqual(len(Gateway.seen), 1, status)
 
     def test_an_error_says_its_status_even_without_a_word_of_why(self):
-        # Cloudflare's own page: not the JSON of the gateway, and "<none>" for a reason
+        # Cloudflare 自己的頁面：不是閘道的 JSON，原因是 "<none>"
         Gateway.script = [(None, b"HTTP/1.1 530 <none>\r\nContent-Length: 6\r\n\r\n<html>", {})] * 3
         with self.assertRaises(Unavailable) as caught:
             self.client.read(b"png")
@@ -313,7 +313,7 @@ class Client(unittest.TestCase):
         self.assertEqual(len(self.slept), 1)
 
     def test_an_answer_cut_off_on_its_way_is_no_answer(self):
-        cut = (b"HTTP/1.0 200 OK\r\nContent-Length: 500\r\n\r\n" + b'{"choices"',  # less than it promised
+        cut = (b"HTTP/1.0 200 OK\r\nContent-Length: 500\r\n\r\n" + b'{"choices"',  # 比宣告的少
                b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n40\r\n" + b'{"choices"',
                b"not HTTP at all\r\n\r\n")
         for raw in cut:
@@ -323,9 +323,9 @@ class Client(unittest.TestCase):
                 with self.assertRaises(Unavailable) as caught:
                     self.client.read(b"png")
                 self.assertIsNone(caught.exception.status)
-                self.assertEqual((len(Gateway.seen), len(self.slept)), (3, 2))  # asked again, like with no connection
+                self.assertEqual((len(Gateway.seen), len(self.slept)), (3, 2))  # 再要求一次，如同無法連線
         Gateway.script = [(None, cut[0], {}), (200, file_answer(file_page(1)), {})]
-        self.assertEqual(len(self.client.read_file(b"%PDF-").pages), 1)  # and the next try can be the one that works
+        self.assertEqual(len(self.client.read_file(b"%PDF-").pages), 1)  # 下一次嘗試可能就成功
 
     def test_a_network_that_fails_while_the_answer_is_read_is_no_answer(self):
         class Reply:
@@ -336,7 +336,7 @@ class Client(unittest.TestCase):
                 return None
 
             def read(self):
-                raise OSError(errno.ENETDOWN, "Network is down")  # not a ConnectionError, and outside of URLError
+                raise OSError(errno.ENETDOWN, "Network is down")  # 不是 ConnectionError，且在 URLError 之外
 
         with mock.patch.object(self.client.opener, "open", return_value=Reply()), self.assertRaises(Unavailable):
             self.client.read(b"png")
@@ -360,7 +360,7 @@ class Client(unittest.TestCase):
         (path, headers, pdf), (_, _, image) = Gateway.seen
         self.assertEqual(path, "/v1/ocr")
         self.assertEqual((headers["authorization"], headers["cf-access-client-id"]), ("Bearer key", "id"))
-        # older gateways drop an option outside of extra_body without a word
+        # 舊版閘道會默默丟掉 extra_body 以外的選項
         self.assertEqual(pdf, {"model": "pp-ocr", "extra_body": {"task": "markdown", "dpi": 300}, "document": {
             "type": "document_url",
             "document_url": "data:application/pdf;base64," + base64.b64encode(b"%PDF-").decode()}})
@@ -410,7 +410,7 @@ class Client(unittest.TestCase):
                     DocumentLine("230", 0.9, (1, 2, 3, 4), True, ("230", "280"), "review"),), False)),
                 (single, "text", Page(1, 100, 50, 0, "230", (DocumentLine("230", 0.9, (1, 2, 3, 4), False, ()),), False)),
                 (full, "text", Page(1, 100, 50, 0, "1", (), True)),
-                ({**full, "text": '{"fields": []}'}, "kv", Page(1, 100, 50, 0, "", (), True))):  # kv has no text
+                ({**full, "text": '{"fields": []}'}, "kv", Page(1, 100, 50, 0, "", (), True))):  # kv 沒有文字
             Gateway.script = [(200, document.ocr([result], "application/pdf", b"%PDF-", task), {})]
             self.assertEqual(self.client.read_file(b"%PDF-", task=task), Document(result["engine"], (page,)))
 
@@ -495,14 +495,14 @@ extendedKeyUsage = clientAuth
 
 
 def authority(folder: pathlib.Path, name: str) -> tuple[pathlib.Path, pathlib.Path]:
-    """A root of its own and a certificate for 127.0.0.1 signed by it: (root, certificate with its key)."""
+    """自有根憑證，以及由它簽發的 127.0.0.1 憑證：(root, certificate with its key)。"""
     def openssl(*args: str) -> None:
         subprocess.run(["openssl", *args], cwd=folder, check=True, capture_output=True)
 
     (folder / "openssl.cnf").write_text(EXTENSIONS)
     for who in ("root", "server"):
         openssl("ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", f"{name}-{who}.key")
-    # -sha256: the openssl of macOS still signs with SHA-1 unless told otherwise, and Python refuses that
+    # -sha256：macOS 的 openssl 除非另行指定仍以 SHA-1 簽章，而 Python 會拒絕
     openssl("req", "-x509", "-new", "-sha256", "-config", "openssl.cnf", "-extensions", "root", "-key", f"{name}-root.key",
             "-subj", f"/CN={name} root", "-days", "2", "-out", f"{name}-root.pem")
     openssl("req", "-new", "-config", "openssl.cnf", "-key", f"{name}-server.key", "-subj", f"/CN={name} server",
@@ -516,7 +516,7 @@ def authority(folder: pathlib.Path, name: str) -> tuple[pathlib.Path, pathlib.Pa
 
 
 def caller(folder: pathlib.Path, ca: str, name: str) -> tuple[pathlib.Path, pathlib.Path]:
-    """A certificate for a caller, signed by the root `ca` that authority() made in `folder`: (certificate, key)."""
+    """呼叫端憑證，由 authority() 在 `folder` 建立的根 `ca` 簽發：(certificate, key)。"""
     def openssl(*args: str) -> None:
         subprocess.run(["openssl", *args], cwd=folder, check=True, capture_output=True)
 
@@ -528,10 +528,10 @@ def caller(folder: pathlib.Path, ca: str, name: str) -> tuple[pathlib.Path, path
 
 
 def serve(case: type[unittest.TestCase], certificate: pathlib.Path, callers: pathlib.Path | None = None) -> str:
-    """The address of a Gateway behind that certificate, up until the tests of `case` are done. With `callers`, a
-    root, it answers only who shows a certificate signed by it."""
+    """位於該憑證之後的 Gateway 位址，維持到 `case` 的測試結束。有 `callers`（一個根憑證）時，只回應出示由它簽發憑證
+    者。"""
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
-    server.handle_error = lambda request, client_address: None  # a refused handshake is what is tested
+    server.handle_error = lambda request, client_address: None  # 測試的就是被拒絕的交握
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(certificate)
@@ -546,8 +546,7 @@ def serve(case: type[unittest.TestCase], certificate: pathlib.Path, callers: pat
 
 
 class Tls(unittest.TestCase):
-    """The gateway behind its own authority, and a firewall that answers in its place with a certificate of the
-    company's authority. SSL_CERT_FILE stands for the certificates the computer trusts."""
+    """位於自有憑證機構之後的閘道，以及用公司憑證機構的憑證代它回應的防火牆。SSL_CERT_FILE 代表電腦信任的憑證。"""
 
     @classmethod
     def setUpClass(cls):
@@ -562,7 +561,7 @@ class Tls(unittest.TestCase):
         self.slept = []
 
     def read(self, url, trusted, **options):
-        # a client loads the certificates the computer trusts when it is made, so it is made in here
+        # 用戶端在建立時載入電腦信任的憑證，所以在這裡建立
         with mock.patch.dict(os.environ, {"SSL_CERT_FILE": str(trusted)}):
             return OcrClient(url, "key", timeout=5, max_retries=2, sleep=self.slept.append, **options).read(b"png")
 
@@ -577,7 +576,7 @@ class Tls(unittest.TestCase):
         with self.assertRaises(Untrusted) as caught:
             self.read(self.firewall, self.company, ca_file=self.root)
         self.assertIsNone(caught.exception.status)
-        self.assertEqual((Gateway.seen, self.slept), ([], []))  # neither key nor page was sent, and no retry
+        self.assertEqual((Gateway.seen, self.slept), ([], []))  # 金鑰與頁面都沒送出，也沒有重試
 
     def test_an_unknown_root_is_untrusted_not_unavailable(self):
         with self.assertRaises(Untrusted):
@@ -590,7 +589,7 @@ class Tls(unittest.TestCase):
 
 
 class ClientCertificates(unittest.TestCase):
-    """A gateway that answers only callers with a certificate of its client authority (mutual TLS)."""
+    """只回應持有其用戶端憑證機構所簽憑證之呼叫端的閘道（mutual TLS）。"""
 
     @classmethod
     def setUpClass(cls):
@@ -618,7 +617,7 @@ class ClientCertificates(unittest.TestCase):
         with self.assertRaises(Unauthorized) as caught:
             self.read(**options)
         self.assertIn("client certificate", str(caught.exception))
-        self.assertEqual((caught.exception.status, Gateway.seen, self.slept), (None, [], []))  # and no retry
+        self.assertEqual((caught.exception.status, Gateway.seen, self.slept), (None, [], []))  # 也沒有重試
 
     def test_a_certificate_of_the_client_authority_is_let_in(self):
         self.assertEqual(self.read(client_cert=self.certificate, client_key=self.key).text, RESULT["text"])
@@ -633,14 +632,14 @@ class ClientCertificates(unittest.TestCase):
         self.refused(client_cert=self.stranger[0], client_key=self.stranger[1])
 
     def test_the_reason_is_not_lost_with_a_large_page(self):
-        # the gateway closes while the page is still on its way, and what it said goes with the connection
+        # 閘道在頁面仍在傳送時就關閉，它說的話隨連線一起消失
         with self.assertRaises(Unauthorized):
             OcrClient(self.gateway, "key", timeout=5, max_retries=2, sleep=self.slept.append,
                       ca_file=self.root).read(b"x" * 8_000_000)
         self.assertEqual((Gateway.seen, self.slept), ([], []))
 
     def test_the_reason_is_not_lost_when_the_gateway_is_faster(self):
-        # it has closed before the first byte of the request, which is what happens now and then on a busy computer
+        # 它在要求的第一個位元組之前就已關閉，忙碌的電腦上偶爾會發生
         connect = http.client.HTTPSConnection.connect
 
         def late(connection):
@@ -661,7 +660,7 @@ class ClientCertificates(unittest.TestCase):
 
         with mock.patch.object(http.client.HTTPSConnection, "send", breaks), mock.patch.object(ocr, "ALERT_WAIT", 0.1):
             self.assertEqual(self.read(client_cert=self.both).text, RESULT["text"])
-        self.assertEqual((len(Gateway.seen), len(self.slept)), (1, 2))  # the questions in between sent nothing
+        self.assertEqual((len(Gateway.seen), len(self.slept)), (1, 2))  # 中間的詢問什麼都沒送
 
     def test_a_certificate_without_tls_is_refused(self):
         with self.assertRaises(ValueError):

@@ -22,7 +22,7 @@ def line(text, x0, y0, x1, y1, **more):
 
 
 def ruled(rows):
-    """A white page with ruled cells; rows are lists of column edges, one list per 40 px row."""
+    """有框線儲存格的白頁；rows 是欄邊清單的清單，每 40 px 列一個清單。"""
     image = np.full((40 * len(rows) + 40, 340, 3), 255, np.uint8)
     for r, edges in enumerate(rows):
         for left, right in zip(edges, edges[1:]):
@@ -68,13 +68,13 @@ class TableModel(unittest.TestCase):
 
 
 def unread(crops):
-    """A line reader that can make nothing of any line, whichever way: the classifier's word stands."""
+    """不論哪個方向都讀不出任何行的行讀取器：以分類器的說法為準。"""
     return [LineRead()] * len(crops)
 
 
 class Direction(unittest.TestCase):
     def turn(self, *scores, boxes=3):
-        """`scores`: of the whole page, and of its text when the classifier is asked again."""
+        """`scores`：整頁的，以及再次詢問分類器時其文字部分的。"""
         session = mock.Mock()
         session.get_inputs.return_value = [mock.Mock()]
         session.run.side_effect = [[np.array([each], np.float32)] for each in scores]
@@ -103,8 +103,7 @@ class Direction(unittest.TestCase):
         self.assertEqual(self.turn([0.0, 0.95, 0.05, 0.0], boxes=2), 0)
 
     def turn_of(self, boxes):
-        """A large page whose text boxes are `boxes`; the classifier can tell only from a part of it that is not
-        mostly empty paper, and then says that the page stands upside down."""
+        """大頁面，文字框為 `boxes`；分類器只能從非大部分空白紙的部分判斷，並回答頁面是顛倒的。"""
         lines = [np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], np.float32) for x0, y0, x1, y1 in boxes]
         with mock.patch.object(orientation, "cpu_session"):
             model = orientation.Orientation(pathlib.Path("."), 1, lambda image: lines, unread)
@@ -122,7 +121,7 @@ class Direction(unittest.TestCase):
         self.assertEqual(self.turn_of(card + [(960, 480, 975, 540)]), 180)
 
     def test_the_lines_overrule_a_classifier_that_is_sure_and_wrong(self):
-        """A line here is black in its first half; the reader is sure of one that comes to it that way round."""
+        """這裡的行前半是黑色；讀取器只對以此方向送來的行有把握。"""
         def reader(crops):
             return [LineRead("ab", (0.99, 0.99)) if np.median(crop[:, :crop.shape[1] // 2]) < 90
                     else LineRead("x", (0.4,)) for crop in crops]
@@ -143,9 +142,8 @@ class Direction(unittest.TestCase):
 
     @staticmethod
     def aslant(tilt, quarters=0, apart=50):
-        """A photographed page of print that lies `tilt` degrees aslant, turned `quarters` times counterclockwise, and
-        its text boxes. A square above the first line marks where the reading starts. Lines this far `apart` are one
-        block of text, or each on its own."""
+        """傾斜 `tilt` 度、逆時針轉 `quarters` 次的拍照印刷頁及其文字框。第一行上方的方塊標示閱讀起點。行距為 `apart`
+        時是同一段文字，否則各自獨立。"""
         boxes = [(200, 190, 230, 220)] + [(200, 250 + apart * at, 600, 270 + apart * at) for at in range(5)]
         image = np.full((800, 800, 3), 255, np.uint8)
         for x0, y0, x1, y1 in boxes:
@@ -159,8 +157,7 @@ class Direction(unittest.TestCase):
         return np.ascontiguousarray(np.rot90(image, quarters)), [line.astype(np.float32) for line in lines]
 
     def turn_of_a_tilted_page(self, tilt, quarters):
-        """By a classifier that does what the real one did: it knows only lines that run along the sides of what it is
-        given, and is sure that anything tilted stands on its head."""
+        """行為與真實分類器相同的分類器：它只認得沿所給影像邊方向走的行，且確信任何歪斜的東西是倒立的。"""
         def classifier(image):
             ink = (image[:, :, 0] < 128).astype(np.uint8)
             parts = cv2.connectedComponentsWithStats(ink)[2][1:]
@@ -169,7 +166,7 @@ class Direction(unittest.TestCase):
             square = min(parts, key=lambda part: part[4])
             rows = [part for part in parts if part[4] > square[4]]
             lying = all(part[2] > part[3] for part in rows)
-            side = 1 if lying else 0  # the square stands before the first line: above it, or left of it when sideways
+            side = 1 if lying else 0  # 方塊在第一行之前：在其上方，側轉時在其左
             before = square[side] < np.mean([part[side] for part in rows])
             return np.eye(4)[(0 if before else 2) if lying else (3 if before else 1)]
 
@@ -189,7 +186,7 @@ class Direction(unittest.TestCase):
         image, lines = self.aslant(20, apart=90)
         with mock.patch.object(orientation, "cpu_session"):
             model = orientation.Orientation(pathlib.Path("."), 1, lambda image: lines, unread)
-        # sure that the whole canvas, which is larger than the picture, stands on its head, and that its text does not
+        # 確信比圖片大的整個畫布是倒立的，而其文字不是
         setattr(model, "scores", lambda seen: np.eye(4)[2 if min(seen.shape[:2]) > 800 else 0])
         self.assertEqual(model.page_turn(image), 0)
 
@@ -203,7 +200,7 @@ class Direction(unittest.TestCase):
         self.assertIs(orientation.level(image, lines)[0], image)
 
     def judged(self, boxes, whole, of_text):
-        """A large page on which the classifier says `whole` about all of it and `of_text` about a part."""
+        """大頁面，分類器對整頁回答 `whole`、對部分回答 `of_text`。"""
         lines = [np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], np.float32) for x0, y0, x1, y1 in boxes]
         with mock.patch.object(orientation, "cpu_session"):
             model = orientation.Orientation(pathlib.Path("."), 1, lambda image: lines, unread)
@@ -224,7 +221,7 @@ class Direction(unittest.TestCase):
         with mock.patch.object(orientation, "cpu_session"):
             model = orientation.Orientation(pathlib.Path("."), 1, reader=unread, detector=lambda image: [
                 np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], np.float32) for x0, y0, x1, y1 in lines])
-        # sure only once the far mark is left out, which makes the part lower than 800
+        # 排除遠處標記後才有把握，使該部分低於 800
         setattr(model, "scores", lambda image: np.array(
             [0.0, 0.0, 0.0, 0.9] if image.shape[0] < 800 else [0.3, 0.3, 0.3, 0.1]))
         self.assertEqual(model.page_turn(np.zeros((1000, 1000, 3), np.uint8)), 0)
@@ -242,8 +239,8 @@ class Page(unittest.TestCase):
             seen.append(image.shape[:2])
             return [Region("paragraph_title", 0.9, (10, 10, 90, 30), 1), Region("text", 0.9, (10, 40, 90, 60), 2)]
 
-        setattr(structure, "layout", layout)  # a plain function stands in for the model
-        # sent sideways: 100 wide, 200 tall; upright it is 200 wide, 100 tall
+        setattr(structure, "layout", layout)  # 以普通函式代替模型
+        # 側著送出：寬 100、高 200；扶正後寬 200、高 100
         back = np.linalg.inv(quarter_turn(90, 100, 200))
         result = {"rotation": 90, "lines": [
             {"text": "標題", "bbox": move([12, 12, 80, 28], back)},
@@ -264,8 +261,8 @@ class Page(unittest.TestCase):
 
         setattr(structure, "layout", layout)
         image = np.full((200, 300, 3), 250, np.uint8)
-        image[:100, :100] = 90  # the upper sheet
-        image[150:180, 200:280] = (150, 230, 210)  # the note
+        image[:100, :100] = 90  # 上面那張
+        image[150:180, 200:280] = (150, 230, 210)  # 便條
         corners = lambda x0, y0, x1, y1: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]  # noqa: E731
         result = {"sheets": [{"sheet": 2, "polygon": corners(0, 0, 100, 100)}],
                   "notes": [{"note": 1, "polygon": corners(200, 150, 280, 180)}],
@@ -285,7 +282,7 @@ class Page(unittest.TestCase):
         setattr(structure, "layout", lambda image: [])
         corners = lambda x0, y0, x1, y1: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]  # noqa: E731
         image = np.full((1000, 800, 3), 250, np.uint8)
-        image[700:880, 500:780] = (235, 170, 190)  # a pink note
+        image[700:880, 500:780] = (235, 170, 190)  # 粉紅色便條
         for centre, ink in (((640, 200), RED), ((300, 800), BLUE), ((640, 790), RED)):
             image = stamp(image, centre, ink)
         result = {"rotation": 0, "sheets": [{"sheet": 2, "polygon": corners(500, 60, 790, 400)}],

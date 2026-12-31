@@ -198,12 +198,6 @@ jobs:
           [ "$(db "select count(*) from \"LiteLLM_SpendLogs\" row where row::text like '%cannot decode%'")" = 0 ]
       - name: Backup
         run: scripts/backup.sh
-      - name: The monitor finds nothing wrong
-        run: |
-          key="$(scripts/documents-key.sh new ci-monitor)"
-          echo "::add-mask::$key"
-          security add-generic-password -a "$USER" -s MONITOR_API_KEY -w "$key"
-          MONITOR_MIN_FREE_GB=1 scripts/monitor.sh
       - name: Logs
         if: failure()
         run: |

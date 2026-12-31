@@ -47,54 +47,7 @@ OCR_API_KEY=unused OCR_BASE_URL=http://127.0.0.1:8001/v1 uv run --project servic
 uv run --project services/ocr python services/ocr/comparison/golden.py --models hybrid-ocr,pp-ocr,paddleocr-vl,uzhi-ocr
 ```
 
-自動檢查與通知見[告警](#告警)。
-
-## 告警
-
-`monitor` 工作每 15 分鐘（`MONITOR_MINUTES`）執行一次 `scripts/monitor.sh`，把成功或失敗回報給外部的心跳服務。心跳停了也會通知，所以斷電、當機、沒登入都抓得到。下列任一項不成立就回報失敗：
-
-- `healthcheck.sh` 通過：閘道 readiness、各服務 `/health`、每個引擎實際辨識一次。
-- 放了監控金鑰時，經閘道用它辨識一次（呼叫端實際走的路）。
-- GPU 推論行程沒有停掉（OCR `/health` 的 `inference`）。停掉時服務照常回應，但改用 CPU，慢很多。
-- 磁碟剩餘不少於 `MONITOR_MIN_FREE_GB`（20 GB）。
-- 26 小時內有資料庫備份。
-- 開著自動更新時，上一次更新沒有失敗或中斷。
-
-更新、安裝與重啟指令執行期間不回報；重啟後模型還沒載完就輪到檢查時，可能回報一次失敗。哪一項沒過寫在 `~/Library/Logs/macos-ai-gateway/monitor.log`，送出去的只有成功或失敗。佇列滿到冒煙測試收到 429 也算失敗。
-
-### 開啟
-
-1. 在心跳服務建一個檢查，取得它的網址。腳本照 [Healthchecks](https://healthchecks.io/docs/signaling_failures/) 的慣例：成功呼叫網址，失敗呼叫 `網址/fail`。週期設 15 分鐘，寬限 30 分鐘，通知方式設成你會看到的信箱或通訊軟體。
-2. 網址拿得到就能冒充這台伺服器回報，所以放 Keychain（透過 SSH 時先 `security unlock-keychain`）：
-
-```bash
-read -rs "URL?HEARTBEAT_URL: " && echo && printf 'add-generic-password -a "%s" -s HEARTBEAT_URL -U -w "%s"\n' "$USER" "$URL" | security -i; unset URL
-```
-
-3. 重裝服務（會中斷片刻）。Keychain 裡有網址時才會裝 `monitor` 工作：
-
-```bash
-scripts/service.sh install
-```
-
-4. 給監控一把自己的虛擬金鑰：在管理介面 **Virtual Keys** 建一把，**Models** 只選 `apple-vision`，存進 Keychain。沒放就略過經閘道的檢查：
-
-```bash
-read -rs "KEY?MONITOR_API_KEY: " && echo && printf 'add-generic-password -a "%s" -s MONITOR_API_KEY -U -w "%s"\n' "$USER" "$KEY" | security -i; unset KEY
-```
-
-5. 立刻跑一次，確認心跳服務收到：
-
-```bash
-scripts/monitor.sh
-```
-
-### 從外面看
-
-`monitor` 在伺服器上，看不到對外的路是否通。另外在機器外設兩項：
-
-- HTTP 監控打公開的 `/health/liveliness`。它不含資料庫。
-- 用 Cloudflare Tunnel 時，在 Cloudflare 的 Notifications 開 [Tunnel Health Alert](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/monitor-tunnels/notifications/)。
+這裡沒有任何告警。用外部監控盯公開的 `/health/liveliness`；它不含資料庫，資料庫的狀態看伺服器本機的 `/health/readiness`。並不時確認有新的備份檔。
 
 ## 更新
 
@@ -243,7 +196,7 @@ OCR 組不用啟動服務：
 
 ### 看結果
 
-`scripts/service.sh status` 的 `last automatic update` 是最近一次的結果，完整過程在 `~/Library/Logs/macos-ai-gateway/update.log`。開了[告警](#告警)，失敗會通知；沒開就要自己看。
+`scripts/service.sh status` 的 `last automatic update` 是最近一次的結果，完整過程在 `~/Library/Logs/macos-ai-gateway/update.log`。失敗時沒有通知，要自己看。
 
 | 訊息 | 意思 | 怎麼辦 |
 | :--- | :--- | :--- |

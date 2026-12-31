@@ -173,10 +173,9 @@ flowchart TB
       S["one per service<br/>ocr, redact, mlx-ocr"]
       B["backup<br/>daily 03:30"]
       U["update, optional<br/>daily 04:30"]
-      M["monitor, optional<br/>every 15 minutes"]
     end
     DB[("PostgreSQL<br/>brew services")]
-    K["Login Keychain<br/>secrets"]
+    K["Login Keychain<br/>four secrets"]
     F["models/, logs/, backups/"]
     H["GPU (Metal)<br/>Neural Engine"]
   end
@@ -189,7 +188,6 @@ flowchart TB
   G --> S
   G --> DB
   B --> DB
-  M -->|"success or failure"| HB["External heartbeat"]
   G --> K
   S --> F
   S --> H

@@ -187,6 +187,38 @@ def ruled_tables(image: np.ndarray, text_height: float) -> list[list[tuple]]:
     return [table for table in tables if len(table) > 1 and _fills(table, 0.75)]
 
 
+def split_at_rules(polygon: np.ndarray, tables: list[list[tuple]]) -> list[np.ndarray]:
+    """橫跨相鄰兩個儲存格的橫行多邊形（左上、右上、右下、左下） -> 每格一段；其他原樣回傳。偵測器常把隔著欄線的兩格框
+    成一行，辨字讀成沒有空白的一串，之後誰也分不開。
+
+    只切在表格內部的欄線：兩側各是一個儲存格，且兩段都容得下字。合併儲存格裡沒有欄線，跨欄標題保持完整。"""
+    top_left, top_right, bottom_right, bottom_left = polygon
+    left, right = float(min(top_left[0], bottom_left[0])), float(max(top_right[0], bottom_right[0]))
+    height = float(np.linalg.norm(bottom_left - top_left))
+    if right - left <= 1.5 * height:  # 直欄或單字
+        return [polygon]
+    middle = float(polygon[:, 1].mean())
+    across = [cell for table in tables for cell in table if cell[1] < middle < cell[3]]
+    least = height * 0.6  # 窄於此的一段是偵測框外擴壓過欄線，不是另一格的字
+    cuts: list[tuple[float, float]] = []  # 各欄線的 (左格右緣, 右格左緣)
+    for before, after in sorted((a, b) for a in across for b in across if 0 <= b[0] - a[2] <= least):
+        start = cuts[-1][1] if cuts else left
+        if before[2] - start >= least and right - after[0] >= least:
+            cuts.append((before[2], after[0]))
+    if not cuts:
+        return [polygon]
+
+    def at(x: float) -> tuple[np.ndarray, np.ndarray]:
+        """上下兩邊在水平位置 x 的點。"""
+        return tuple(first + (second - first) * np.clip((x - first[0]) / (second[0] - first[0]), 0, 1)
+                     for first, second in ((top_left, top_right), (bottom_left, bottom_right)))
+
+    starts = [(top_left, bottom_left), *(at(after) for _, after in cuts)]
+    ends = [*(at(before) for before, _ in cuts), (top_right, bottom_right)]
+    return [np.array([top, end_top, end_bottom, bottom], polygon.dtype)
+            for (top, bottom), (end_top, end_bottom) in zip(starts, ends)]
+
+
 def _fills(cells: list[tuple], share: float = 0.85) -> bool:
     """儲存格是否覆蓋其跨越的格網？有部分開放時，那裡的內容不屬於任何儲存格。"""
     width = max(c[2] for c in cells) - min(c[0] for c in cells)

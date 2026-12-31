@@ -28,7 +28,7 @@ from pipeline.preprocess import PageContext, PreparedPage, prepare
 from pipeline.preprocess.stages.geometry import closer, line_height, quarter_turn, straighter
 from pipeline.regions import Regions
 from pipeline.reread import reread
-from pipeline.structure import ruled_tables
+from pipeline.structure import ruled_tables, split_at_rules
 from recognizers import ppocr_v6_reader
 from recognizers.base import LineRead, ReadOptions
 
@@ -56,6 +56,7 @@ class Segmented:
     regions: Regions  # 壓在頁面上的紙張與便條
     plain: tuple[np.ndarray, np.ndarray]  # 頁面，以及去除其上物品的頁面
     lifted: tuple[np.ndarray, np.ndarray]  # 同樣兩者但去掉紅色印章墨跡
+    tables: list = field(default_factory=list)  # 頁面上各表格的儲存格
     polygons: list[np.ndarray] = field(default_factory=list)
     crops: list[np.ndarray] = field(default_factory=list)
     vertical: list[bool] = field(default_factory=list)
@@ -255,10 +256,14 @@ class DualReadEngine:
     def _segment(self, image: np.ndarray, turn: int, upright: PreparedPage | None, lone: bool = False) -> Segmented:
         """對單張原樣照片執行 segment()，偏離正立 `turn` 度。"""
         page, regions, detect, lines = self.prepared(image, turn, _page=upright, lone=lone)
-        lifted, *found = stamps.separate(page.image, lines, detect, roi=not regions)
+        lifted, polygons, parts = stamps.separate(page.image, lines, detect, roi=not regions)
         segmented = Segmented(page, turn, regions, (page.image, regions.lowest(page.image)), (lifted, regions.lowest(lifted)))
-        for polygon, part in zip(*found):
-            segmented.add(polygon, part)
+        if polygons:
+            height = np.median([np.linalg.norm(polygon[3] - polygon[0]) for polygon in polygons])
+            segmented.tables = ruled_tables(page.image, float(height))
+        for polygon, part in zip(polygons, parts):
+            for piece in split_at_rules(polygon, segmented.tables):
+                segmented.add(piece, part)
         segmented.upward = self._run_up(segmented.crops, segmented.vertical)
         for at in np.flatnonzero(segmented.upward):
             # 其左下角是文字的左上角：每個讀取器拿到的都是照閱讀方向的行
@@ -362,11 +367,7 @@ class DualReadEngine:
     @staticmethod
     def _finish(segmented: Segmented, lines: list[dict], shape: tuple[int, ...]) -> list[dict]:
         """在拉直頁面上的閱讀順序，座標在原始影像上。"""
-        tables: list = []
-        if lines:
-            heights = sorted(line["bbox"][3] - line["bbox"][1] for line in lines)
-            tables = ruled_tables(segmented.page.image, heights[len(heights) // 2])
-        lines = page_order(lines, tables)
+        lines = page_order(lines, segmented.tables)
         limit = np.array([shape[1], shape[0]])
         flattened = segmented.page.warp is not None
         for line in lines:

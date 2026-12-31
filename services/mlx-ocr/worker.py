@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import io
 import os
 import tempfile
+import threading
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -49,6 +51,8 @@ MAX_PIXELS = settings.mlx_ocr_max_megapixels * 1_000_000
 # 每頁耗時為 2.3 倍，GPU 記憶體峰值多 0.1 GB（M4 Pro），因重複自身而撞到 MLX_OCR_MAX_TOKENS 的回答
 # 更多（105 頁中 18 頁，原為 10 頁）。
 PADDLE_MAX_PIXELS = 2_822_400
+# 重複同一段到這麼長、這麼多次就是失控；每生成 LOOP_EVERY 個 token 查一次
+LOOP_CHARS, LOOP_TIMES, LOOP_EVERY = 400, 8, 32
 TASKS = ("text", "markdown", "table")
 MAX_BODY = settings.mlx_ocr_max_body_mb * MB
 MAX_TOKENS = settings.mlx_ocr_max_tokens
@@ -178,20 +182,46 @@ def _ensure_loaded(model_name: str) -> tuple[Any, Any, Any]:
     return _loaded_state[model_name]
 
 
-def _run_mlx(image: Image.Image, model_name: str, prompt_text: str, max_tokens: int) -> tuple[str, bool]:
-    """（文字, 是否在 max_tokens 停下而可能被截斷）"""
-    from mlx_vlm import generate
+def _looping(text: str) -> bool:
+    """回答的尾端是否一直重複同一段。長度與次數都要夠：表格裡的空格子與目次的點線也會重複，但沒有這麼長。
+    在題庫存下的 2248 個回答上量過：判為重複的 44 個錯字率都超過 50 %，標準答案沒有一篇被判到。"""
+    tail = text[-4000:]
+    for period in range(1, min(300, len(tail) // LOOP_TIMES) + 1):
+        span = max(LOOP_TIMES * period, LOOP_CHARS)
+        if len(tail) >= span and tail[-span:-period] == tail[-span + period:]:
+            return True
+    return False
+
+
+def _run_mlx(image: Image.Image, model_name: str, prompt_text: str, max_tokens: int,
+             stop: threading.Event | None = None) -> tuple[str, bool]:
+    """（文字, 是否在 max_tokens 停下而可能被截斷）。模型開始重複自己、超過時間或 `stop` 被設定時中止生成，不回傳半篇。"""
+    from mlx_vlm import stream_generate
     from mlx_vlm.prompt_utils import apply_chat_template
 
     model, processor, config = _ensure_loaded(model_name)
     prompt = cast(str, apply_chat_template(processor, config, prompt_text, num_images=1))
+    deadline = time.monotonic() + settings.mlx_ocr_job_timeout
     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
         tmp_path = tmp.name
     try:
         image.save(tmp_path, format="PNG")
-        out = generate(model, processor, prompt, [tmp_path], max_tokens=max_tokens, temperature=0.0, verbose=False)
-        text = out.text if hasattr(out, "text") else str(out)
-        return text, getattr(out, "finish_reason", None) == "length"
+        text, cut, pieces = "", False, stream_generate(model, processor, prompt, [tmp_path], max_tokens=max_tokens,
+                                                       temperature=0.0)
+        with contextlib.closing(pieces):
+            for count, piece in enumerate(pieces, 1):
+                text += piece.text
+                cut = piece.finish_reason == "length"
+                if stop is not None and stop.is_set():
+                    raise Abandoned
+                if time.monotonic() > deadline:
+                    raise Rejected(408, "the model did not finish this page in time")
+                if count % LOOP_EVERY == 0 and _looping(text):
+                    raise Rejected(422, "the model could not read this page: its answer kept repeating")
+        if _looping(text):
+            raise Rejected(422, "the model could not read this page: its answer kept repeating")
+        clean = getattr(processor, "clean_output", None)
+        return clean(text) if callable(clean) else text, cut
     finally:
         try:
             os.unlink(tmp_path)
@@ -233,7 +263,16 @@ async def _infer(
         async with _gpu_lock.hold(tenant=tenant, priority=priority, max_wait=settings.mlx_ocr_queue_max_wait):
             if await request.is_disconnected():  # 等待中放棄了：GPU 留給下一個
                 raise Abandoned
-            text, cut = await asyncio.to_thread(_run_mlx, image, model_name, prompt_text, limit)
+            stop = threading.Event()
+            reading = asyncio.create_task(asyncio.to_thread(_run_mlx, image, model_name, prompt_text, limit, stop))
+            try:
+                while not (await asyncio.wait({reading}, timeout=0.5))[0]:
+                    if await request.is_disconnected():  # 放棄的呼叫端不該繼續占著 GPU
+                        stop.set()
+            finally:
+                stop.set()
+                await asyncio.wait({reading})  # GPU 鎖要等生成真的停下才放
+            text, cut = reading.result()
         elapsed = time.perf_counter() - started
         lane.record(elapsed)
     return text, cut, round(elapsed, 3)

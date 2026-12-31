@@ -14,6 +14,8 @@
 
 整頁文件本身有文字層時，直接取字，不要送 OCR。
 
+視覺語言模型（`paddleocr-vl`、`uzhi-ocr`）偶爾會不斷重複同一段。服務邊生成邊檢查：重複到失控回 `422`，超過 `MLX_OCR_JOB_TIMEOUT` 回 `408`，都不回傳半篇文字；呼叫端離開就停止生成。`auto-ocr` 收到這些錯誤會退回 `pp-ocr`。兩個模型第一次使用才載入、之後常駐，合計約 4 GB，生成時峰值約 5.3 GB（M4 Pro，查證於 2026-12）。
+
 ## `task`
 
 | `task` | `hybrid-ocr` | `pp-ocr` | `sikadeer-ocr` |

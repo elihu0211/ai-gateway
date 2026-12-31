@@ -20,6 +20,15 @@ for p in (str(ROOT / "lib"), str(SERVICE_DIR)):
 import worker  # noqa: E402
 
 
+def _answers(pieces: list[str], reason: str | None):
+    """替身的 stream_generate：逐段給出回答，最後一段帶結束原因。"""
+    def stream(*args: object, **more: object):
+        for at, text in enumerate(pieces, 1):
+            yield types.SimpleNamespace(text=text, finish_reason=reason if at == len(pieces) else None)
+
+    return stream
+
+
 def _png_data_uri() -> str:
     buf = io.BytesIO()
     Image.new("RGB", (64, 64), (255, 255, 255)).save(buf, format="PNG")
@@ -102,14 +111,35 @@ class MlxOcrServiceTests(unittest.TestCase):
         asked = {"model": "paddleocr-vl",
                  "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": _png_data_uri()}}]}]}
         for reason, said in (("length", "length"), ("stop", "stop"), (None, "stop")):
-            generated = types.SimpleNamespace(text="第一行", finish_reason=reason)
-            library = {"mlx_vlm": types.SimpleNamespace(generate=lambda *args, **more: generated),
+            library = {"mlx_vlm": types.SimpleNamespace(stream_generate=_answers(["第一行"], reason)),
                        "mlx_vlm.prompt_utils": types.SimpleNamespace(apply_chat_template=lambda *args, **more: "prompt")}
             with self.subTest(reason=reason), mock.patch.dict(sys.modules, library), mock.patch.object(
                 worker, "weights_present", return_value=True
             ), mock.patch.object(worker, "_ensure_loaded", return_value=(None, None, None)):
                 resp = self.client.post("/v1/chat/completions", json=asked)
                 self.assertEqual(resp.json()["choices"][0]["finish_reason"], said)
+
+    def test_a_page_the_model_cannot_finish_is_an_error_not_its_text(self) -> None:
+        asked = {"model": "uzhi-ocr",
+                 "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": _png_data_uri()}}]}]}
+        cases = (("repeating", ["臺北市政府\n"] * 200, 300, 422), ("too slow", ["字"] * 3, -1, 408))
+        for name, pieces, seconds, status in cases:
+            library = {"mlx_vlm": types.SimpleNamespace(stream_generate=_answers(pieces, None)),
+                       "mlx_vlm.prompt_utils": types.SimpleNamespace(apply_chat_template=lambda *args, **more: "prompt")}
+            with self.subTest(name), mock.patch.dict(sys.modules, library), mock.patch.object(
+                worker, "weights_present", return_value=True
+            ), mock.patch.object(worker, "_ensure_loaded", return_value=(None, None, None)), mock.patch.object(
+                worker, "settings", types.SimpleNamespace(**{**vars(worker.settings), "mlx_ocr_job_timeout": seconds,
+                                                              "mlx_ocr_queue_max_wait": 30})
+            ):
+                resp = self.client.post("/v1/chat/completions", json=asked)
+                self.assertEqual(resp.status_code, status, resp.text)
+                self.assertNotIn("臺北市政府", resp.text)
+
+    def test_what_repeats_only_briefly_is_not_a_loop(self) -> None:
+        for text in ("| |\n" * 20, "第一章........................ 3\n", "".join(f"第{i}筆 1,000\n" for i in range(300))):
+            self.assertFalse(worker._looping(text), text[:20])
+        self.assertTrue(worker._looping("好的。" + "再處理廠" * 120))
 
     def test_paddleocr_vl_is_given_a_larger_page_than_its_checkpoint_asks(self) -> None:
         # 函式庫的影像處理器，套用 checkpoint 設定的上限：只有權重以替身代替

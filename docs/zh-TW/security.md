@@ -106,7 +106,7 @@ cd ~/macos-ai-gateway && scripts/setup.sh && scripts/service.sh install
 - **瀏覽器的 Web Crypto 防不了能改流量的人**，因為他也能改掉負責加密的網頁程式。本專案也沒有自己的上傳網頁。
 - **不能讓第三方看到的文件不要經 Cloudflare Tunnel。** TLS 在 Cloudflare 的節點解開，Cloudflare 看得到內容。改用 [WireGuard](deploy-server.md#改用-wireguard) 或 [SSH tunnel](deploy-server.md#8-發金鑰) 呼叫，或在伺服器上處理，內容到這台 Mac 才解開。
 
-還沒做：文件 API 的信封加密（HPKE），讓只有 OCR 服務解得開。要經 Cloudflare 傳送、又不能讓它看到內容時才值得做，而且回傳的結果也要一起加密。
+文件寫進硬碟時已[另外加密](#文件-api-的落地加密)，但那不保護傳輸中的內容。還沒做：傳輸中的應用層加密（HPKE），讓只有 OCR 服務解得開。要經 Cloudflare 傳送、又不能讓它看到內容時才值得做，而且回傳的結果也要一起加密。
 
 ### 3. 怎麼確認拿到的是真的憑證
 

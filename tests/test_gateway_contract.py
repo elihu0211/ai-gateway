@@ -1,5 +1,5 @@
 """gateway/api_contract.py 的測試。訊息取自 LiteLLM 1.114.3 在替身服務前的回應。
-僅用標準函式庫：python3 -m unittest discover -s tests"""
+僅用標準函式庫。"""
 import asyncio
 import gzip
 import json

@@ -1,4 +1,4 @@
-"""gateway/record_caller.py 的測試。僅用標準函式庫：python3 -m unittest discover -s tests"""
+"""gateway/record_caller.py 的測試。僅用標準函式庫。"""
 import pathlib
 import sys
 import types

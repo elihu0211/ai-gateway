@@ -10,7 +10,7 @@ filters:
   - ../.agents/skills/build-quarto-docs/assets/filters/brand-latex.lua
 
 doc-template:
-  org: macOS AI Gateway
+  org: 智慧文件辨識與去識別化平台
   layout:
     parindent: 0pt
     parskip: 6pt

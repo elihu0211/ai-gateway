@@ -1,5 +1,5 @@
 ---
-title: macOS AI Gateway 系統部署與維運手冊
+title: 智慧文件辨識與去識別化平台 系統部署與維運手冊
 subtitle: 伺服器部署、設定與日常維運
 type: runbook
 version: "1.0.0"
@@ -8,7 +8,7 @@ status: active
 ---
 
 ```{=latex}
-\makecover[1]{macOS AI Gateway\\系統部署與維運手冊}
+\makecover[1]{智慧文件辨識與去識別化平台\\系統部署與維運手冊}
 ```
 
 {{< include ../zh-TW/deploy-server.md >}}

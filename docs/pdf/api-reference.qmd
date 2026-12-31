@@ -1,5 +1,5 @@
 ---
-title: macOS AI Gateway API 串接與參考文件
+title: 智慧文件辨識與去識別化平台 API 串接與參考文件
 subtitle: 全部端點規格、模型選擇、資料格式與串接說明
 type: reference
 version: "1.0.0"
@@ -8,7 +8,7 @@ status: active
 ---
 
 ```{=latex}
-\makecover[1]{macOS AI Gateway\\API 串接與參考文件}
+\makecover[1]{智慧文件辨識與去識別化平台\\API 串接與參考文件}
 ```
 
 {{< include ../zh-TW/tenant-guide.md >}}

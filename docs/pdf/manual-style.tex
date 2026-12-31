@@ -8,7 +8,12 @@
 \AddToHook{begindocument/end}{%
   \setlength{\parindent}{\bqdParIndent}%
   \setlength{\parskip}{\bqdParSkip}%
+  % 表格最佳排版：舒適列距、表頭細灰底、避免長表在頁尾只留一行
+  \setlength{\extrarowheight}{4pt}%
+  \setlength{\tabcolsep}{7pt}%
+  \colorlet{bqdTableHeadBg}{black!4}%
 }
+\AddToHook{env/longtable/before}{\Needspace{8\baselineskip}}
 
 % 2. 超連結：內斂品牌色；目錄頁用內文深色
 \AfterPackage{hyperref}{%

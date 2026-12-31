@@ -1,6 +1,6 @@
 ---
 title: macOS AI Gateway API 串接與參考文件
-subtitle: API 串接、端點規格與資料格式
+subtitle: 全部端點規格、模型選擇、資料格式與串接說明
 type: reference
 version: "1.0.0"
 updated: "2026-12-31"
@@ -31,7 +31,19 @@ status: active
 
 \clearpage
 
+{{< include ../zh-TW/ocr-models.md >}}
+
+\clearpage
+
 {{< include ../zh-TW/document-format.md >}}
+
+\clearpage
+
+{{< include ../zh-TW/ocr-spec.md >}}
+
+\clearpage
+
+{{< include ../zh-TW/redact-spec.md >}}
 
 \clearpage
 

@@ -84,7 +84,7 @@ More than 3 simultaneous `sikadeer-ocr` requests should produce 429s. The `full`
 | :--- | :--- |
 | `lint` | Every event: shellcheck, ruff (syntax and pyflakes), actionlint |
 | `test` | Not on a person's pull request, on macOS: `scripts/test.sh`, the four `unittest` suites: queues, arbiter and the deploy script; the Documents API over HTTP; de-identification; MLX OCR |
-| `install` | Not on a person's pull request, on macOS: the deployment steps on a clean Mac, launchd services, smoke tests, a signed test release deployed by the `update` job, chat and Documents calls with a virtual key, the gateway letting go when a caller disconnects (`tests/test_gateway_disconnect.py`), a backup, one run of `monitor.sh`, uninstall |
+| `install` | Not on a person's pull request, on macOS: the deployment steps on a clean Mac, launchd services, smoke tests, a signed test release deployed by the `update` job, chat and Documents calls with a virtual key, the gateway letting go when a caller disconnects (`tests/test_gateway_disconnect.py`), a backup, uninstall |
 | `ci` | Succeeds only when the jobs that should have run did: all three, or `lint` alone on a person's pull request. This is the one `update.sh` reads, and it reads it on a `main` commit, where all three ran |
 
 ### Test on your own Mac

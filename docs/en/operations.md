@@ -47,54 +47,7 @@ OCR_API_KEY=unused OCR_BASE_URL=http://127.0.0.1:8001/v1 uv run --project servic
 uv run --project services/ocr python services/ocr/comparison/golden.py --models hybrid-ocr,pp-ocr,paddleocr-vl,uzhi-ocr
 ```
 
-For automatic checks and notification, see [Alerts](#alerts).
-
-## Alerts
-
-The `monitor` job runs `scripts/monitor.sh` every 15 minutes (`MONITOR_MINUTES`) and tells an external heartbeat service whether all is well. A heartbeat that stops is reported too, so a power cut, a crash or nobody being logged in also shows. A failure is reported when any of these does not hold:
-
-- `healthcheck.sh` passes: gateway readiness, `/health` of every service, a real recognition with every engine.
-- With a monitoring key stored, a recognition through the gateway with it works: the way callers come.
-- The GPU inference process has not stopped (`inference` in the OCR `/health`). The service keeps answering without it, on the CPU and much slower.
-- At least `MONITOR_MIN_FREE_GB` (20 GB) of disk is free.
-- There is a database backup from the last 26 hours.
-- With automatic updates on, the last one did not fail and was not cut off.
-
-Nothing is sent while an update, an install or a restart command runs; a check that falls before the models have loaded again may report one failure. Which check failed is in `~/Library/Logs/macos-ai-gateway/monitor.log`; only success or failure leaves the machine. A queue so full that a smoke test gets a 429 counts as a failure.
-
-### Turn alerts on
-
-1. Make a check at a heartbeat service and take its address. The script follows [Healthchecks](https://healthchecks.io/docs/signaling_failures/): success calls the address, failure calls `address/fail`. Set a period of 15 minutes and a grace time of 30, and have it notify a mailbox or chat that you read.
-2. Whoever has the address can report for this server, so it goes into the Keychain (over SSH, `security unlock-keychain` first):
-
-```bash
-read -rs "URL?HEARTBEAT_URL: " && echo && printf 'add-generic-password -a "%s" -s HEARTBEAT_URL -U -w "%s"\n' "$USER" "$URL" | security -i; unset URL
-```
-
-3. Reinstall the services (a short interruption). The `monitor` job is installed only when the Keychain has the address:
-
-```bash
-scripts/service.sh install
-```
-
-4. Give the monitor a virtual key of its own: make one under **Virtual Keys** in the Admin UI with `apple-vision` as its only model, and store it in the Keychain. Without it the check through the gateway is left out:
-
-```bash
-read -rs "KEY?MONITOR_API_KEY: " && echo && printf 'add-generic-password -a "%s" -s MONITOR_API_KEY -U -w "%s"\n' "$USER" "$KEY" | security -i; unset KEY
-```
-
-5. Run it once and see that the heartbeat service got it:
-
-```bash
-scripts/monitor.sh
-```
-
-### Watch from outside
-
-`monitor` runs on the server and cannot see whether the way in works. Set up two more things outside the machine:
-
-- An HTTP monitor on the public `/health/liveliness`. It does not cover the database.
-- With Cloudflare Tunnel, the [Tunnel Health Alert](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/monitor-tunnels/notifications/) under Notifications in Cloudflare.
+Nothing here sends alerts. Point an uptime monitor at the public `/health/liveliness`; it does not cover the database, whose state is in `/health/readiness`, open on the server itself only. Check now and then that new backups appear.
 
 ## Update
 
@@ -243,7 +196,7 @@ The server only looks at the tag with the highest version. Names such as `v1.0.0
 
 ### See the result
 
-`last automatic update` in `scripts/service.sh status` is the result of the latest run; the whole run is in `~/Library/Logs/macos-ai-gateway/update.log`. With [alerts](#alerts) on, a failure is reported; without them, look for yourself.
+`last automatic update` in `scripts/service.sh status` is the result of the latest run; the whole run is in `~/Library/Logs/macos-ai-gateway/update.log`. A failure sends no notice, so look for it.
 
 | Message | Meaning | What to do |
 | :--- | :--- | :--- |

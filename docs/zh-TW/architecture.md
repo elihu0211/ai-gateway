@@ -173,10 +173,9 @@ flowchart TB
       S["每個服務一個<br/>ocr、redact、mlx-ocr"]
       B["backup<br/>每天 03:30"]
       U["update，選用<br/>每天 04:30"]
-      M["monitor，選用<br/>每 15 分鐘"]
     end
     DB[("PostgreSQL<br/>brew services")]
-    K["登入 Keychain<br/>密鑰"]
+    K["登入 Keychain<br/>四筆密鑰"]
     F["models/、logs/、backups/"]
     H["GPU（Metal）<br/>Neural Engine"]
   end
@@ -189,7 +188,6 @@ flowchart TB
   G --> S
   G --> DB
   B --> DB
-  M -->|"成功或失敗"| HB["外部心跳服務"]
   G --> K
   S --> F
   S --> H

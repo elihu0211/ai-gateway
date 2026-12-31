@@ -11,9 +11,6 @@ filters:
 
 doc-template:
   org: 智慧文件辨識與去識別化平台
-  labels:
-    # 封面標題已寫明文件性質，不另印類別
-    types: { reference: "", manual: "", runbook: "" }
   layout:
     cover-style: display
 

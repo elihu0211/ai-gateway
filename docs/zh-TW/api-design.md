@@ -23,6 +23,10 @@
 
 另有 `document_annotation_format` 支援陣列（取品項清單）可以做。
 
+## 已排定、尚未實作
+
+- [發票與收據擷取](invoice-receipt.md)：固定欄位、QR Code 解碼、品項明細。
+
 ## 不做的事
 
 | 不做 | 理由 |

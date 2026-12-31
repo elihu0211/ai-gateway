@@ -17,7 +17,7 @@ info:
     between releases, whether the same request can work later, and after how many seconds.
 
 
-    Guide: docs/en/integration-spec.md and docs/zh-TW/integration-spec.md.'
+    Guide: docs/zh-TW/integration-spec.md.'
   license:
     name: MIT
 servers:
@@ -1533,7 +1533,7 @@ components:
       title: DocumentSummary
     DocumentV1:
       title: document.v1
-      description: See docs/en/document-format.md. Fields may be added; their meaning does not change.
+      description: See docs/zh-TW/document-format.md. Fields may be added; their meaning does not change.
       type: object
       required:
       - schema

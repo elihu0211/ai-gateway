@@ -10,7 +10,7 @@ info:
 
     Every request needs a virtual key of the gateway, and its models, limits and usage apply.
 
-    Guides: docs/en/api.md and docs/zh-TW/api.md.'
+    Guides: docs/zh-TW/api.md.'
   license:
     name: MIT
 servers:
@@ -434,7 +434,7 @@ components:
           $ref: '#/components/schemas/ExtraBody'
     DocumentV1:
       title: document.v1
-      description: See docs/en/document-format.md. Fields may be added; their meaning does not change.
+      description: See docs/zh-TW/document-format.md. Fields may be added; their meaning does not change.
       type: object
       required:
       - schema

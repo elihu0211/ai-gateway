@@ -1,7 +1,5 @@
 # 去識別化規格書
 
-[English](../en/redact-spec.md) · **繁體中文**
-
 給維護或評估 `redact` 模型的人：它的範圍、必須做到什麼、怎麼建的、和主流設計比取捨了什麼，以及怎麼驗證。請求欄位見[去識別化 API](redact-api.md)，設定見[設定](configuration.md#去識別化服務)，整個閘道怎麼組起來見[架構](architecture.md)。
 
 ## 範圍

@@ -1,7 +1,5 @@
 # 通用文件格式 `document.v1`
 
-[English](../en/document-format.md) · **繁體中文**
-
 給要決定或實作回應格式的人：OCR、整份文件與去識別化共用一個結果結構。**目前實作到哪裡：** 閘道的 `POST /v1/ocr`、文件 API 的 `format=document.v1`，以及直連去識別化服務的 `POST /v1/redact`，都回這個結構。`writing` 與偵測分數仍是提案。
 
 ## 目標

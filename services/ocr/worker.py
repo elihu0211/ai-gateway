@@ -92,7 +92,7 @@ def full_processes(memory):
 def processes(pool, cores, memory, coreml, full_workers=1):
     """As many processes as it takes to fill the cores, or fewer: 8 GB of memory are for the first full model and the
     other programs, 9 GB for the inference process with GPU on, 5 GB per extra full worker, and a page may take 3 GB
-    (docs/en/architecture.md, "Memory")."""
+    (docs/zh-TW/architecture.md, 〈記憶體〉)."""
     pool_cost = (COST_GPU if coreml else COST)[pool]
     budget = (memory - 8 - (9 if coreml else 0) - 5 * max(0, full_workers - 1)) // 3
     return max(1, min(cores // pool_cost, budget))
@@ -133,7 +133,7 @@ def memory_limits(chosen):
     """MB one process of each pool may take, its models included, before it is replaced; 0 is no limit.
 
     Above what the largest page allowed takes, 2.7 GB for fast and 2.9 GB for dual, and at least twice the peak of
-    full (docs/en/architecture.md, "Memory"). CoreML does not change it: the GPU sessions are in the inference process,
+    full (docs/zh-TW/architecture.md, 〈記憶體〉). CoreML does not change it: the GPU sessions are in the inference process,
     which builds fixed shapes only and has no limit."""
     fast, dual = chosen.ocr_fast_max_memory_mb, chosen.ocr_dual_max_memory_mb
     return {"fast": 4096 if fast is None else fast, "dual": 5120 if dual is None else dual,

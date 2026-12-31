@@ -1,4 +1,4 @@
-# Publishing the API through Cloudflare Tunnel (docs/en/deploy-server.md, step 10).
+# Publishing the API through Cloudflare Tunnel (docs/zh-TW/deploy-server.md, step 10).
 # Copy to ~/.cloudflared/config.yml and fill in the tunnel's UUID, your user name and the hostname. Also set in
 # settings.env:
 #   TRUST_LOCAL_PROXY=true

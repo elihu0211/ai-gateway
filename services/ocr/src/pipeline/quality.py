@@ -11,7 +11,7 @@ nothing on it has no quality.
 LIMITS holds, for each measure, the value at which nothing is lost yet and the value at which reading has clearly
 suffered. They are those of the engine that reads the page: Apple Vision draws its boxes higher around the same
 writing than the detector does, and loses more to blur and to noise. How they were found:
-docs/en/ocr-evaluation.md, "Image quality".
+docs/zh-TW/ocr-evaluation.md, 〈影像品質〉.
 """
 from __future__ import annotations
 

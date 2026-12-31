@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# Settings of this machine only, not in version control (listed in docs/en/configuration.md)
+# Settings of this machine only, not in version control (listed in docs/zh-TW/configuration.md)
 SETTINGS_FILE="${SETTINGS_FILE:-$HOME/Library/Application Support/macos-ai-gateway/settings.env}"
 if [ -f "$SETTINGS_FILE" ]; then
   set -a

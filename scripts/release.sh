@@ -1,10 +1,10 @@
 #!/bin/bash
 # Release the newest commit of main: sign a version tag, push it and, with a server given, have it deployed now.
 # Run by a person on the development machine that holds the signing key. Signing is the approval: the server
-# deploys nothing on its own that this key has not signed (docs/en/operations.md).
+# deploys nothing on its own that this key has not signed (docs/zh-TW/operations.md).
 # Usage: scripts/release.sh v1.2.3 [user@server]   without a server, its `update` job takes the release at 04:30
 # A release that changes how pages are read or painted over first has to be no worse on the question bank (ocr-golden,
-# a repository of its own beside this one, or GOLDEN_DIR) than the one before: docs/en/operations.md#quality-gate
+# a repository of its own beside this one, or GOLDEN_DIR) than the one before: docs/zh-TW/operations.md#品質關卡
 source "$(dirname "$0")/env.sh"
 
 usage="usage: scripts/release.sh v1.2.3 [user@server]"

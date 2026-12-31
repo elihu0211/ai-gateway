@@ -1,7 +1,5 @@
 # OCR 規格書
 
-[English](../en/ocr-spec.md) · **繁體中文**
-
 給維護或評估 OCR 的人：它必須做到什麼、API 照什麼設計、和主流服務比取捨了什麼，以及還缺什麼。欄位見 [API](api.md) 與[文件 API](documents-api.md)，引擎怎麼選見[模型怎麼選](ocr-models.md)，辨識管線見[雙讀架構](../../services/ocr/docs/ARCHITECTURE.md)。塗掉個資是另一個模型，見[去識別化規格書](redact-spec.md)。
 
 ## 範圍

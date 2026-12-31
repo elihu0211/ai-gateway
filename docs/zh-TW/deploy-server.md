@@ -1,7 +1,5 @@
 # 伺服器部署
 
-[English](../en/deploy-server.md) · **繁體中文**
-
 把一台 Apple Silicon Mac 從空機裝到可以收請求。需要系統管理員帳號、網路與 Hugging Face 帳號；磁碟建議留 20 GB 以上，用來放權重（OCR 服務約 2.7 GB、兩個 MLX 倉庫合計約 4.9 GB）、Python 環境與資料庫備份。原理與[記憶體用量](architecture.md#記憶體按峰值配)見[架構](architecture.md)，出錯看[故障排除](troubleshooting.md)。
 
 指令在 zsh（macOS 預設）執行。除了步驟 1、2，都能透過 SSH 做。

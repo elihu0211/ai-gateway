@@ -19,12 +19,13 @@ gh workflow run ci.yml --ref <分支>  # 完整 CI（test、install）
 
 | 改了什麼 | 同一個提交也改 |
 | :--- | :--- |
-| 行為或操作步驟 | `docs/en/` 與 `docs/zh-TW/`；步驟只寫在本 repo |
-| 對外 API 的欄位或路徑 | 重產 OpenAPI（`uv run --project services/ocr python services/ocr/export_openapi.py`；閘道與 MLX OCR 的部分手寫在 `services/ocr/openapi_gateway.py`）、`docs/postman/`、`docs/*/integration-spec.md` |
+| 行為或操作步驟 | `docs/zh-TW/`；步驟只寫在本 repo |
+| 對外 API 的欄位或路徑 | 重產 OpenAPI（`uv run --project services/ocr python services/ocr/export_openapi.py`；閘道與 MLX OCR 的部分手寫在 `services/ocr/openapi_gateway.py`）、`docs/postman/`、`docs/zh-TW/integration-spec.md` |
 | 路由、行程或模組 | 每一份架構圖：`docs/assets/*.yml`（重畫 PNG，指令在檔頭）、`docs/` 裡的 Mermaid、`services/ocr/docs/ARCHITECTURE.md` |
 
 ## 設計原則
 
+- 文件只寫繁體中文，一份；不加英文版。
 - 量測有效的改進直接啟用，用判斷條件把關，不做成選項。
 - 收緊限制只針對一般金鑰與第三方，主金鑰、Admin UI 與本機開發照常；能遮掉欄位就不擋整條路徑。
 

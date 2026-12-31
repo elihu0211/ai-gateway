@@ -1,5 +1,5 @@
 """`document.v1`: one structure for what was read on a page and for what was painted out of it, see
-docs/en/document-format.md. Built from the results the services already make; standard library only."""
+docs/zh-TW/document-format.md. Built from the results the services already make; standard library only."""
 from __future__ import annotations
 
 import base64
@@ -12,7 +12,7 @@ from typing import Any
 
 SCHEMA = "document.v1"
 # A line read with less confidence than this is for a person to check. Measured on pp-ocr, see "Low confidence" in
-# docs/en/ocr-evaluation.md. Apple Vision has a scale of its own (0.3, 0.5, 1) and is left out.
+# docs/zh-TW/ocr-evaluation.md. Apple Vision has a scale of its own (0.3, 0.5, 1) and is left out.
 LOW_CONFIDENCE = 0.5
 _WITH_LIMIT = ("pp-ocr", "hybrid-ocr", "auto-ocr")  # the lines of auto-ocr are those pp-ocr read
 _MARK = re.compile(r"⟦([^⟦⟧|]*)\|([^⟦⟧]*)⟧")

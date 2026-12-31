@@ -1,8 +1,6 @@
 # macos-ai-gateway-client
 
-The client of the OCR interface for applications that read pages through the gateway. It speaks the
-[API](../../docs/en/api.md) and nothing else: typed results, retries with back-off, and errors a caller can
-branch on. Standard library only, Python 3.11 or later.
+給透過閘道讀頁面的應用程式用的 OCR 介面客戶端。它只使用 [API](../../docs/zh-TW/api.md)：回傳有型別的結果、退避重試，以及呼叫端可以分支處理的錯誤。只用標準函式庫，需要 Python 3.11 以上。
 
 ```python
 from aigw_client import OcrClient
@@ -13,82 +11,68 @@ for line in reading.lines:
     print(line.text, line.status, [c.polygon for c in line.chars])
 ```
 
-`pp-ocr` and `hybrid-ocr` make a photographed page flat before reading it, and `reading.dewarped` says so;
-`dewarp=False` reads the page as it was sent.
+`pp-ocr` 與 `hybrid-ocr` 讀翻拍頁前會先攤平，`reading.dewarped` 會標明；`dewarp=False` 照原樣讀。
 
-With `task="json"` (or `"markdown"`) on `pp-ocr` or `hybrid-ocr`, `reading.regions` lists the layout regions
-(`text`, `table`, `seal`, `image`, ...) with their boxes in the coordinates of the image as sent.
+在 `pp-ocr` 或 `hybrid-ocr` 用 `task="json"`（或 `"markdown"`）時，`reading.regions` 列出版面區域（`text`、`table`、`seal`、`image` 等）與它們在原送出影像上的框。
 
-Install it pinned to a tag: `macos-ai-gateway-client @ git+https://github.com/<owner>/macos-ai-gateway@<tag>#subdirectory=clients/python`.
+安裝時固定到某個標籤：`macos-ai-gateway-client @ git+https://github.com/<owner>/macos-ai-gateway@<tag>#subdirectory=clients/python`。
 
-What stays with the application, because it depends on the application's data and policy: the cache by image
-hash, the budget per case, the circuit breaker, what an unreadable page means, and the audit record.
+下列事情留在應用程式裡，因為取決於它自己的資料與政策：以影像雜湊做快取、每個案件的預算、斷路器、讀不出的頁面代表什麼，以及稽核紀錄。
 
-## A whole PDF
+## 整份 PDF
 
-`read_file` sends the file as it is to [`POST /v1/ocr`](../../docs/en/api.md#the-ocr-endpoint). The gateway renders the
-pages and reads them; every engine but `apple-vision` also turns them upright first:
+`read_file` 把檔案原樣送到 [`POST /v1/ocr`](../../docs/zh-TW/api.md#ocr-端點)。閘道把頁面轉成圖再讀；除了 `apple-vision`，每個引擎還會先把頁面轉正：
 
 ```python
-document = client.read_file(pdf_bytes)  # an image: client.read_file(png_bytes, "image/png")
+document = client.read_file(pdf_bytes)  # 影像：client.read_file(png_bytes, "image/png")
 for page in document.pages:
     if page.review:
-        print(page.page, "check the whole page")
+        print(page.page, "整頁要看")
     for line in page.lines:
         if line.review:
             print(page.page, line.bbox, line.text, line.alternatives)
 ```
 
-| Type | Fields |
+| 型別 | 欄位 |
 | :--- | :--- |
-| `Document` | `model`, the engine that read it; `pages`; `redactions`, empty unless `redact` was given |
-| `Redaction` | `page`; `type`, such as `tw_id`; `bbox`, what to cover, in pixels of the page as sent |
-| `Page` | `page`, its number in the file from 1; `width`, `height`, `rotation`; `text`; `lines`; `review`, true when a doubt has no line to point at or the reading was cut off |
-| `DocumentLine` | `text`; `confidence`, `None` when the engine gives none; `bbox` in pixels of the page as sent, before it was turned; `review`; `alternatives`, what each reader read when they disagree; `status`, how the two readers of `hybrid-ocr` compare: `agreed`, `resolved` or `review`, and `None` with one reader or a gateway that does not send it yet |
+| `Document` | `model`：讀它的引擎；`pages`；`redactions`，沒給 `redact` 時是空的 |
+| `Redaction` | `page`；`type`，例如 `tw_id`；`bbox`：要遮的範圍，以原送出頁面的像素計 |
+| `Page` | `page`：在檔案中的頁碼，從 1 起算；`width`、`height`、`rotation`；`text`；`lines`；`review`：有疑慮但指不出是哪一行，或讀取被截斷時為真 |
+| `DocumentLine` | `text`；`confidence`，引擎沒給時是 `None`；`bbox`：轉正前、原送出頁面上的像素；`review`；`alternatives`：兩個讀取器不一致時各自讀到的內容；`status`：`hybrid-ocr` 兩個讀取器的比對結果 `agreed`、`resolved` 或 `review`，只有一個讀取器或閘道還不提供時是 `None` |
 
-- `redact=("tw_id", "arc", "passport")` also says where such data stands, from the same reading. The text and the
-  lines still hold it. A gateway too old to look for it raises `InvalidResponse` instead of passing for a clean page.
-- `task` is `text` unless you say otherwise, and `dpi` (72 to 300, 200 by default) is what a PDF is rendered at.
-- A file with more pages than the gateway reads in one call (`OCR_SYNC_MAX_PAGES`, 5 by default) is `Rejected` with
-  status 413. The client does not split it: send it in parts, or use the [Documents API](../../docs/en/documents-api.md).
-- One page that cannot be read fails the whole call.
-- `lines` is empty with `sikadeer-ocr`, which has no lines. `text` is empty with the task `kv`, whose fields
-  this client does not return.
-- `page.text` is not confirmed while the page or one of its lines has `review`.
-- `line.review` says whether a person has to look, not `line.status`. `agreed` does not mean correct, and a `resolved`
-  line can be wrong as well: [what the values mean](../../docs/en/document-format.md#the-status-of-a-line).
+- `redact=("tw_id", "arc", "passport")` 會用同一次讀取指出這類資料的位置，文字與行仍然保留原內容。太舊、不會找的閘道會拋出 `InvalidResponse`，不會當成乾淨的頁面放過。
+- `task` 預設 `text`；`dpi`（72 到 300，預設 200）是 PDF 轉圖的解析度。
+- 頁數超過閘道單次上限（`OCR_SYNC_MAX_PAGES`，預設 5）的檔案會以 413 `Rejected`。客戶端不會自動拆檔：分批送，或改用[文件 API](../../docs/zh-TW/documents-api.md)。
+- 只要有一頁讀不出來，整個呼叫失敗。
+- `sikadeer-ocr` 沒有行，`lines` 是空的。任務 `kv` 的 `text` 是空的，它的欄位這個客戶端不回傳。
+- 頁面或其中一行有 `review` 時，`page.text` 不算確認過。
+- 要不要人看，看 `line.review`，不是 `line.status`。`agreed` 不代表正確，`resolved` 的行也可能錯：見[各值的意思](../../docs/zh-TW/document-format.md#行的-status)。
 
-## From another machine
+## 從別台機器呼叫
 
-Use the address published through [Cloudflare Tunnel](../../docs/en/deploy-server.md#10-let-other-machines-in):
+用透過 [Cloudflare Tunnel](../../docs/zh-TW/deploy-server.md#10-讓其他機器連入) 公開的位址：
 
 ```python
 client = OcrClient("https://ai.example.com", api_key)
 ```
 
-Its certificate is public and checked against the system's trust store; a certificate that does not verify raises
-`Untrusted` before the key or the page is sent. For a gateway behind a proxy of your own, `ca_file` names the only root
-to trust, and `client_cert` and `client_key` are the certificate to show.
+它的憑證是公開憑證，以系統信任庫驗證；驗不過時，在送出金鑰或頁面之前就拋出 `Untrusted`。若閘道在你自己的代理後面，`ca_file` 指定唯一信任的根憑證，`client_cert` 與 `client_key` 是要出示的用戶端憑證。
 
-The key and the `headers` go to that address and nowhere else. A redirect is never followed: when a rule sends
-`http://` to `https://`, or a proxy in front wants a sign-in first, the call raises `Rejected` with the status of the
-redirect, and nothing is sent to where it points.
+金鑰與 `headers` 只送到這個位址。轉址一律不跟隨：當規則把 `http://` 轉到 `https://`，或前面的代理要求先登入時，呼叫以轉址的狀態碼拋出 `Rejected`，不會把任何東西送到轉址目標。
 
-Over [WireGuard](../../docs/en/deploy-server.md#use-wireguard-instead) use the VPN address of the server, such as
-`http://192.0.2.1:4000`: the VPN encrypts the call, so there is no certificate.
+走 [WireGuard](../../docs/zh-TW/deploy-server.md#改用-wireguard) 時用伺服器的 VPN 位址，例如 `http://192.0.2.1:4000`：VPN 已經加密，不需要憑證。
 
-## Errors
+## 錯誤
 
-| Class | Status | Retried |
+| 類別 | 狀態 | 是否重試 |
 | :--- | :--- | :--- |
-| `RateLimited` | 429 | yes, after the `Retry-After` it gives |
-| `Unavailable` | 502, 503, 504; 520 to 524 and 530 of Cloudflare; no connection, timeout, an answer cut off on its way | yes |
-| `Untrusted` | the certificate did not verify; nothing was sent | no |
-| `Unauthorized` | 401, 403; or the client certificate was not accepted | no |
-| `Rejected` | other 4xx and 5xx, among them 525 and 526 of Cloudflare; a redirect (3xx) | no |
-| `InvalidResponse` | 200 with a body that is not the documented result | no |
+| `RateLimited` | 429 | 是，照回應的 `Retry-After` 等待 |
+| `Unavailable` | 502、503、504；Cloudflare 的 520 到 524 與 530；連不上、逾時、回應中途斷掉 | 是 |
+| `Untrusted` | 憑證驗證失敗，什麼都沒送出 | 否 |
+| `Unauthorized` | 401、403；或用戶端憑證不被接受 | 否 |
+| `Rejected` | 其他 4xx 與 5xx，包括 Cloudflare 的 525、526；轉址（3xx） | 否 |
+| `InvalidResponse` | 200 但內容不是文件所述的結果 | 否 |
 
-All derive from `GatewayError`, which carries `status` (`None` without an HTTP answer). `str()` of an HTTP error
-begins with it, as in `HTTP 530: <none>`; `message` is what the gateway said, without it.
+全部繼承自 `GatewayError`，帶有 `status`（沒有 HTTP 回應時是 `None`）。HTTP 錯誤的 `str()` 以狀態開頭，例如 `HTTP 530: <none>`；`message` 是閘道回的訊息，不含狀態。
 
-No wait before a retry is longer than `max_wait`, 60 seconds unless you set it, whatever `Retry-After` asks for.
+重試前的等待不超過 `max_wait`（未設定時 60 秒），不論 `Retry-After` 要求多久。

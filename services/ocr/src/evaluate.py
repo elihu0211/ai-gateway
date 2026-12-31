@@ -10,7 +10,7 @@ reading the whole page.
 
 What the `quality` of a result says of your pages, against how well pp-ocr read them: the pages with each
 defect and their error rate, and where your pages lie between the limits. The limits were found on pages
-made worse on purpose (docs/en/ocr-evaluation.md, "Image quality"); this shows whether they hold for yours.
+made worse on purpose (docs/zh-TW/ocr-evaluation.md, 〈影像品質〉); this shows whether they hold for yours.
 Numbers only: no name of a file and nothing that was read is printed.
 """
 from __future__ import annotations

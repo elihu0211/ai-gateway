@@ -1,6 +1,6 @@
 ---
 title: 智慧文件辨識與去識別化平台 API 串接與參考文件
-subtitle: 全部端點規格、模型選擇、資料格式與串接說明
+subtitle: 串接規格、端點參考、資料格式與測試範例
 type: reference
 version: "1.0.0"
 updated: "2026-12-31"
@@ -10,10 +10,6 @@ status: active
 ```{=latex}
 \makecover[1]{智慧文件辨識與去識別化平台\\API 串接與參考文件}
 ```
-
-{{< include ../zh-TW/tenant-guide.md >}}
-
-\clearpage
 
 {{< include ../zh-TW/integration-spec.md >}}
 
@@ -36,14 +32,6 @@ status: active
 \clearpage
 
 {{< include ../zh-TW/document-format.md >}}
-
-\clearpage
-
-{{< include ../zh-TW/ocr-spec.md >}}
-
-\clearpage
-
-{{< include ../zh-TW/redact-spec.md >}}
 
 \clearpage
 

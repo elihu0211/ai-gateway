@@ -1,6 +1,6 @@
 ---
 title: 智慧文件辨識與去識別化平台 系統部署與維運手冊
-subtitle: 伺服器部署、設定與日常維運
+subtitle: 伺服器部署、系統設定、租戶管理、日常維運與故障排除
 type: runbook
 version: "1.0.0"
 updated: "2026-12-31"
@@ -19,11 +19,11 @@ status: active
 
 \clearpage
 
-{{< include ../zh-TW/operations.md >}}
+{{< include ../zh-TW/admin-manual.md >}}
 
 \clearpage
 
-{{< include ../zh-TW/admin-manual.md >}}
+{{< include ../zh-TW/operations.md >}}
 
 \clearpage
 

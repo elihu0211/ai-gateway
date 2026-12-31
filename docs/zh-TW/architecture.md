@@ -130,7 +130,7 @@ config:
 flowchart TB
   C["應用程式<br/>OpenAI SDK、上傳程式"]
   A["管理者瀏覽器"]
-  E["Cloudflare Tunnel 或 WireGuard<br/>選用，加密"]
+  E["Cloudflare Tunnel、WireGuard<br/>或內部 HTTPS（Caddy）<br/>選用，加密"]
   subgraph gw["閘道：LiteLLM Proxy，4000 埠"]
     direction LR
     L["驗金鑰與模型權限<br/>記用量"] ~~~ U["管理介面"]
@@ -185,7 +185,7 @@ services/<name>/  一個模型服務一個資料夾：程式、相依、埠號�
 lib/aigw/         各服務共用的排隊元件
 clients/python/   給應用程式的 OCR 介面客戶端：型別化結果、重試（只用標準函式庫）
 scripts/          建置、常駐服務、更新、備份
-deploy/           對外入口的設定範本
+deploy/           入口的設定與範本
 ```
 
 ## 套件清單
@@ -210,6 +210,7 @@ deploy/           對外入口的設定範本
 | python-stdnum | 去識別化 | 卡號的 Luhn 檢查 | LGPL-2.1-or-later |
 | PostgreSQL 18、uv、Node.js | 系統（Homebrew） | 閘道的資料庫、Python 環境、Prisma | PostgreSQL License、MIT 或 Apache-2.0、MIT |
 | cloudflared | 系統（選用） | 其他機器連入的入口（Cloudflare Tunnel） | Apache-2.0 |
+| Caddy | 系統（選用） | 內部網路的 HTTPS 入口與內部 CA | Apache-2.0 |
 | wireproxy | 系統（選用） | 其他機器連入的入口（WireGuard，在使用者空間執行） | ISC |
 
 `clients/python` 只用標準函式庫。
@@ -231,6 +232,7 @@ flowchart TB
     subgraph ld["launchd LaunchAgents"]
       P["cloudflared，選用<br/>Cloudflare Tunnel"]
       V["wireguard，選用<br/>wireproxy"]
+      N["lan，選用<br/>Caddy 內部 HTTPS"]
       G["gateway"]
       S["每個服務一個<br/>ocr、redact、mlx-ocr"]
       B["backup<br/>每天 03:30"]
@@ -244,8 +246,10 @@ flowchart TB
   R -->|"update.sh 拉取：由你執行，或 update 工作"| srv
   C -->|"HTTPS，經 Cloudflare"| P
   C -->|"WireGuard"| V
+  C -->|"HTTPS，內部網路"| N
   P --> G
   V --> G
+  N --> G
   A -->|"4000 埠 /ui"| G
   G --> S
   G --> DB
@@ -472,7 +476,9 @@ macOS 上的 Linux 容器跑在虛擬機裡，用不到 Metal 與 Apple Vision�
 
 ### TLS 是獨立的一塊
 
-閘道只聽本機，其他機器經前面的 Cloudflare Tunnel 或 WireGuard 連入，見[讓其他機器連入](deploy-server.md#10-讓其他機器連入)。兩個都不裝，閘道照常服務本機。
+閘道只聽本機，其他機器經前面的 Cloudflare Tunnel、WireGuard 或內部 HTTPS 連入，見[讓其他機器連入](deploy-server.md#10-讓其他機器連入)。都不裝，閘道照常服務本機。
+
+內部網路用 Caddy 與它的內部 CA：沒有網域、不能連網際網路的環境也能用 TLS。代價是呼叫端要先拿到根憑證。路徑清單和 Cloudflare Tunnel 的範本相同，測試會比對兩份。
 
 Cloudflare [對多數情境建議在 Dashboard 管理 Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/)，好處是任何機器都能改設定。這裡用伺服器上的設定檔，因為「哪些路徑公開」是安全邊界：範本在版控裡，測試會檢查它放行與拒絕哪些路徑。
 
@@ -516,9 +522,9 @@ launchd 只在程式結束時重啟它，而 wireproxy 在通道斷死時仍在�
 
 | 邊界 | 措施 |
 | :--- | :--- |
-| 網路 | 閘道與服務只聽 `127.0.0.1`；對外的加密由 Cloudflare 的 TLS 或 WireGuard 提供，`cloudflared` 與 `wireproxy` 都只往外連 |
-| 誰看得到明文 | 在伺服器上、經 SSH tunnel 或 WireGuard 呼叫時只有兩端；經 Cloudflare Tunnel 時還有 Cloudflare。傳輸以外沒有另一層內容加密，OCR 必須讀到影像 |
-| 管理面 | Tunnel 設定只公開呼叫路徑，管理介面與管理路由走 SSH tunnel；WireGuard 的對端連得到管理介面，由登入與對端的網路限制擋；API 文件預設關閉（`API_DOCS=true` 才開）；模型只能在 `gateway/config.yaml` 增減，管理介面不行 |
+| 網路 | 閘道與服務只聽 `127.0.0.1`；對外的加密由 Cloudflare 的 TLS 或 WireGuard 提供，`cloudflared` 與 `wireproxy` 都只往外連；內部網路的加密由 Caddy 提供，只有它在內部網路介面監聽 |
+| 誰看得到明文 | 在伺服器上、經 SSH tunnel、WireGuard 或內部 HTTPS 呼叫時只有兩端；經 Cloudflare Tunnel 時還有 Cloudflare。傳輸以外沒有另一層內容加密，OCR 必須讀到影像 |
+| 管理面 | Tunnel 與內部 HTTPS 的設定只公開呼叫路徑，管理介面與管理路由走 SSH tunnel；WireGuard 的對端連得到管理介面，由登入與對端的網路限制擋；API 文件預設關閉（`API_DOCS=true` 才開）；模型只能在 `gateway/config.yaml` 增減，管理介面不行 |
 | 身分 | 呼叫端用虛擬金鑰；主金鑰只做管理 |
 | 文件 API | 閘道轉送到服務；閘道只免驗 `POST /v1/documents`，服務對每個請求向閘道確認金鑰、授權與模型，工作依使用者隔離；這條轉送路由到不了服務的其他端點 |
 | 密鑰 | 存 Keychain，不寫進檔案或行程參數 |

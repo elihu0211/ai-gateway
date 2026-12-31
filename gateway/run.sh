@@ -1,5 +1,5 @@
 #!/bin/bash
-# LiteLLM Proxy 與 Admin UI。監聽 loopback；其他機器經 Cloudflare Tunnel 或 WireGuard 進來。
+# LiteLLM Proxy 與 Admin UI。監聽 loopback；其他機器經 Cloudflare Tunnel、WireGuard 或內部 HTTPS 進來。
 source "$(dirname "$0")/../scripts/env.sh"
 cd "$ROOT"
 [ -x gateway/.venv/bin/litellm ] || die "not installed, run scripts/setup.sh first"
@@ -52,7 +52,7 @@ export LITELLM_WORKER_STARTUP_HOOKS=hide_internals:install,record_caller:install
 # API 參考與 OpenAPI schema 不需登入，所以除非要求否則保持關閉
 [ "${API_DOCS:-}" = true ] || export NO_DOCS=True NO_OPENAPI=True
 
-# 有 TRUST_LOCAL_PROXY 時，本機的 cloudflared 轉送到閘道：此時它就是對端，所以信任它轉送的
+# 有 TRUST_LOCAL_PROXY 時，本機的 cloudflared 或 caddy 轉送到閘道：此時它就是對端，所以信任它轉送的
 # 用戶端位址與協定。
 # 刻意不設定 PROXY_BASE_URL：它會把經 SSH 通道進行的登入送到公開位址。
 # 單憑轉送的協定，就已讓 TLS 後方的 cookie 標為 Secure。

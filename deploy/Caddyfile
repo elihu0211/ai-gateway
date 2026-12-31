@@ -1,0 +1,40 @@
+# 內部網路的 HTTPS 入口（docs/zh-TW/deploy-server.md，步驟 10）。由 scripts/lan.sh 執行，不用複製或修改：
+# {$...} 的值來自 settings.env。憑證由 Caddy 的內部 CA 簽發，不需要網域，也不用連到網際網路。
+{
+	# 管理 API 讓本機任何程式都能改設定
+	admin off
+	persist_config off
+	# 不把根憑證裝進這台 Mac 的信任區（那需要管理員密碼）
+	skip_install_trust
+	# 不另外監聽 80
+	auto_https disable_redirects
+	# 用 IP 連線的用戶端不送 SNI
+	default_sni {$LAN_ADDRESS}
+	storage file_system "{$LAN_STORAGE}"
+	servers {
+		protocols h1 h2
+		# 用 IP 連線沒有 SNI，開了用戶端憑證後 Caddy 會一律回 421。這裡只有一個站台，沒有別的站台可以混進來
+		strict_sni_host insecure_off
+	}
+}
+
+https://{$LAN_ADDRESS}:{$LAN_PORT} {
+	bind {$LAN_ADDRESS}
+	tls {
+		issuer internal
+		# 設了 LAN_CLIENT_CA 時要求用戶端憑證（mTLS），否則是空檔
+		import "{$LAN_CLIENT_AUTH}"
+	}
+
+	# 只放行呼叫用的路徑，和 cloudflared.example.yml 相同。比對的是送出的原樣路徑：`path_regexp` 會先整理 `..`，
+	# 整理後符合、實際轉給閘道的卻是另一條路徑
+	@api {
+		remote_ip {$LAN_ALLOW}
+		vars_regexp {http.request.uri.path} ^/(v1/chat/completions|v1/models|v1/documents(/doc_[0-9a-f]+(/(events|result|deletion-record))?)?|health/liveliness)$
+	}
+	handle @api {
+		# Caddy 預設丟掉用戶端自己送的 X-Forwarded-*，換成它看到的來源位址
+		reverse_proxy {$LAN_UPSTREAM}
+	}
+	respond 404
+}

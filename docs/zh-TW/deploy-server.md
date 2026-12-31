@@ -184,9 +184,10 @@ cd ~/macos-ai-gateway && python3 services/redact/examples/redact.py samples/hell
 
 ## 10. 讓其他機器連入
 
-閘道只聽本機。呼叫端都在伺服器上就跳過。其他機器有兩種方式連入，都是從這台 Mac 往外連，不必開對內的埠；可以同時用：
+閘道只聽本機。呼叫端都在伺服器上就跳過。其他機器有三種方式連入，可以同時用，例如對外用 Cloudflare Tunnel、內部網路用 HTTPS：
 
-- **呼叫端是自己管的叢集或伺服器：用 [WireGuard](#改用-wireguard)。** 內容不經過第三方。
+- **呼叫端和這台 Mac 在同一個內部網路：用[內部 HTTPS](#內部網路用-https)。** 不需要網域，內容不出內部網路。
+- **呼叫端在外面、是自己管的叢集或伺服器：用 [WireGuard](#改用-wireguard)。** 內容不經過第三方。
 - **呼叫端裝不了 VPN，或需要公開網址：用 Cloudflare Tunnel**，照下面的步驟做。
 
 | | Cloudflare Tunnel（查證於 2026-12） | WireGuard |
@@ -198,7 +199,9 @@ cd ~/macos-ai-gateway && python3 services/redact/examples/redact.py samples/hell
 | 上限 | Free、Pro [上傳 100 MB](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/)；[125 秒內要回應](https://developers.cloudflare.com/fundamentals/reference/connection-limits/)，否則回 524 | 沒有另外的上限 |
 | 這台 Mac 的防火牆 | 只需[對外 7844 埠](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/configure-tunnels/tunnel-with-firewall/)：UDP 走 QUIC，不通時改用 TCP | 對外 UDP，到對端的埠 |
 
-**不能讓第三方看到的文件不要走 Cloudflare Tunnel。** 用 WireGuard、在伺服器上處理，或用步驟 8 的 SSH tunnel 呼叫 `http://127.0.0.1:4000`，內容到這台 Mac 才解開。
+Cloudflare Tunnel 與 WireGuard 都是從這台 Mac 往外連，不必開對內的埠；內部 HTTPS 要讓內部網路連進 8443 埠。
+
+**不能讓第三方看到的文件不要走 Cloudflare Tunnel。** 用內部 HTTPS、WireGuard、在伺服器上處理，或用步驟 8 的 SSH tunnel 呼叫 `http://127.0.0.1:4000`，內容到這台 Mac 才解開。
 
 Cloudflare Tunnel 需要一個[由 Cloudflare 管理 DNS 的網域](https://developers.cloudflare.com/fundamentals/manage-domains/add-site/)，以下以 `ai.example.com` 為例。
 
@@ -301,6 +304,90 @@ curl -s -o /dev/null -w '%{http_code}\n' https://ai.example.com/ui
 ```
 
 呼叫端用 `https://ai.example.com/v1`。這個位址任何人都連得到，每個呼叫端給各自的金鑰並設速率上限。只想讓特定機器連入時，可以在 Cloudflare 加 [Access 服務權杖](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)或[用戶端憑證](https://developers.cloudflare.com/ssl/client-certificates/)（本專案未實測）。
+
+### 內部網路：用 HTTPS
+
+[Caddy](https://caddyserver.com/)（Apache-2.0）在這台 Mac 的內部網路 IP 上用 HTTPS 監聽，只把呼叫路徑轉給閘道，路徑和 Cloudflare Tunnel 相同；`/ui` 與管理 API 連不到。閘道仍只聽 `127.0.0.1`。憑證由 Caddy 在本機的內部 CA 簽發，不需要網域，執行時不用連網際網路。和 Cloudflare Tunnel 同時用時，兩邊各自照自己的步驟做。
+
+先向網路管理者要一個固定的 IP（或 DHCP 保留）：IP 寫在憑證裡，也寫在呼叫端的設定裡。下面的 `192.0.2.10` 換成實際的 IP，`192.0.2.0/24` 換成呼叫端的網段。
+
+安裝 Caddy（這一步要連網際網路）：
+
+```bash
+brew install caddy
+```
+
+寫入設定。`LAN_ALLOW` 不寫時，任何私有位址都能呼叫：
+
+```bash
+printf '%s\n' 'LAN_ADDRESS=192.0.2.10' 'LAN_ALLOW=192.0.2.0/24' >> "$HOME/Library/Application Support/macos-ai-gateway/settings.env"
+```
+
+和 Cloudflare Tunnel 一起用時本來就設了 `TRUST_LOCAL_PROXY=true`。只用內部 HTTPS 時也可以設：Caddy 會丟掉呼叫端自己填的來源位址，閘道記到的是真的來源。同時用 WireGuard 時不要設。
+
+檢查設定，要印出 `Valid configuration`，再常駐。`install` 會重啟全部服務：
+
+```bash
+cd ~/macos-ai-gateway && scripts/lan.sh --check
+```
+
+```bash
+cd ~/macos-ai-gateway && scripts/service.sh install
+```
+
+macOS 防火牆開著時，要允許 `caddy` 接受連入連線。
+
+#### 把根憑證交給呼叫端
+
+根憑證第一次啟動時產生，在下面的位置。只複製 `root.crt`；同一個資料夾的 `root.key` 是 CA 私鑰，拿到它的人能冒充任何網站給信任這張憑證的電腦看，不能離開這台 Mac。
+
+```bash
+echo "$HOME/Library/Application Support/macos-ai-gateway/caddy/pki/authorities/local/root.crt"
+```
+
+呼叫端用 `https://192.0.2.10:8443/v1`，並指定這張根憑證，不要關掉憑證驗證。[Python 用戶端](../../clients/python/README.md)：
+
+```python
+client = OcrClient("https://192.0.2.10:8443", api_key, ca_file="root.crt")
+```
+
+其他程式可以設 `SSL_CERT_FILE=root.crt`（Python）或 `NODE_EXTRA_CA_CERTS=root.crt`（Node.js）。呼叫端很多時，用裝置管理工具派送根憑證。憑證只有幾個小時的效期、自動更換，兩端的時鐘要對時。
+
+#### 只放行指定的機器（mTLS，選用）
+
+設了 `LAN_CLIENT_CA` 之後，沒有那個 CA 所簽用戶端憑證的呼叫端在 TLS 就被拒絕。API 金鑰照樣要帶。在保管 CA 的電腦上建一次 CA：
+
+```bash
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout client-ca.key -out client-ca.crt -days 730 -subj "/CN=ai-gateway clients"
+```
+
+每個呼叫端各簽一張，私鑰最好在呼叫端產生，只把 `client.csr` 拿來簽：
+
+```bash
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout client.key -out client.csr -subj "/CN=caller-1"
+```
+
+```bash
+openssl x509 -req -in client.csr -CA client-ca.crt -CAkey client-ca.key -CAcreateserial -days 90 -out client.crt -extfile <(echo extendedKeyUsage=clientAuth)
+```
+
+把 `client-ca.crt`（不含私鑰）放到伺服器，在 `settings.env` 寫 `LAN_CLIENT_CA=` 加它的完整路徑，再重啟。呼叫端多帶 `client_cert="client.crt", client_key="client.key"`。這裡沒有撤銷清單：要停掉某一台，撤銷它的 API 金鑰，或換一個 CA 重簽其他台。
+
+#### 確認
+
+從內部網路的另一台電腦執行，依序要得到 401 與 404：
+
+```bash
+curl --cacert root.crt -s -o /dev/null -w '%{http_code}\n' https://192.0.2.10:8443/v1/models
+```
+
+```bash
+curl --cacert root.crt -s -o /dev/null -w '%{http_code}\n' https://192.0.2.10:8443/ui
+```
+
+#### 移除
+
+刪掉 `settings.env` 的 `LAN_` 開頭那幾行，再執行 `scripts/service.sh install`。根憑證與私鑰在 `~/Library/Application Support/macos-ai-gateway/caddy/`，不再用時刪掉這個資料夾，呼叫端也移除根憑證。
 
 ### 改用 WireGuard
 

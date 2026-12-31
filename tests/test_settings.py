@@ -272,6 +272,12 @@ class Lists(unittest.TestCase):
                      "/key/generate", "/health/readiness"):  # readiness 回報資料庫狀態
             self.assertNotRegex(path, tunnel[1])
 
+    def test_the_internal_entry_publishes_what_the_tunnel_publishes(self):
+        tunnel = re.search(r"path: (\^.+)", (ROOT / "deploy/cloudflared.example.yml").read_text())
+        internal = re.search(r"vars_regexp \S+ (\^.+)", (ROOT / "deploy/Caddyfile").read_text())
+        assert tunnel and internal
+        self.assertEqual(internal[1], tunnel[1])
+
     def test_the_manual_has_every_setting(self):
         text = (ROOT / "docs" / "zh-TW" / "configuration.md").read_text(encoding="utf-8")
         self.assertEqual([name for name in NAMES if f"`{name}`" not in text], [], "docs/zh-TW/configuration.md")

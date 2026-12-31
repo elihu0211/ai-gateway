@@ -36,10 +36,10 @@ OCR_API_KEY=unused OCR_URL=http://127.0.0.1:8002 python3 services/redact/example
 
 ## 不用真權重測併發與排隊
 
-先跑排隊元件的測試（只用標準函式庫）：
+先跑共用元件與文件工作的測試：
 
 ```bash
-python3 -m unittest discover -s tests
+uv run --locked --project services/ocr python -m unittest discover -s tests
 ```
 
 文件 API 的測試用假的讀取器與假的閘道跑真的 HTTP 服務，不需要權重：

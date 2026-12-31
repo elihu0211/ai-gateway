@@ -119,8 +119,8 @@ def graded(pixels, result, engine="pp-ocr"):
 
 
 def count_pages(upload):
-    path, media_type = upload
-    return pages_in(path, media_type)
+    path, media_type, key = upload
+    return pages_in(path, media_type, key)
 
 
 def apple_vision(source):

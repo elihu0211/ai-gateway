@@ -48,6 +48,8 @@ if [ -n "$db_exists" ] && ! kc_has LITELLM_SALT_KEY; then
 fi
 kc_has LITELLM_MASTER_KEY || kc_set LITELLM_MASTER_KEY "sk-$(openssl rand -hex 32)"
 kc_has LITELLM_SALT_KEY || kc_set LITELLM_SALT_KEY "sk-$(openssl rand -hex 32)"
+# 遺失只影響未到期的文件（最多一天），不用另外備份
+kc_has DOCUMENTS_KEY || kc_set DOCUMENTS_KEY "$(openssl rand -hex 32)"
 kc_has LITELLM_UI_PASSWORD || kc_set LITELLM_UI_PASSWORD "$(openssl rand -hex 16)"
 kc_has LITELLM_DATABASE_URL ||
   kc_set LITELLM_DATABASE_URL "postgresql://litellm:$(openssl rand -hex 24)@127.0.0.1:$PGPORT/litellm"

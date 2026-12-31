@@ -186,6 +186,7 @@ Apple Silicon 原生 MLX BF16 VLM 服務（`services/mlx-ocr/`，`paddleocr-vl` 
 | :--- | :--- | :--- |
 | `LITELLM_MASTER_KEY` | `setup.sh` | 管理 API |
 | `LITELLM_SALT_KEY` | `setup.sh` | 加密資料庫裡的憑證；另外備份 |
+| `DOCUMENTS_KEY` | `setup.sh` | 包住每份文件的金鑰，見[落地加密](security.md#文件-api-的落地加密) |
 | `LITELLM_UI_PASSWORD` | `setup.sh` | 初始帳號密碼 |
 | `LITELLM_DATABASE_URL` | `setup.sh` | 資料庫連線字串 |
 | `HF_TOKEN` | 你自己 | 只有下載權重時用 |

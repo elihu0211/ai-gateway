@@ -1,7 +1,6 @@
 ---
 title: macOS AI Gateway 操作與維運手冊
 subtitle: 自架 AI 閘道、OCR 與去識別化服務
-org: macOS AI Gateway
 type: runbook
 version: "1.0.0"
 updated: "2026-12-31"

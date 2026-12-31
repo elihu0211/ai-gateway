@@ -197,10 +197,10 @@ def _region(raw: Mapping[str, Any]) -> Region:
 
 
 def _check_boxes(lines: Iterable[Line | DocumentLine], char_boxes: bool, word_boxes: bool) -> None:
-    """要求了框卻對不上行文字的回應是壞的。"""
+    """要求了框卻對不上行文字的回應是壞的。訊息絕不含頁面文字：呼叫端會把它寫進日誌。"""
     for line in lines:
         if char_boxes and (line.chars is None or "".join(c.text for c in line.chars) != line.text):
-            raise InvalidResponse(f"char_boxes asked for, but the boxes do not match the line {line.text!r}")
+            raise InvalidResponse("char_boxes asked for, but the boxes do not match a line")
         if word_boxes and ("".join("".join(w.text.split()) for w in line.words) != "".join(line.text.split())
                            or any(line.text[w.start:w.end] != w.text for w in line.words)):
             raise InvalidResponse("word_boxes asked for, but the words do not cover a line")

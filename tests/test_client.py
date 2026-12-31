@@ -408,8 +408,9 @@ class Client(unittest.TestCase):
         self.assertNotIn(b'name="model"', sent)
         self.assertIn(b'name="char_boxes"\r\n\r\ntrue\r\n', sent)
         self.assertIn('name="banned_chars"\r\n\r\n\u51c8\r\n'.encode(), sent)
-        with self.assertRaises(InvalidResponse):
+        with self.assertRaises(InvalidResponse) as caught:
             client.read_file(b"%PDF-", char_boxes=True)
+        self.assertNotIn("23", str(caught.exception))  # 頁面文字不進錯誤訊息
 
     def test_a_document_that_fails_is_not_a_result_and_is_removed(self):
         Gateway.script = [(202, job("failed", error="cannot open the PDF"), {}), (200, {}, {})]

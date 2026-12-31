@@ -569,7 +569,7 @@ paths:
     get:
       tags:
       - documents
-      summary: 辨識出的文字
+      summary: 辨識出的文字或塗好的文件
       operationId: document_result_v1_documents__document_id__result_get
       security:
       - HTTPBearer: []
@@ -589,16 +589,25 @@ paths:
           - text
           - markdown
           - document.v1
+          - redacted
           type: string
           default: json
           title: Format
       responses:
         '200':
-          description: 依 `format` 回 JSON、純文字或 Markdown
+          description: 依 `format` 回 JSON、純文字、Markdown 或塗好的檔案
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DocumentResult'
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
             text/plain:
               schema:
                 type: string
@@ -705,15 +714,17 @@ components:
           title: File
           description: PDF、PNG、JPEG、TIFF、WebP、BMP 或 HEIC
         model:
-          type: string
-          enum:
-          - hybrid-ocr
-          - pp-ocr
-          - sikadeer-ocr
-          - apple-vision
-          - auto-ocr
+          anyOf:
+          - type: string
+            enum:
+            - hybrid-ocr
+            - pp-ocr
+            - sikadeer-ocr
+            - apple-vision
+            - auto-ocr
+          - type: 'null'
           title: Model
-          default: hybrid-ocr
+          description: 省略時 hybrid-ocr；task=redact 時 pp-ocr
         task:
           anyOf:
           - type: string
@@ -722,9 +733,11 @@ components:
             - markdown
             - json
             - kv
+            - redact
           - type: 'null'
           title: Task
-          description: 省略時為 text，要求欄位或蓋章檢查時為 markdown。apple-vision 與 auto-ocr 只讀文字；kv 需要 hybrid-ocr 或 sikadeer-ocr
+          description: 省略時為 text，要求欄位或蓋章檢查時為 markdown。apple-vision 與 auto-ocr 只讀文字；kv 需要 hybrid-ocr 或 sikadeer-ocr；redact
+            塗掉個資，不回傳原文，金鑰要有 redact 的權限
         dpi:
           type: integer
           maximum: 300.0
@@ -761,7 +774,40 @@ components:
             type: array
           - type: 'null'
           title: Redact Entities
-          description: 要找的個資種類；可重複給，或以逗號分隔
+          description: 要找的個資種類；可重複給，或以逗號分隔。task=redact 時省略為全部，空字串為不找文字
+        redact_visual:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Redact Visual
+          description: 僅 task=redact：另外要塗的非文字內容 seal、image、red_seal、faces、barcodes
+        mask_review:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Mask Review
+          description: 僅 task=redact 與 hybrid-ocr：待複核的行也塗掉
+        pad:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Pad
+          description: 僅 task=redact：每個框外加的像素，0 到 64，預設 4
+        fill:
+          anyOf:
+          - type: string
+            maxLength: 20
+          - type: 'null'
+          title: Fill
+          description: 僅 task=redact：black（預設）、#RRGGBB 或 background
+        dry_run:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Dry Run
+          description: 僅 task=redact：只找不塗
         banned_chars:
           anyOf:
           - type: string
@@ -871,6 +917,7 @@ components:
           - markdown
           - json
           - kv
+          - redact
           title: Task
         filename:
           type: string
@@ -996,6 +1043,7 @@ components:
           - markdown
           - json
           - kv
+          - redact
           title: Task
         metadata:
           additionalProperties:
@@ -1021,6 +1069,23 @@ components:
             $ref: '#/components/schemas/ReviewLine'
           type: array
           title: Review
+        findings:
+          anyOf:
+          - items:
+              additionalProperties: true
+              type: object
+            type: array
+          - type: 'null'
+          title: Findings
+          description: 僅 task=redact：塗了什麼、在哪裡（type、source、box、page）
+        counts:
+          anyOf:
+          - additionalProperties:
+              type: integer
+            type: object
+          - type: 'null'
+          title: Counts
+          description: 僅 task=redact：各種類的數量
       type: object
       required:
       - id
@@ -1068,6 +1133,7 @@ components:
           - markdown
           - json
           - kv
+          - redact
           title: Task
         filename:
           type: string

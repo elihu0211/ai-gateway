@@ -137,7 +137,7 @@ flowchart TB
   end
   subgraph sv["模型服務，只聽本機"]
     direction LR
-    R2["去識別化 :8002<br/>規則、OpenCV、Apple Vision"] -->|"要辨識結果"| W["OCR :8001<br/>HTTP、佇列、OCR 引擎"] -->|"auto-ocr 難頁"| MX["MLX OCR :8004<br/>paddleocr-vl、uzhi-ocr"]
+    R2["去識別化 :8002<br/>規則、OpenCV、Apple Vision"] <-->|"要辨識結果<br/>task=redact 逐頁"| W["OCR :8001<br/>HTTP、佇列、OCR 引擎"] -->|"auto-ocr 難頁"| MX["MLX OCR :8004<br/>paddleocr-vl、uzhi-ocr"]
   end
   D[("PostgreSQL<br/>金鑰、模型、用量")]
   H["呼叫端的接收端<br/>選用"]
@@ -173,7 +173,7 @@ flowchart LR
 | `fast` 行程 | 解碼影像、Apple Vision、PP-OCRv6、版面與表格組合 | HTTP | `services/ocr/jobs.py`、`vision.py` |
 | `dual` 行程 | 前處理、偵測、兩個 CTC 讀取器、仲裁 | HTTP、語言模型 | `services/ocr/src/pipeline/` |
 | `full` 行程 | 爭議行第三讀、`kv` 與 `sikadeer-ocr` | HTTP | `services/ocr/src/recognizers/sikadeer_full_reader.py`、`barbet_speed.py` |
-| 去識別化服務 | 在辨識結果中找出個資並塗掉；用 Apple Vision 找人臉與條碼 | 讀頁面：它向本機的 OCR 服務要辨識結果。同一套規則也由 OCR 服務直接使用（`redact_entities`） | `services/redact/` |
+| 去識別化服務 | 在辨識結果中找出個資並塗掉；用 Apple Vision 找人臉與條碼 | 讀頁面：它向本機的 OCR 服務要辨識結果。同一套規則也由 OCR 服務直接使用（`redact_entities`）。`task=redact` 的文件由 OCR 服務逐頁交給它塗 | `services/redact/` |
 | MLX OCR 服務 | `paddleocr-vl` 與 `uzhi-ocr` 生成整頁文字；`auto-ocr` 升級時呼叫 `paddleocr-vl` | 行框、雙讀、文件 API | `services/mlx-ocr/` |
 | 分段續傳 | tus 1.0：驗金鑰與擁有者，片段交給 `tusd` 存在記憶體磁碟，到齊後建立文件工作 | 驗 tus 以外的協定、把明文寫到 SSD | `gateway/uploads_route.py`、`services/ocr/documents/uploads.py` |
 | 文件工作 | 整份 PDF 的拆頁、排程、重試、續跑與到期刪除，完成時送 webhook；狀態存服務自己的 SQLite；內容以每份文件的金鑰加密 | 把內容寫進閘道資料庫 | `services/ocr/documents/` |

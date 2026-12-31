@@ -44,7 +44,7 @@ create table if not exists jobs (
 create table if not exists pages (
   job_id text not null references jobs (id) on delete cascade, number integer not null,
   status text not null, attempts integer not null default 0, review integer not null default 0,
-  result text, error text, updated real not null,
+  result text, error text, updated real not null, output blob,
   primary key (job_id, number)
 );
 create index if not exists pages_by_status on pages (status, job_id);
@@ -60,6 +60,9 @@ create table if not exists events (
 # 較早版本建立的資料庫缺少的欄位；較早版本會忽略它們，因此可以退回舊版
 ADDED = {"sha256": "text", "file_deleted": "real", "results_deleted": "real", "delete_reason": "text",
          "page_selection": "text", "metadata": "text", "options": "text", "wrapped_key": "blob"}
+ADDED_TO_PAGES = {"output": "blob"}  # 塗好的頁面（task=redact）
+# output 可能很大，只在取檔案時讀
+PAGE_COLUMNS = "job_id, number, status, attempts, review, result, error, updated"
 SEALED = ("filename", "metadata", "options")  # jobs 中以文件金鑰加密的欄位
 
 
@@ -87,10 +90,11 @@ class Store:
         self.db = sqlite3.connect(self.folder / "documents.db", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
-        columns = {row["name"] for row in self.db.execute("pragma table_info(jobs)")}
-        for name, kind in ADDED.items():
-            if name not in columns:
-                self.db.execute(f"alter table jobs add column {name} {kind}")
+        for table, added in (("jobs", ADDED), ("pages", ADDED_TO_PAGES)):
+            columns = {row["name"] for row in self.db.execute(f"pragma table_info({table})")}
+            for name, kind in added.items():
+                if name not in columns:
+                    self.db.execute(f"alter table {table} add column {name} {kind}")
 
     def close(self) -> None:
         self.db.close()
@@ -165,12 +169,20 @@ class Store:
 
     def pages(self, job_id: str) -> list[dict]:
         with self.lock:
-            rows = self._all("select * from pages where job_id = ? order by number", job_id)
+            rows = self._all(f"select {PAGE_COLUMNS} from pages where job_id = ? order by number", job_id)
             key = self._key_of(job_id)
         for row in rows:
             if isinstance(row["result"], bytes):
                 row["result"] = encryption.unseal(key, row["result"], f"result:{row['number']}").decode()
         return rows
+
+    def outputs(self, job_id: str) -> list[bytes]:
+        """塗好的各頁，依頁碼；沒有輸出的工作是空清單。"""
+        with self.lock:
+            rows = self._all("select number, output from pages where job_id = ? and output is not null order by number",
+                             job_id)
+            key = self._key_of(job_id)
+        return [encryption.unseal(key, row["output"], f"output:{row['number']}") for row in rows]
 
     def page_states(self, job_id: str) -> list[dict]:
         """不含結果的 pages()，供頻繁的進度詢問使用。"""
@@ -346,8 +358,14 @@ class Store:
 
     def page_done(self, job_id: str, number: int, result: dict) -> None:
         with self.lock, self.db:
-            written = json.dumps(result, ensure_ascii=False)
+            output = result.get("output")
+            written = json.dumps({name: value for name, value in result.items() if name != "output"}, ensure_ascii=False)
             key = self._key_of(job_id)
+            if output is not None:
+                if not key:
+                    raise RuntimeError("a painted page is stored only under a document key")
+                self.db.execute("update pages set output = ? where job_id = ? and number = ?",
+                                (encryption.seal(key, output, f"output:{number}"), job_id, number))
             self.db.execute(
                 "update pages set status = 'completed', result = ?, review = ?, error = null, updated = ?"
                 " where job_id = ? and number = ?",

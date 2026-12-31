@@ -72,7 +72,8 @@ else:
             return True
         with path.open(encoding="utf-8") as rows:  # 同一張圖以最後一個答案為準
             last = {row["image"]: row for row in map(json.loads, filter(str.strip, rows))}
-        return any("error" in row for row in last.values())
+        # 去識別化的讀數若沒有 Apple 模型看過（量測的那台沒編譯輔助程式），姓名與地址那一段等於沒量
+        return any("error" in row or False in (row.get("name_model"), row.get("address_model")) for row in last.values())
 
     print(" ".join(f"{suite}/{engine}" for suite in suites for engine in engines
                    if unread(root / "runs" / sys.argv[3] / suite / f"{engine}.jsonl")))

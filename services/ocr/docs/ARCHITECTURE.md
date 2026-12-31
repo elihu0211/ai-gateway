@@ -115,10 +115,11 @@ flowchart LR
     api --> pools
     pools -->|"fast、dual 的偵測與辨識"| inf["推論行程 ×1：GPU<br/>CoreML、Flash（MPS）"]
     api -->|"auto-ocr 難頁"| mx["MLX OCR :8004<br/>paddleocr-vl"]
+    api <-->|"task=redact 逐頁"| rd["去識別化 :8002<br/>回頭向 :8001 要辨識結果"]
   style pools fill:transparent,stroke:#2a7de1,stroke-width:1.5px
 ```
 
-`OCR_COREML=true` 時，`fast` 與 `dual` 把偵測、Reader A（CoreML）與 Reader B（SikaDeer-Flash，PyTorch MPS BF16）交給同一個持有 GPU 模型的推論行程（第 6 節），各工作行程保留 CPU ONNX session 作為退路。三個行程池讓快的工作不必排在慢的後面。`full` 佇列滿或行程當掉時，`hybrid-ocr` 不回錯誤，直接回雙讀結果並保留覆核標記。
+`OCR_COREML=true` 時，`fast` 與 `dual` 把偵測、Reader A（CoreML）與 Reader B（SikaDeer-Flash，PyTorch MPS BF16）交給同一個持有 GPU 模型的推論行程（第 6 節），各工作行程保留 CPU ONNX session 作為退路。三個行程池讓快的工作不必排在慢的後面。`full` 佇列滿或行程當掉時，`hybrid-ocr` 不回錯誤，直接回雙讀結果並保留覆核標記。`task=redact` 的文件走自己的佇列道，一次一頁交給去識別化服務（`documents/redactor.py`），這裡只等回應、不佔工作程序，所以它回頭要辨識結果時不會互相卡住。
 
 ## 3. 模型與權重拆解
 

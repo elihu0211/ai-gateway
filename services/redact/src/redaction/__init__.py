@@ -6,8 +6,8 @@ from redaction.pdf import PdfRefused, is_pdf, merge, open_pages, page_pdf
 from redaction.color import red_boxes
 from redaction.inpaint import erase
 from redaction.plan import (COLOR_KINDS, FILLS, REGION_KINDS, VISION_KINDS, VISUAL, Finding, NoVision, Options,
-                            from_vision, is_fill, plan, vision_boxes)
+                            from_vision, is_fill, plan, refused, vision_boxes)
 
 __all__ = ["COLOR_KINDS", "ENTITIES", "FILLS", "REGION_KINDS", "VISION_KINDS", "VISUAL", "Finding", "Hit", "Looked", "NoVision", "Options",
            "PdfRefused", "RuleError", "Ruleset", "SizeMismatch", "analyze", "erase", "find", "find_addresses", "find_names", "from_vision", "is_fill", "is_pdf", "luhn", "merge",
-           "load_rules", "open_pages", "page_pdf", "paint", "plan", "red_boxes", "redact", "upright", "valid_tw_id", "vision_boxes"]
+           "load_rules", "open_pages", "page_pdf", "paint", "plan", "red_boxes", "redact", "refused", "upright", "valid_tw_id", "vision_boxes"]

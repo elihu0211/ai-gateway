@@ -25,6 +25,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -55,7 +56,7 @@ from aigw.settings import Ocr, load, memory_gb, performance_cores
 from annotation import Annotation
 from documents import api as documents_api
 from documents import uploads as documents_uploads
-from documents import webhooks
+from documents import redactor, webhooks
 from documents.identity import Gateway
 from documents.records import Signer
 from documents.encryption import master_key
@@ -449,7 +450,28 @@ class PoolReader:
         tenant = f"doc:{job['id']}"
         return await self.run("fast", jobs.count_pages, (str(self.store.source(job["id"])), job["media_type"], job.get("key", b"")), tenant=tenant)
 
+    async def redact_page(self, job, number):
+        """task=redact 的一頁。塗好的頁面放在 result["output"]，由儲存區另外保存。"""
+        reason = unavailable(job["model"], "text")
+        if reason:
+            raise Rejected(503, reason)
+        tenant = f"doc:{job['id']}"
+        source = PageRef(str(self.store.source(job["id"])), job["media_type"], number, job["dpi"], job.get("key", b""))
+        asked = json.loads(job["options"]) if job.get("options") else {}
+        picture, media = await self.run("fast", jobs.redaction_picture, (source, job["pages"]), tenant=tenant)
+        body = redactor.request_body(picture, media, job["model"], asked)
+        result, painted = await redactor.redact(state["redact"], body, job["owner"])
+        if painted is not None:
+            # 一頁的影像回影像；其他回 PDF，每一頁各自存成單頁 PDF
+            if job["media_type"] != "application/pdf" and job["pages"] == 1:
+                result["output"] = painted
+            else:
+                result["output"] = await self.run("fast", jobs.painted_page, (painted, job["dpi"]), tenant=tenant)
+        return result
+
     async def read_page(self, job, number):
+        if job["task"] == "redact":
+            return await self.redact_page(job, number)
         reason = unavailable(job["model"], job["task"])
         if reason:
             raise Rejected(503, reason)
@@ -549,7 +571,7 @@ class ChatRequest(BaseModel):
 class DocumentOptions(BaseModel):
     """/v1/documents 上傳中控制讀取的欄位；檔案與工作本身的欄位在 documents/api.py。"""
     model: str
-    task: Literal["text", "markdown", "json", "kv"] | None = None
+    task: Literal["text", "markdown", "json", "kv", "redact"] | None = None
     banned_chars: str = Field(default="", max_length=MAX_BANNED)
     char_boxes: bool = False
     dewarp: bool = True
@@ -557,6 +579,35 @@ class DocumentOptions(BaseModel):
     stamp_fields: list[Annotated[str, Field(min_length=1, max_length=MAX_STAMP_LABEL, pattern=r"[^\s:：*/()（）]")]] = Field(
         default=[], max_length=MAX_STAMP_FIELDS)
     redact_entities: list[Annotated[str, Field(max_length=40)]] = Field(default=[], max_length=50)
+    # 以下只用於 task=redact
+    redact_visual: list[Annotated[str, Field(max_length=40)]] = Field(default=[], max_length=10)
+    mask_review: bool = False
+    pad: int = 4
+    fill: str = Field(default="black", max_length=20)
+    dry_run: bool = False
+
+
+# 只有 task=redact 收的欄位，以及它不收的讀取欄位
+PAINTING = ("redact_visual", "mask_review", "pad", "fill", "dry_run")
+READING = ("banned_chars", "char_boxes", "dewarp", "document_annotation_format", "stamp_fields")
+
+
+async def prepare_redaction(request: Request, body: DocumentOptions, given: dict[str, object]) -> dict[str, object]:
+    """task=redact 的上傳 -> 隨工作保留的選項。`given` 是呼叫端實際給了的欄位。"""
+    if body.model not in ("pp-ocr", "hybrid-ocr", "apple-vision"):
+        raise HTTPException(400, "task redact reads with pp-ocr, hybrid-ocr or apple-vision")
+    unused = [name for name in READING if name in given]
+    if unused:
+        raise HTTPException(400, f"{', '.join(unused)} does not work with task redact")
+    kept: dict[str, object] = {name: getattr(body, name) for name in PAINTING if name in given}
+    if "redact_entities" in given:  # 空清單是不找文字，和省略不同
+        kept["redact_entities"] = body.redact_entities
+    from redaction import ENTITIES
+
+    entities = body.redact_entities if "redact_entities" in given else ENTITIES
+    await run_fast(jobs.refused_redaction, (list(entities), body.redact_visual, body.model, body.mask_review,
+                                            body.pad, body.fill), request)
+    return kept
 
 
 async def read_body(request: Request, place: Place) -> bytes:
@@ -628,13 +679,16 @@ async def lifespan(application: FastAPI):
     signer.prepare()
     # 每個 dual 與 full worker 兩個 runner，使完成頁面在等其他池時 worker 仍有事做
     scheduler = Scheduler(store, PoolReader(store),
-                          {"fast": WORKERS["fast"], "dual": WORKERS["dual"] * 2, "full": WORKERS["full"] * 2},
+                          # redact 只等去識別化服務回應，一次一頁，讓同步請求仍分得到它的工作程序
+                          {"fast": WORKERS["fast"], "dual": WORKERS["dual"] * 2, "full": WORKERS["full"] * 2,
+                           "redact": 1},
                           max_pages=settings.documents_max_pages)
     gateway = Gateway(settings.documents_gateway_url)
     application.state.documents = documents_api.Documents(
         store, scheduler, gateway, MAX_DOCUMENT, max_active=settings.documents_max_active_jobs,
         max_queued=settings.documents_max_queued_jobs, unavailable=unavailable, signer=signer,
         full_model=needs_full, prepare=prepare_document)
+    state["redact"] = httpx.AsyncClient(base_url=settings.documents_redact_url, trust_env=False)
     await scheduler.start()
     await notifier.start()
     application.state.uploads = await start_uploads()
@@ -643,6 +697,7 @@ async def lifespan(application: FastAPI):
         await application.state.uploads.stop()
     await notifier.stop()
     await scheduler.stop()
+    await state["redact"].aclose()
     for pool in state["pools"].values():
         await pool.close()
     if state["inference"]:
@@ -783,6 +838,11 @@ async def prepare_document(request: Request, model: str, task: str | None,
                                           and value is not None} | {"model": model, "task": task})
     except ValidationError as error:
         raise invalid_fields(error) from error
+    if task == "redact":
+        return task, await prepare_redaction(request, body, {k: v for k, v in given.items() if v is not None})
+    misplaced = [name for name in PAINTING if name in given]
+    if misplaced:
+        raise HTTPException(400, f"{', '.join(misplaced)} works with task redact")
     wanted = body.document_annotation_format
     annotation = Annotation(wanted) if wanted and wanted != {"type": "text"} else None
     if task is None:

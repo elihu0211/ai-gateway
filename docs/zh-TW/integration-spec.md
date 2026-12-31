@@ -23,6 +23,7 @@
 | :--- | :--- | :--- |
 | 讀取影像或 PDF | `/v1/documents` | 非同步；輪詢、SSE 或 webhook。只需上傳檔案 |
 | 遮蔽影像或 PDF 上的個資 | `POST /v1/chat/completions`，`model` 固定為 `redact` | 同步；PDF 最多 20 頁 |
+| 遮蔽長文件 | `/v1/documents`，`task` 為 `redact` | 非同步；最多 200 頁 |
 | 確認服務存活 | `GET /health/liveliness` | 不需金鑰；不代表可受理工作 |
 
 ```mermaid
@@ -89,7 +90,7 @@ result = json.loads(reply.choices[0].message.content)  # image 或 pdf、finding
 | `GET /v1/documents` | 自己的文件清單 |
 | `GET /v1/documents/{id}` | 進度與各頁狀態 |
 | `GET /v1/documents/{id}/events` | SSE 進度事件 |
-| `GET /v1/documents/{id}/result` | 結果：`format=json`、`text`、`markdown`、`document.v1` |
+| `GET /v1/documents/{id}/result` | 結果：`format=json`、`text`、`markdown`、`document.v1`、`redacted` |
 | `DELETE /v1/documents/{id}` | 取消並刪除，回傳刪除紀錄 |
 | `GET /v1/documents/{id}/deletion-record` | 已刪除文件的簽章紀錄 |
 
@@ -108,9 +109,12 @@ curl -s https://ai.example.com/v1/documents -H "Authorization: Bearer $API_KEY" 
 | `metadata` | 最多 16 組字串（鍵 64 字、值 512 字），原樣回在文件與 webhook |
 | `document_annotation_format` | 要取回的表單欄位（JSON Schema） |
 | `stamp_fields` | 要檢查是否漏蓋章的欄位標籤 |
-| `redact_entities` | 要回報位置的個資類型（只回報，不塗改檔案） |
+| `redact_entities` | 要回報位置的個資類型（只回報，不塗改檔案；`task=redact` 時是要塗的類型） |
+| `task` | `redact`：塗掉個資，見下方 |
 
-後三項的結果在 `format=document.v1`。
+`document_annotation_format`、`stamp_fields` 與 `redact_entities` 的結果在 `format=document.v1`。
+
+**遮蔽（`task=redact`）：** 另收 `redact_visual`、`mask_review`、`pad`、`fill`、`dry_run`，意義同遮蔽的同步請求。完成後 `GET /v1/documents/{id}/result?format=redacted` 回塗好的檔案（單頁影像為 PNG，其他為 PDF），`format=json` 回塗了什麼、在哪裡，不含原文。任一頁失敗就沒有檔案。金鑰要有 `redact` 權限。
 
 回應 `202`，`Location` 指向工作，`Retry-After` 是多久後再問。**重送**同一個 `Idempotency-Key` 配同樣的檔案與欄位，回原來的工作並帶 `Idempotent-Replayed: true`；配不同內容回 `422`。網路不確定有沒有送到時，用同一個鍵重送。
 

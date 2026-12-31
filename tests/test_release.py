@@ -159,6 +159,13 @@ class ReleaseScript(Checkout):
         self.assertIn("forms/pp-ocr", output)  # 失敗的頁面就是沒讀到的頁面
         self.assertEqual(code, 1, output)
         reading.write_text(reading.read_text() + '{"image": "a.png"}\n')  # 重讀一次
+        # 沒跑 Apple 姓名模型的遮蔽讀數也等於沒讀
+        redaction = self.tmp / "golden/runs" / self.main[:7] / "redact/pp-ocr.jsonl"
+        redaction.write_text('{"image": "a.png", "name_model": false, "address_model": false}\n')
+        code, output = self.run_it("v1.1.0")
+        self.assertIn(f"has not been read by {self.main[:7]}: redact/pp-ocr", output)
+        self.assertEqual(code, 1, output)
+        redaction.write_text('{"image": "a.png", "name_model": true, "address_model": true}\n')
         self.released("v1.1.0")
         # v1.0.0 代表 v1.0.1，後者沒有改動任何影響讀取的東西；`held` 只有保留題
         said = (self.tmp / "uv.log").read_text()

@@ -157,6 +157,7 @@ class Ocr:
     documents_ttl_hours: Count
     documents_record_days: Positive
     documents_gateway_url: Url
+    documents_redact_url: Url
 
 
 @dataclass(frozen=True)

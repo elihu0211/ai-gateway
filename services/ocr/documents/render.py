@@ -89,6 +89,13 @@ def render(page: PageRef, max_pixels: int) -> Image.Image:
         raise Rejected(400, "cannot decode the image") from error
 
 
+def oversize(page: PageRef, max_pixels: int) -> bool:
+    """這頁 PDF 照 `page.dpi` 渲染會超過 `max_pixels`，也就是 render() 會把它縮小。"""
+    with _pdf_turn:
+        width, height = _pdf_cache.get(page.path, max_pixels, page.key).size(page.number - 1)
+    return width * height * (page.dpi / 72) ** 2 > max_pixels
+
+
 def _open_image(source: str | bytes) -> Image.Image:
     return Image.open(io.BytesIO(source) if isinstance(source, bytes) else source, formats=FORMATS)
 

@@ -37,21 +37,21 @@ if base != "https://ai.example.com":
     swap("https://ai.example.com", base)
     text = text.replace("ai.example.com", base.removeprefix("https://"))
 if internal:
-    swap("## 認證\n", f"""## 內部位址
+    swap("### 認證\n", f"""### 內部位址
 
-內部網路的呼叫端得改用固定位址 `{internal}`，路徑與本文件相同。
+內部網路的呼叫端可以改用固定位址 `{internal}`，路徑與本文件相同。
 
-| 項目 | 規定 |
+| 項目 | 內容 |
 | :--- | :--- |
 | 可以呼叫的範圍 | 服務提供者放行的內部網段；其他來源回 `404` |
 | 加密 | 只接受 TLS 1.3 |
-| 憑證 | 由服務提供者的內部 CA 簽發。用戶端必須指定提供者給的根憑證 `root.crt`，不得關閉憑證驗證 |
+| 憑證 | 由服務提供者的內部 CA 簽發。呼叫端要指定提供者給的根憑證 `root.crt`，不可關閉憑證驗證 |
 
 ```bash
 curl --cacert root.crt {internal}/v1/models -H "Authorization: Bearer $API_KEY"
 ```
 
-## 認證
+### 認證
 """)
 page.write_text(text, encoding="utf-8")
 PY

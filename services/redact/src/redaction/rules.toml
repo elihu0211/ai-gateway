@@ -52,13 +52,16 @@ first_value = 10
 letter_weights = [1, 9]
 weights = [8, 7, 6, 5, 4, 3, 2, 1, 1]
 modulus = 10
-# a first letter is often read as the digit that looks like it; the check then tells whether it was that letter
-misread = { 0 = "O", 1 = "I", 2 = "Z" }
+# a first letter is often read as the digit that looks like it; the check then tells whether it was one of the letters
+# that digit was read for
+misread = { 0 = "O", 1 = "IJLT", 2 = "Z", 3 = "J", 7 = "T" }
 
+# A letter and nine digits that pass the check are a number also where digits stand against them: the space before or
+# after a phone number is often not read. Only another letter in front says it is part of a longer code
 [[rule]]
 kind = "tw_id"
 detector = "pattern"
-pattern = '(?<![A-Za-z0-9])([A-Za-z][12]\d{8})(?!\d)'
+pattern = '(?<![A-Za-z])([A-Za-z][12]\d{8})'
 check = "tw_id"
 second = "12"
 
@@ -98,13 +101,36 @@ labels = ['[\u4e00-\u9fff]{0,4}?電話(?:號碼)?', '手機(?:號碼)?', "市話
 value = '\(?0(?=(?:\D{0,3}\d){5})(?:[\s()#·-]{0,2}[\dOIlGSBZ+]){7,14}(?![A-Za-z0-9])'
 
 # A national ID whose first letter was read as a digit: 0100657352 for O100657352. It stands after the phone numbers,
-# which are written like it and keep their name. One in ten other numbers of ten digits that begin so passes the check
+# which are written like it and keep their name. Of other numbers of ten digits that begin so, one in ten passes the
+# check, and four in ten of those that begin with 11 or 12, where the 1 may stand for any of four letters. Not after
+# 第: an official document is numbered 第1150004281號
 [[rule]]
 kind = "tw_id"
 detector = "pattern"
-pattern = '(?<![A-Za-z0-9])([012][12]\d{8})(?!\d)'
+pattern = '(?<![A-Za-z0-9第])(?<!第 )([01237][12]\d{8})(?!\d)'
 check = "tw_id"
 second = "12"
+
+# The same with a mobile number stuck to it, before or after. Without one, more digits make it some other number
+[[rule]]
+kind = "tw_id"
+detector = "pattern"
+pattern = '(?<=09\d{8})([01237][12]\d{8})(?!\d)'
+check = "tw_id"
+second = "12"
+
+[[rule]]
+kind = "tw_id"
+detector = "pattern"
+pattern = '(?<![A-Za-z0-9])([01237][12]\d{8})(?=09\d{8}(?!\d))'
+check = "tw_id"
+second = "12"
+
+# and the mobile number that follows a personal number without a space
+[[rule]]
+kind = "phone"
+detector = "pattern"
+pattern = '(?<=[A-Za-z0-9][1289A-Da-d]\d{8})(09\d{2}-?\d{3}-?\d{3})(?!\d)'
 
 [[rule]]
 kind = "email"
@@ -135,7 +161,7 @@ check = "luhn"
 [[rule]]
 kind = "arc"
 detector = "pattern"
-pattern = '(?<![A-Za-z0-9])([A-Za-z][89]\d{8})(?!\d)'
+pattern = '(?<![A-Za-z])([A-Za-z][89]\d{8})'
 check = "tw_id"
 second = "89"
 
@@ -144,7 +170,7 @@ second = "89"
 [[rule]]
 kind = "arc"
 detector = "pattern"
-pattern = '(?<![A-Za-z0-9])([A-Za-z][A-Da-d]\d{8})(?!\d)'
+pattern = '(?<![A-Za-z])([A-Za-z][A-Da-d]\d{8})(?!(?!09\d{8})\d)'
 check = "tw_id"
 second = "ABCD"
 
@@ -158,7 +184,7 @@ value = '[A-Za-z]{1,2}\d{8,9}(?![A-Za-z0-9])'
 [[rule]]
 kind = "passport"
 detector = "labelled"
-labels = ["護照(?:號碼|號)?"]
+labels = ["護照(?:號碼|號)?", '[Pp](?:assport|ASSPORT)(?![A-Za-z])']
 value = '(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{6,12}(?![A-Za-z0-9])'
 
 [[rule]]
@@ -180,6 +206,25 @@ kind = "health_card"
 detector = "labelled"
 labels = ['健保(?:IC)?卡(?:號碼|號)?', '(?:NHI|[Hh]ealth [Ii]nsurance) [Cc]ard(?: [Nn](?:o\.?|umber))?(?![A-Za-z])']
 value = '\d(?:[\s-]?\d){11}(?!\d)'
+
+# A passport of Taiwan is nine digits and has no check, so without a label every number of nine digits that stands by
+# itself is taken for one. Not one that is part of a longer number or code, an amount of money, the number of an
+# official document (第…號) or a tax registration number (稅籍編號). It stands after the other rules, so that what they know keeps its name
+[[rule]]
+kind = "passport"
+detector = "pattern"
+pattern = '(?<![A-Za-z0-9$+第])(?<!第 )(?<![A-Za-z]-)(?<!\d[-., ])(?<!\$ )(?<!稅籍編號)(?<!稅籍編號[:： ])([1-9]\d{8})(?![A-Za-z0-9])(?![-., ]\d)(?! ?元)'
+
+# and with a mobile number stuck to it
+[[rule]]
+kind = "passport"
+detector = "pattern"
+pattern = '(?<=09\d{8})([1-9]\d{8})(?!\d)'
+
+[[rule]]
+kind = "passport"
+detector = "pattern"
+pattern = '(?<![A-Za-z0-9])([1-9]\d{8})(?=09\d{8}(?!\d))'
 
 # The number of a company (統一編號, 統編) is public business information, not personal data: it is not here, so
 # it stays.

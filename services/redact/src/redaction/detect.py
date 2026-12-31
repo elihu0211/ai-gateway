@@ -185,22 +185,25 @@ def _weighted_check(table: Table, where: str) -> Check:
         raise RuleError(f"{where}: `first_value` and `letters` must give values from 0 to 99")
     values = {letter: first + i for i, letter in enumerate(letters)}
     looks: dict[str, Any] = _need(table, "misread", dict, where) if "misread" in table else {}
-    if not all(letter in values for letter in looks.values()):
-        raise RuleError(f"{where}: `misread` gives for a character the letter it was read for")
+    if not all(isinstance(read, str) and read and set(read) <= set(values) for read in looks.values()):
+        raise RuleError(f"{where}: `misread` gives for a character the letters it was read for")
     tens_weight, units_weight = letter_weights
 
     def check(value: str, second: str = "12") -> bool:
         value = value.upper()
-        value = looks.get(value[:1], value[:1]) + value[1:]
-        if len(value) != 1 + len(weights) or value[0] not in values or value[1] not in second:
+        if len(value) != 1 + len(weights) or value[1] not in second:
             return False
         if not value[2:].isascii() or not value[2:].isdigit():
             return False
-        tens, units = divmod(values[value[0]], 10)
         # the second character of an old resident certificate is a letter, and counts as the units of its value
         digits = [values[value[1]] % 10 if value[1] in values else int(value[1]), *map(int, value[2:])]
-        total = tens * tens_weight + units * units_weight + sum(d * w for d, w in zip(digits, weights))
-        return total % modulus == 0
+        rest = sum(d * w for d, w in zip(digits, weights))
+        for letter in looks.get(value[0], value[0]):
+            if letter in values:
+                tens, units = divmod(values[letter], 10)
+                if (tens * tens_weight + units * units_weight + rest) % modulus == 0:
+                    return True
+        return False
 
     return Check(check, ("second",))
 

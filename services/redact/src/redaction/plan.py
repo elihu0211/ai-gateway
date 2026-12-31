@@ -4,6 +4,7 @@ Pure functions over a reading (see aigw_client.Reading) and pixels. Nothing here
 """
 from __future__ import annotations
 
+import difflib
 import importlib
 import math
 import re
@@ -17,7 +18,7 @@ from PIL import Image
 
 from redaction.color import red_boxes
 from redaction.cells import has_open_label, open_cells
-from redaction.detect import ENTITIES, Hit, find, is_label, label_kinds, normalise, value_span
+from redaction.detect import ENTITIES, Hit, find, is_label, label_kinds, normalise, value_span, Span
 from redaction.layout import in_one_line, next_line, runs_up_or_down, same_row, size_of
 from redaction.rulings import Rulings, fence, rulings
 from redaction.shapes import Box, Detector, Gray, Mask
@@ -177,6 +178,28 @@ def joined(hits: Sequence[Hit], more: Sequence[Hit]) -> list[Hit]:
     return out
 
 
+def placed(start: int, end: int, other: str, text: str) -> Span:
+    """Where characters `start` to `end` of `other`, another reading of a line, stand in `text`. The whole of `text`
+    when most of them have nothing to stand on there: what was read differently cannot be placed closer."""
+    opcodes = difflib.SequenceMatcher(None, other, text, autojunk=False).get_opcodes()
+
+    def at(position: int, closing: bool) -> int:
+        for tag, i1, i2, j1, j2 in opcodes:
+            if i1 <= position < i2:
+                return j1 + position - i1 + closing if tag == "equal" else j2 if closing else j1
+        return len(text)
+
+    first, last = at(start, False), at(end - 1, True)
+    return (first, last) if 5 * (last - first) >= 4 * (end - start) else (0, len(text))
+
+
+def alternative_hits(line: Line, entities: Collection[str]) -> list[Hit]:
+    """What the rules find in the other readings of a line, placed on its text. Where the two readers disagree, the
+    one that was not chosen may be the one that has the number right."""
+    return [Hit(hit.kind, *placed(hit.start, hit.end, other, line.text))
+            for other in line.alternatives for hit in find(other, entities)]
+
+
 def text_findings(reading: Reading, options: Options, lines: Rulings | None = None,
                   told: Mapping[str, Sequence[str]] = NOTHING) -> list[Finding]:
     """The boxes of the personal data the text of the reading holds.
@@ -218,6 +241,8 @@ def text_findings(reading: Reading, options: Options, lines: Rulings | None = No
     for index, line in enumerate(reading.lines):
         hits = find(line.text, options.entities) if options.entities else []
         hits = joined(hits, [*addresses.get(index, ()), *broken.get(index, ())])
+        if options.entities and line.text:
+            hits = joined(hits, alternative_hits(line, options.entities))
         if names and "name" in options.entities:
             hits += named_hits(line.text, names, [*hits, *(hit for other, hit in cells if other is line)])
         if options.mask_review and line.status == "review":

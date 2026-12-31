@@ -8,12 +8,11 @@
 
 | 要做什麼 | 端點 | 輸入 | 結果 |
 | :--- | :--- | :--- | :--- |
-| 讀影像或短文件，要座標、版面、[表單欄位](#取回表單欄位)或 Markdown | [`POST /v1/ocr`](#ocr-端點) | 選檔上傳或 base64；影像、PDF、多頁 TIFF，預設最多 5 頁 | 當下回 [`document.v1`](document-format.md) |
-| 程式已經用 OpenAI SDK，一次一張影像 | [`POST /v1/chat/completions`](#chat-completions) | base64，一張影像 | 當下回文字，或每行一筆的 JSON |
-| 讀長文件，不想掛著連線 | [`/v1/documents`](documents-api.md) | 選檔上傳；整份 PDF 或多頁 TIFF | 先回工作 ID，再輪詢或收事件 |
+| 讀影像或 PDF，要座標、版面、[表單欄位](#取回表單欄位)或 Markdown | [`/v1/documents`](documents-api.md) | 選檔上傳；影像、PDF、多頁 TIFF | 先回工作 ID，再輪詢或收事件 |
+| 程式已經用 OpenAI SDK，一次一張影像，當下要結果 | [`POST /v1/chat/completions`](#chat-completions) | base64，一張影像 | 當下回文字，或每行一筆的 JSON |
 | 把影像或 PDF 上的個資塗掉 | [`POST /v1/chat/completions`，`model` 是 `redact`](redact-api.md) | base64，一張影像或 20 頁內的 PDF | 塗好的檔案與位置 |
 
-新程式建議用 `/v1/ocr`：不用自己拆頁或轉 base64，結果的欄位也和文件 API 的 `document.v1` 相同。用哪個模型見[模型怎麼選](ocr-models.md)。
+讀檔案一律用文件 API，只要上傳 `file`，一頁和兩百頁是同一套流程；結果是 [`document.v1`](document-format.md)。`paddleocr-vl` 與 `uzhi-ocr` 只能經 Chat Completions 使用，文件 API 不提供。用哪個模型見[模型怎麼選](ocr-models.md)。
 
 ## 連線與金鑰
 
@@ -24,98 +23,32 @@
 | 可用的模型 | `GET /v1/models`。金鑰綁了還沒在管理介面建立的使用者時，清單是空的，但模型照樣能用 |
 | 逾時 | 含排隊可能要數分鐘，呼叫端的逾時請設 600 秒 |
 
-對外位址用公開憑證，程式不用另外設定。經 Cloudflare Tunnel 的請求要在 125 秒內有回應，更久的工作用[文件 API](documents-api.md)。經 WireGuard 時沒有這個限制，位址是 `http://` 加伺服器的 VPN 位址。
+對外位址用公開憑證，程式不用另外設定。經 Cloudflare Tunnel 的請求要在 125 秒內有回應；[文件 API](documents-api.md) 上傳後在背景讀，不受此限。經 WireGuard 時沒有這個限制，位址是 `http://` 加伺服器的 VPN 位址。
 
 ### 用 Postman 試
 
-匯入檔案、設定金鑰、上傳圖片與取回表單欄位的步驟，見[用 Postman 呼叫](postman.md)。
+匯入檔案、設定金鑰、上傳檔案與取回表單欄位的步驟，見[用 Postman 呼叫](postman.md)。
 
-## OCR 端點
+## 文件 API 的讀取選項
 
-`POST /v1/ocr` 讀一個檔案，當下回結果。請求與 Mistral 的 OCR API 相容。`apple-vision`、`pp-ocr`、`hybrid-ocr`、`sikadeer-ocr` 與 `auto-ocr` 的回應是 `document.v1` 加上該 API 的欄位。`paddleocr-vl` 與 `uzhi-ocr` 由 MLX OCR 服務回答：只收一張影像，不拆 PDF，選項只有 `task`（`markdown`、`text`、`table`）與 `max_tokens`。回應只有該 API 的欄位（`pages[].markdown`、`dimensions`、`usage_info`、`warnings`）與耗時 `seconds`，不是 `document.v1`；輸出碰到上限時 `warnings` 有 `truncated`。
-
-```bash
-curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=apple-vision -F file=@samples/form.png
-```
-
-### 送什麼
-
-選檔上傳（`multipart/form-data`）或 JSON，二選一：
-
-| 欄位 | 上傳 | JSON | 內容 |
-| :--- | :--- | :--- | :--- |
-| `model` | 必填 | 必填 | `apple-vision`、`pp-ocr`、`hybrid-ocr`、`sikadeer-ocr`、`auto-ocr`、`paddleocr-vl`、`uzhi-ocr` |
-| `file` | 必填 | | PNG、JPEG、TIFF、WebP、BMP、HEIC 或 PDF，依內容辨認。HEIC 只在單張影像時由 OCR 服務解碼；PDF 與多頁 TIFF 的頁面渲染不解 HEIC。`paddleocr-vl` 與 `uzhi-ocr` 只收影像，不解 HEIC |
-| `document` | | 必填 | `{"type": "document_url", "document_url": "data:application/pdf;base64,…"}`；影像用 `image_url`，值是字串或 `{"url": "…"}`。不收 `http(s)` 網址 |
-| `page_range` | 選填 | 選填 | 要讀哪幾頁，**從 1 起算**的字串：`1-3,5`，和 `/v1/documents` 相同。新程式用這個；不能和 `pages` 一起給 |
-| `pages` | 選填 | 選填 | 要讀哪幾頁，**從 0 起算**：`0-2,4` 或 `[0, 1]`，最多 1,000 個字元或 1,000 個數字；不給是全部 |
-| `document_annotation_format` | 選填，內容是 JSON 字串 | 選填，物件 | 要取回的表單欄位，見[取回表單欄位](#取回表單欄位) |
-| `extra_body` | 選填，內容是 JSON 字串 | 選填，物件 | 下表的選項也可以放在這裡；兩處都給時以這裡為準 |
-
-辨識選項，和其他欄位一樣放在最外層：
-
-| 選項 | 值 | 作用 |
-| :--- | :--- | :--- |
-| `task` | `markdown`、`text`、`json`、`kv` | 不給是 `markdown`，`apple-vision` 與 `auto-ocr` 是 `text`。`apple-vision` 在 macOS 26+ 且已編譯 `vision-docs-native` 時可做 `markdown` 與 `json`，否則只有 `text`。`auto-ocr` 只有 `text`。各引擎支援哪些見[下面](#請求) |
-| `dpi` | 72 到 300，預設 200 | PDF 渲染成影像的解析度 |
-| `banned_chars`、`char_boxes`、`dewarp` | | 和 [Chat Completions](#請求) 相同 |
-| `stamp_fields` | 1 至 50 個標籤的陣列；上傳時用逗號分開，或重複這個欄位 | 檢查這些欄位有沒有蓋紅章或藍章，見[檢查漏蓋章](#檢查漏蓋章) |
-| `redact_entities` | [個資種類](redact-api.md#entities)的陣列，例如 `["tw_id", "arc", "passport"]`；上傳時的寫法同上 | 同時回傳這些個資在頁面上的位置，見[個資的位置](#個資的位置) |
-
-> [!NOTE]
-> 這裡沒有的選項與打錯字的欄位不會讓請求失敗，而是列在 `warnings`：`ignored_<名稱>`。例外是 `bbox_annotation_format`，回 400。v2.0.3 以前的閘道會無聲丟掉最外層的選項，要放進 `extra_body` 才有效。
+上傳只需要 `file`，其他由服務決定。要表單欄位、個資位置或蓋章檢查時，上傳時加對應欄位，讀完後用 `format=document.v1` 取回。欄位與流程見[文件 API](documents-api.md#欄位)。下面的指令用這個函式上傳、等它讀完、印出結果：
 
 ```bash
-curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@scan.pdf -F pages=0-2 -F task=json -F dpi=300
-```
-
-一次最多 `OCR_SYNC_MAX_PAGES`（[5](configuration.md#settingsenv)）頁，超過回 413：用 `pages` 分批，或整份交給[文件 API](documents-api.md)。同一個請求的各頁同時讀，最多同時讀的頁數等於讀它的那組程序數，回應仍依頁碼排；每一頁各自排隊，有一頁排不進去或讀不出來，整個請求就回那個錯誤。請求上限 32 MB，以 base64 後的大小計，所以上傳的檔案約在 24 MB 以內。
-
-### 回什麼
-
-```json
-{
-  "schema": "document.v1",
-  "status": "completed",
-  "model": "apple-vision",
-  "source": {"media_type": "image/png", "sha256": "2f2858cb…", "page_count": 1},
-  "pages": [{
-    "index": 0, "page": 1, "status": "ok", "width": 900, "height": 420, "rotation": 0,
-    "text": "清運登記表（虛構資料）\n姓名\n王小明…",
-    "markdown": "清運登記表（虛構資料）\n姓名\n王小明…",
-    "lines": [{"id": "p1-l1", "text": "清運登記表（虛構資料）", "confidence": 0.5, "status": null, "review": false,
-               "bbox": [296, 22, 616, 60], "polygon": null, "writing": null}],
-    "blocks": [], "fields": [],
-    "dimensions": {"dpi": 200, "width": 900, "height": 420}
-  }],
-  "review": [], "warnings": [],
-  "usage_info": {"pages_processed": 1, "doc_size_bytes": 20960}
+read_document() {  # 參數：curl 的 -F 欄位
+  auth="Authorization: Bearer $OCR_API_KEY"
+  url=http://127.0.0.1:4000/v1/documents
+  id=$(curl -s $url -H "$auth" "$@" | jq -r .id)
+  until curl -s $url/$id -H "$auth" | jq -e '.status == "completed" or .status == "failed"' >/dev/null; do sleep 2; done
+  curl -s "$url/$id/result?format=document.v1" -H "$auth"
 }
 ```
 
-（節錄。）每個欄位的意義見 [`document.v1`](document-format.md#結構)；讀的時候注意：
-
-- 任何一頁讀不成，整個請求就回錯誤，不給部分結果；要逐頁的成敗就用[文件 API](documents-api.md)。
-- `review` 不是空的時，那些行要由人看過，`text` 不能當成已確認的內容。
-- `page` 從 1 起算，是原檔的頁碼；`index` 從 0 起算，等於請求裡的 `pages`。
-
-和 `document.v1` 相比，多了 Mistral 格式的欄位：
-
-| 欄位 | 內容 |
-| :--- | :--- |
-| `pages[].index`、`dimensions` | 頁的索引；寬、高與 `dpi`（影像檔沒有解析度，`dpi` 只對 PDF 有意義） |
-| `pages[].markdown` | 一定有值；`task` 不是 `markdown` 時是純文字 |
-| `pages[].images` | 固定是空陣列，不回傳裁切的圖 |
-| `blocks[].top_left_x` 等四個座標、`content`、`image_id` | 同一個 `bbox` 與內容的另一種寫法 |
-| `usage_info` | 讀了幾頁、檔案大小 |
-| `document_annotation` | 要求欄位時是一個 JSON 物件的字串，見下節；否則是 `null` |
-
 ### 取回表單欄位
 
-`document_annotation_format` 收一份 JSON Schema，把表單欄位填成一個 JSON 物件，回在 `document_annotation`。寫法與 [Mistral OCR 的 document annotation](https://docs.mistral.ai/studio/document-processing/annotations) 相同，所以回來的是**字串**，要再解析一次。
+`document_annotation_format` 收一份 JSON Schema，把表單欄位填成一個 JSON 物件，回在 `document_annotation`。寫法與 OpenAI 的 `response_format` 相同；回來的是**字串**，要再解析一次。
 
 ```bash
-cat > format.json <<'EOF'
+cat > format.json <<'EOF2'
 {"type": "json_schema", "json_schema": {"name": "waste_form", "schema": {
   "type": "object",
   "properties": {
@@ -124,8 +57,8 @@ cat > format.json <<'EOF'
     "plate": {"type": "string", "title": "車號"}
   }
 }}}
-EOF
-curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=hybrid-ocr -F file=@samples/form.png -F 'document_annotation_format=<format.json' | jq -c '(.document_annotation | fromjson), .warnings'
+EOF2
+read_document -F file=@samples/form.png -F 'document_annotation_format=<format.json' | jq -c '(.document_annotation | fromjson), .warnings'
 ```
 
 ```json
@@ -139,7 +72,7 @@ curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F 
 {"type": "json_schema", "json_schema": {"name": "form", "schema": {"type": "object", "additionalProperties": {"type": "string"}}}}
 ```
 
-和 Mistral 不同的是值怎麼來：那裡由語言模型寫，這裡只取頁面上讀到的欄位（`pages[].fields`），用標籤對應，不推論也不改寫。
+值只取頁面上讀到的欄位（`pages[].fields`），用標籤對應，不由語言模型寫，不推論也不改寫。
 
 | 規則 | 內容 |
 | :--- | :--- |
@@ -165,10 +98,10 @@ curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F 
 
 ### 個資的位置
 
-要文字、也要知道哪些地方該遮，就加上 `redact_entities`：頁面只讀一次，位置在 `redactions`。規則與 [`redact` 模型](redact-api.md)是同一套。適用 `pp-ocr` 與 `hybrid-ocr` 的 `text`、`markdown` 與 `json`，其他組合回 400。
+要文字、也要知道哪些地方該遮，上傳時加上 `redact_entities`：頁面只讀一次，位置在 `redactions`。規則與 [`redact` 模型](redact-api.md)是同一套。適用 `pp-ocr` 與 `hybrid-ocr` 的 `text`、`markdown` 與 `json`，其他組合回 400。
 
 ```bash
-curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@scan.pdf -F redact_entities=tw_id,arc,passport | jq '{redact_entities, redactions}'
+read_document -F file=@scan.pdf -F redact_entities=tw_id,arc,passport | jq '{redact_entities, redactions}'
 ```
 
 ```json
@@ -185,10 +118,10 @@ curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F 
 
 ### 檢查漏蓋章
 
-把該蓋章的欄位寫進 `stamp_fields`，用表單上印的標籤。適用 `pp-ocr` 與 `hybrid-ocr` 的 `markdown`（這裡的預設）與 `json`，其他組合回 400。
+把該蓋章的欄位寫進 `stamp_fields`，用表單上印的標籤。適用 `pp-ocr` 與 `hybrid-ocr` 的 `markdown`（有這個欄位時的預設）與 `json`，其他組合回 400。
 
 ```bash
-curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=pp-ocr -F file=@samples/form.png -F stamp_fields=姓名,收受單位確認章 | jq '{stamps, stamp_checks}'
+read_document -F file=@samples/form.png -F stamp_fields=姓名,收受單位確認章 | jq '{stamps, stamp_checks}'
 ```
 
 第一欄有章、第二欄沒有章的表單，回應像這樣：
@@ -218,34 +151,6 @@ curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F 
 | 疊放的單據與便利貼 | 章只算給同一張單據上的欄位；便利貼上的章不算 |
 
 它只回答有沒有章，**不判斷是誰的章，也不驗真偽**。黑章、整塊實心的藍章、沒有外框的章與灰階掃描都會回 `missing`；印刷的紅框或藍框裡有同色的字，或很大的紅字、藍字，可能被當成章；兩個章互相重疊時常找不到。[實測結果](ocr-evaluation.md#檢查漏蓋章)。
-
-### 用 Mistral 的 SDK
-
-把 `server_url` 指到閘道，不加 `/v1`：
-
-```python
-import base64
-from mistralai.client import Mistral
-
-client = Mistral(api_key="虛擬金鑰", server_url="http://127.0.0.1:4000", timeout_ms=600_000)
-data = base64.b64encode(open("scan.pdf", "rb").read()).decode()
-reply = client.ocr.process(
-    model="pp-ocr",
-    document={"type": "document_url", "document_url": f"data:application/pdf;base64,{data}"},
-    pages=[0, 1],
-)
-for page in reply.pages:
-    print(page.index, page.markdown)
-```
-
-該 API 有、這裡沒有的選項：
-
-| 選項 | 行為 |
-| :--- | :--- |
-| `bbox_annotation_format` | 回 400，不描述圖片 |
-| `document_annotation_prompt` | 沒有作用，會列在 `warnings`；要哪個欄位用 `title` 或 `description` 說明 |
-| `include_image_base64`、`table_format`、`confidence_scores_granularity` 等 | 照常讀，並在 `warnings` 列出 `ignored_<選項>` |
-| `include_blocks` | 不需要，有版面時一定回 `blocks` |
 
 ## Chat Completions
 
@@ -281,7 +186,7 @@ OCR 服務的影像格式為 PNG、JPEG、TIFF、WebP、BMP，以及經 macOS Im
 
 #### `response_format` 為 `json_schema` 時
 
-`content` 是照 Schema 填好的物件（JSON 字串），寫法、支援的型別與限制同 `/v1/ocr` 的[取回表單欄位](#取回表單欄位)；警告列在回應最外層的 `warnings`。
+`content` 是照 Schema 填好的物件（JSON 字串），寫法、支援的型別與限制同文件 API 的[取回表單欄位](#取回表單欄位)；警告列在回應最外層的 `warnings`。
 
 - 模型要能找欄位：`pp-ocr`、`hybrid-ocr` 或 `sikadeer-ocr`。`apple-vision`、`auto-ocr` 回 400，`paddleocr-vl` 與 `uzhi-ocr` 不接受。
 - 不給 `task` 時，`pp-ocr` 與 `hybrid-ocr` 用 `markdown`，`sikadeer-ocr` 用 `kv`。
@@ -379,11 +284,11 @@ uv run --project services/ocr --group client python services/ocr/client.py hybri
 
 ## 結果怎麼解讀
 
-兩個端點相同。
+文件 API 與 Chat Completions 相同。
 
 ### 模型版本
 
-`model_versions` 記下讀這一頁的模型，事後查得出是哪一版權重讀的：
+`model_versions` 記下讀這一頁的模型，事後查得出是哪一版權重讀的。文件 API 只把它（以及 `model`、引擎名稱與 `readings`）回給主金鑰；一般金鑰看不到。
 
 ```json
 "model_versions": {"pp_ocrv6_det": "sha256:eb13b44b25bb", "pp_ocrv6_rec": "sha256:9c09abf0957f",
@@ -433,23 +338,23 @@ uv run --project services/ocr --group client python services/ocr/client.py hybri
            "code": "queue_full", "retryable": true, "retry_after": 7}}
 ```
 
-每個端點都是這個格式，不論是閘道還是後面的服務回的。先看 HTTP 狀態碼，要細分就依 `code` 分支（[代碼表](document-format.md#錯誤)），不要比對 `message`。`retryable` 是 `true` 時一定有 `Retry-After` 標頭，OpenAI 的 SDK 會照它等待；Mistral 的 SDK 要先設定 `retry_config`。
+每個端點都是這個格式，不論是閘道還是後面的服務回的。一般金鑰在文件 API 收到的訊息不提引擎名稱。先看 HTTP 狀態碼，要細分就依 `code` 分支（[代碼表](document-format.md#錯誤)），不要比對 `message`。`retryable` 是 `true` 時一定有 `Retry-After` 標頭，OpenAI 的 SDK 會照它等待。
 
 | 狀態 | 意義 | 重試？ | 呼叫端怎麼做 |
 | :--- | :--- | :--- | :--- |
-| 400 | 請求或影像有問題、`pages` 超出範圍，或模型名稱不存在（金鑰沒有限定模型時） | 否 | 修正後再送 |
+| 400 | 請求或影像有問題，或模型名稱不存在（金鑰沒有限定模型時） | 否 | 修正後再送 |
 | 401 | 金鑰無效 | 否 | 換金鑰 |
 | 403 | 金鑰不准用該模型，或模型名稱不存在（金鑰限定了模型時） | 否 | 改模型名或金鑰權限 |
-| 408 | 閘道等服務等到逾時 | 否 | 縮小、分批，或改用文件 API |
-| 413 | 請求、影像或頁數超過上限 | 否 | 縮小、分批，或改用文件 API |
-| 415 | `/v1/ocr`：不是支援的檔案格式 | 否 | 換格式 |
-| 422 | `/v1/ocr`：欄位的值不對，例如 `task` 拼錯 | 否 | 修正後再送 |
+| 408 | 閘道等服務等到逾時 | 否 | 縮小後再送，或改用文件 API |
+| 413 | 請求、影像或頁數超過上限 | 否 | 縮小、分批 |
+| 415 | 文件 API：不是支援的檔案格式 | 否 | 換格式 |
+| 422 | 文件 API：欄位的值不對，例如 `task` 拼錯 | 否 | 修正後再送 |
 | 429 | 佇列已滿或排隊太久、沒有記憶體可放請求內文，或金鑰到了上限 | 是 | 退避後重送，並降低併發 |
 | 500 | `internal`：服務處理這份檔案時出錯；`unavailable`：閘道連不到服務，例如正在重啟 | 看 `retryable` | 重試一兩次；持續就找維運 |
 | 502、503 | 缺權重、工作程序換新中、`redact` 背後的 OCR 服務不通、或資料庫不通 | 是 | 稍後重送；持續就找維運 |
 | 503 `Worker at capacity`，或上傳途中斷線 | 閘道手上的請求已達[上限](configuration.md#閘道與存取) | 是 | 退避後重送，並降低併發 |
 | 520 至 523、530 | Cloudflare 連不到閘道或通道中斷 | 是 | 退避後重送 |
-| 524 | 經 Cloudflare Tunnel 時請求超過 125 秒 | 否 | 改用文件 API |
+| 524 | 經 Cloudflare Tunnel 時請求超過 125 秒 | 否 | 縮小後再送，或改用文件 API |
 
 Cloudflare 自己回的 52x 與 530 不是這個格式。請求編號在回應標頭 `x-request-id`（與 `x-litellm-call-id` 同值），OpenAI 的 SDK 會放進例外的 `request_id`；被金鑰或上限擋下的 401、403、429 沒有編號。
 
@@ -459,20 +364,19 @@ Cloudflare 自己回的 52x 與 530 不是這個格式。請求編號在回應�
 
 | 位址 | 路徑 | 金鑰 | 說明 |
 | :--- | :--- | :--- | :--- |
-| 閘道 `:4000` | `POST /v1/ocr` | 要 | [讀影像或短文件](#ocr-端點) |
-| | `POST /v1/chat/completions` | 要 | [讀一張影像](#chat-completions)，或[去識別化](redact-api.md) |
-| | `/v1/documents` | 要 | 整份 PDF 的非同步辨識與清單，完成時可發 webhook，見[文件 API](documents-api.md) |
+| 閘道 `:4000` | `POST /v1/chat/completions` | 要 | [讀一張影像](#chat-completions)，或[去識別化](redact-api.md) |
+| | `/v1/documents` | 要 | 影像與 PDF 的非同步辨識與清單，完成時可發 webhook，見[文件 API](documents-api.md) |
 | | `GET /v1/models` | 要 | 這把金鑰可用的模型 |
 | | `/ui` | 帳密 | 管理介面 |
 | | `GET /health/readiness` | 否 | 含資料庫狀態；經 Tunnel 不公開 |
 | | `GET /health/liveliness` | 否 | 行程是否活著 |
 | | `GET /health` | 管理者 | 向每個模型送真實請求；一般金鑰得到 `403` |
 | OCR 服務 `127.0.0.1:8001` | `GET /health` | 否 | 工作程序與佇列；有一組啟動失敗回 503 |
-| | `POST /v1/ocr`、`/v1/chat/completions` | 否 | 給閘道與本機除錯；[直連時的差別](document-format.md#怎麼要求) |
+| | `POST /v1/chat/completions` | 否 | 給閘道與本機除錯 |
 | 去識別化服務 `127.0.0.1:8002` | `GET /health` | 否 | 工作程序與佇列；工作程序啟動失敗回 503 |
 | | `POST /v1/redact`、`/v1/chat/completions` | 否 | 給閘道與本機除錯；`/v1/redact` 只有直連才有 |
 | MLX OCR 服務 `127.0.0.1:8004` | `GET /health` | 否 | 各模型權重是否在 |
-| | `POST /v1/ocr`、`/v1/chat/completions` | 否 | `paddleocr-vl`、`uzhi-ocr`；給閘道與本機除錯 |
+| | `POST /v1/chat/completions` | 否 | `paddleocr-vl`、`uzhi-ocr`；給閘道與本機除錯 |
 
 ### 服務健康狀態
 

@@ -1,9 +1,9 @@
-"""掃描頁面（確切文字已知）由執行中的服務讀取時的字元找回率、閱讀順序與耗時。
+"""掃描頁面（確切文字已知）由執行中的閘道讀取時的字元找回率、閱讀順序與耗時。
 
 uv run --project services/ocr python services/ocr/comparison/scans.py --truth truth/ scan.pdf [more.pdf]
 
-`truth/` 每頁一個檔案：1.txt、2.txt、……。每個 PDF 以呼叫端的兩種方式各讀一次：整份用 POST /v1/ocr（`file`），以及逐頁作
-為帶字元框的圖片用 POST /v1/chat/completions（`chat`）。空格、換行與全形半形不計。
+`truth/` 每頁一個檔案：1.txt、2.txt、……。每個 PDF 以呼叫端的兩種方式各讀一次：整份用文件 API（`file`），以及逐頁作
+為帶字元框的圖片用 POST /v1/chat/completions（`chat`）。金鑰取自環境變數 OCR_API_KEY。空格、換行與全形半形不計。
 
 recall：正解中出現在回答任何位置的字元。order：依正解順序出現的字元（最長共同子序列）。precision：回答中屬於正解的字元。
 """
@@ -14,6 +14,7 @@ import base64
 import collections
 import io
 import json
+import os
 import sys
 import time
 import unicodedata
@@ -21,8 +22,10 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "services" / "ocr" / "src"), str(ROOT / "services" / "ocr")]
+sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "clients" / "python" / "src"), str(ROOT / "services" / "ocr" / "src"),
+                str(ROOT / "services" / "ocr")]
 
+from aigw_client import OcrClient  # noqa: E402
 from documents.render import PageRef, render  # noqa: E402
 
 LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -52,15 +55,15 @@ def score(truth: str, read: str) -> dict[str, int]:
 
 
 def post(url: str, body: dict) -> dict:
-    request = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    request = urllib.request.Request(url, json.dumps(body).encode(), {
+        "Content-Type": "application/json", "Authorization": f"Bearer {os.environ['OCR_API_KEY']}"})
     with LOCAL.open(request, timeout=600) as answer:
         return json.load(answer)
 
 
 def whole(url: str, pdf: Path, model: str, task: str, dpi: int) -> list[str]:
-    uri = "data:application/pdf;base64," + base64.b64encode(pdf.read_bytes()).decode()
-    body = post(url + "/v1/ocr", {"file": uri, "model": model, "task": task, "dpi": dpi})
-    return [page["text"] for page in body["pages"]]
+    client = OcrClient(url, os.environ["OCR_API_KEY"], model=model)
+    return [page.text for page in client.read_file(pdf.read_bytes(), task=task, dpi=dpi).pages]
 
 
 def by_page(url: str, pdf: Path, pages: int, model: str, dpi: int, banned: str) -> list[str]:
@@ -98,7 +101,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("pdf", nargs="+", type=Path)
     parser.add_argument("--truth", type=Path, required=True)
-    parser.add_argument("--url", default="http://127.0.0.1:8001")
+    parser.add_argument("--url", default="http://127.0.0.1:4000")
     parser.add_argument("--model", default="pp-ocr")
     parser.add_argument("--task", default="text", help="of the whole file: text or markdown")
     parser.add_argument("--dpi", type=int, default=200)

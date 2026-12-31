@@ -7,7 +7,6 @@
   "schema",
   "id",
   "status",
-  "model",
   "source",
   "pages",
   "review",
@@ -87,7 +86,6 @@
      "lines",
      "blocks",
      "fields",
-     "model_versions",
      "error"
     ],
     "properties": {

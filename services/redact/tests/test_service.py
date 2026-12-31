@@ -91,7 +91,7 @@ def page(*lines, width=400, height=100, regions=(), review=0):
 
 
 class Structured(unittest.TestCase):
-    """POST /v1/redact 與 POST /v1/ocr 的回應內容。"""
+    """POST /v1/redact 與文件 API 的回應內容。"""
 
     def test_a_redaction_gives_places_and_the_file_but_no_text(self):
         result = {"image": "data:image/png;base64,AAAA", "pdf": None, "width": 400, "height": 100, "pages": None,

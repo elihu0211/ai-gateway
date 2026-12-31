@@ -26,6 +26,12 @@ def _png_data_uri() -> str:
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+def _asked(**more: object) -> dict:
+    """一個可讀的 chat 請求；`more` 覆蓋其中的欄位。"""
+    image = {"type": "image_url", "image_url": {"url": _png_data_uri()}}
+    return {"model": "paddleocr-vl", "messages": [{"role": "user", "content": [image]}], **more}
+
+
 class MlxOcrServiceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.client = TestClient(worker.app)
@@ -75,7 +81,7 @@ class MlxOcrServiceTests(unittest.TestCase):
         with mock.patch.object(worker, "weights_present", return_value=True), mock.patch.object(
             worker, "_run_mlx", return_value=("臺北市政府", False)
         ) as read, mock.patch("starlette.requests.Request.is_disconnected", gone):
-            resp = self.client.post("/v1/ocr", json={"document": {"type": "image_url", "image_url": _png_data_uri()}})
+            resp = self.client.post("/v1/chat/completions", json=_asked())
         self.assertEqual(resp.status_code, 499)
         read.assert_not_called()
 
@@ -91,44 +97,6 @@ class MlxOcrServiceTests(unittest.TestCase):
         events = [event for event in resp.text.split("\n\n") if event]
         self.assertEqual(events[-1], "data: [DONE]")
         self.assertEqual(json.loads(events[1].removeprefix("data: "))["choices"][0]["delta"], {"content": "臺北市政府"})
-
-    def test_ocr_endpoint_mocked(self) -> None:
-        with mock.patch.object(worker, "weights_present", return_value=True), mock.patch.object(
-            worker, "_run_mlx", return_value=("| 品項 | 金額 |", False)
-        ):
-            resp = self.client.post(
-                "/v1/ocr",
-                json={"model": "paddleocr-vl", "document": {"image_url": _png_data_uri()}, "task": "table"},
-            )
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.json()["pages"][0]["markdown"], "| 品項 | 金額 |")
-
-    def read(self, cut: bool = False, **options: object) -> dict:
-        with mock.patch.object(worker, "weights_present", return_value=True), mock.patch.object(
-            worker, "_run_mlx", return_value=("臺北市政府", cut)
-        ):
-            resp = self.client.post("/v1/ocr", json={"model": "uzhi-ocr", "document": {"image_url": _png_data_uri()},
-                                                     **options})
-        self.assertEqual(resp.status_code, 200, resp.text)
-        return resp.json()
-
-    def test_an_ocr_answer_has_every_field_the_sdk_of_mistral_requires(self) -> None:
-        answer = self.read()
-        size = len(base64.b64decode(_png_data_uri().partition(",")[2]))
-        self.assertEqual({name: answer[name] for name in ("pages", "model", "usage_info", "warnings")}, {
-            "pages": [{"index": 0, "markdown": "臺北市政府", "images": [],
-                       "dimensions": {"dpi": 200, "width": 64, "height": 64}}],
-            "model": "uzhi-ocr", "usage_info": {"pages_processed": 1, "doc_size_bytes": size}, "warnings": []})
-
-    def test_what_had_no_effect_and_a_text_cut_off_are_named(self) -> None:
-        for given, cut, codes in (
-            ({"task": "kv", "dpi": 300, "stamp_fields": ["姓名"]}, False,
-             ["ignored_dpi", "ignored_stamp_fields", "ignored_task"]),
-            ({"task": "table", "max_tokens": 10, "id": "a", "char_boxes": False}, False, []),
-            ({}, True, ["truncated"]),
-        ):
-            with self.subTest(given=given):
-                self.assertEqual(self.read(cut, **given)["warnings"], [{"page": 1, "code": code} for code in codes])
 
     def test_a_reading_cut_off_at_the_token_limit_says_so(self) -> None:
         asked = {"model": "paddleocr-vl",
@@ -201,30 +169,28 @@ class MlxOcrServiceTests(unittest.TestCase):
             )
 
     def test_every_error_has_a_code_and_says_whether_to_try_again(self) -> None:
-        image = {"document": {"image_url": _png_data_uri()}}
         client = TestClient(worker.app, raise_server_exceptions=False)
         full = worker.Overloaded("queue full (1 jobs), retry later", 7)
         for asked, broken, status, code, wait in (
-            ({"model": "other"}, None, 404, "not_found", None),
-            ({}, None, 400, "invalid_request", None),
-            ({**image, "max_tokens": "many"}, None, 422, "invalid_request", None),
-            ({**image, "bbox_annotation_format": {"type": "json_schema"}}, None, 400, "invalid_request", None),
-            (image, full, 429, "queue_full", "7"),
-            (image, RuntimeError("臺北市政府"), 500, "internal", None),
+            (_asked(model="other"), None, 404, "not_found", None),
+            (_asked(messages=[]), None, 400, "invalid_request", None),
+            (_asked(max_tokens="many"), None, 422, "invalid_request", None),
+            (_asked(), full, 429, "queue_full", "7"),
+            (_asked(), RuntimeError("臺北市政府"), 500, "internal", None),
         ):
             with self.subTest(status=status, code=code), mock.patch.object(
                 worker, "weights_present", return_value=True
             ), mock.patch.object(worker, "_run_mlx", side_effect=broken):
-                resp = client.post("/v1/ocr", json=asked)
+                resp = client.post("/v1/chat/completions", json=asked)
                 error = resp.json()["error"]
                 self.assertEqual((resp.status_code, error["code"], resp.headers.get("retry-after")), (status, code, wait))
                 self.assertEqual((error["retryable"], error["retry_after"]), (wait is not None, wait and int(wait)))
                 self.assertNotIn("臺北市政府", resp.text)
         with mock.patch.object(worker, "weights_present", return_value=False):
-            resp = client.post("/v1/chat/completions", json={"model": "uzhi-ocr", "messages": []})
+            resp = client.post("/v1/chat/completions", json=_asked(model="uzhi-ocr"))
         self.assertEqual((resp.status_code, resp.json()["error"]["code"], resp.headers["retry-after"]),
                          (503, "unavailable", "5"))
-        resp = client.post("/v1/ocr", content=b"{oops")
+        resp = client.post("/v1/chat/completions", content=b"{oops")
         self.assertEqual((resp.status_code, resp.json()["error"]["message"][:12]), (422, "Invalid JSON"))
 
 

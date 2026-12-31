@@ -100,20 +100,6 @@ class Api(unittest.TestCase):
                 with self.subTest(name):
                     self.assertRegex(path(item["request"]).replace("{document_id}", "doc_0a1b"), public)
 
-    def test_the_ocr_bodies_are_ones_the_service_takes(self):
-        checked = 0
-        for name, item, _ in requests():
-            request = item["request"]
-            if path(request) != "/v1/ocr" or request["body"]["mode"] != "raw":
-                continue
-            raw = re.sub(r"\{\{(\w+)\}\}", lambda match: VARIABLES[match[1]], request["body"]["raw"])
-            body = json.loads(raw)
-            with self.subTest(name):
-                body.update(body.pop("extra_body", {}))  # 閘道如何處理它
-                worker.OcrRequest.model_validate(body)
-            checked += 1
-        self.assertGreaterEqual(checked, 5)
-
 
 if __name__ == "__main__":
     unittest.main()

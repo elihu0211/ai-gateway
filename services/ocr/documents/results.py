@@ -5,11 +5,41 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Any
 
 # 會把一行辨識文字變成標題、清單、引用或表格的字元
 _MARKDOWN = re.compile(r"^(\s*)([#>*+\-|]|\d+(?=[.)]))")
 # 引擎寫出的不確定位置
 _MARK = re.compile(r"⟦[^⟦⟧]*⟧")
+# 用哪些模型不對外：主金鑰以外的回應拿掉這些欄位，文字裡的引擎名稱也換掉
+_UNSHOWN = frozenset({"model", "model_versions", "engine", "routed_to", "route_reason", "readings", "decoder"})
+_ENGINES = re.compile(r"(?i)\b(?:hybrid-ocr|auto-ocr|apple[-_]vision|pp[-_]?ocr(?!\w*_pages)[\w-]*|sikadeer[\w-]*|"
+                      r"paddle[\w-]*|uzhi[\w-]*)")
+
+
+def veiled(text: str) -> str:
+    return _ENGINES.sub("the reader", text)
+
+
+def public(value: Any) -> Any:
+    """一般金鑰看到的內容。`metadata` 是呼叫端自己的資料，原樣保留。"""
+    if isinstance(value, list):
+        return [public(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    shown = {}
+    for name, item in value.items():
+        if name in _UNSHOWN:
+            continue
+        if name == "metadata":
+            shown[name] = item
+        elif name == "source" and isinstance(item, str) and _ENGINES.match(item):
+            shown[name] = None  # 覆核項目的讀法來自哪個讀取器
+        elif name in ("error", "message") and isinstance(item, str):
+            shown[name] = veiled(item)
+        else:
+            shown[name] = public(item)
+    return shown
 
 
 def to_check(result: dict) -> list[dict]:
@@ -82,7 +112,7 @@ def as_markdown(job: dict, pages: list[dict]) -> str:
             # 行尾兩個空格，讓每個辨識行在算繪後仍是一行
             body.append("  \n".join(_MARKDOWN.sub(_escape, line) for line in page["text"].split("\n")))
         if page.get("routed_to") == "paddleocr-vl":
-            body.append("> 本頁文字由 paddleocr-vl 寫出，不是逐行辨識的結果。")
+            body.append("> 本頁文字由視覺模型寫出，不是逐行辨識的結果。")
         if page.get("review"):
             body.append(f"> 本頁有 {page['review']} 處待覆核（不確定的字以 `⟦甲|乙⟧` 標記；被印章、紙張蓋到或金額日期對不上的行不一定有標記）。")
         sections.append("\n\n".join(body))

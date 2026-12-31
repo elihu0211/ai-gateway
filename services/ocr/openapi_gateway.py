@@ -1,7 +1,7 @@
 """給第三方的整套公開 API 描述：閘道公開的每一條路徑，含錯誤與 webhook。
 由 export_openapi.py 寫到 docs/openapi/gateway.yaml。
 
-/v1/documents 與 /v1/ocr 取自 OCR 服務的程式碼。Chat Completions 與 /v1/models 由三個服務經閘道回應，所以寫在
+/v1/documents 取自 OCR 服務的程式碼。Chat Completions 與 /v1/models 由三個服務經閘道回應，所以寫在
 這裡；測試會比對這裡的選項與那些服務實際接受的選項。
 """
 import copy
@@ -11,8 +11,7 @@ OCR_CHAT_OPTIONS = ("task", "banned_chars", "char_boxes", "dewarp")  # worker.Ch
 MLX_MODELS = ("paddleocr-vl", "uzhi-ocr")
 SERVER = {"url": "https://{host}", "description": "管理者提供給你的位址",
           "variables": {"host": {"default": "ai.example.com"}}}
-DESCRIPTION = """一個閘道提供 OCR、整份文件處理與去識別化，格式依 OpenAI 的 Chat Completions、Mistral 的 OCR API 與
-Standard Webhooks。每個請求都需要虛擬金鑰，以 `Authorization: Bearer <key>` 送出；只有 `/health/liveliness` 不需要。
+DESCRIPTION = """一個閘道提供 OCR、整份文件處理與去識別化，格式依 OpenAI 的 Chat Completions 與 Standard Webhooks。每個請求都需要虛擬金鑰，以 `Authorization: Bearer <key>` 送出；只有 `/health/liveliness` 不需要。
 檔案以內嵌或上傳方式傳送：任何請求都不會指定讓伺服器去抓取的 URL。
 
 不論由閘道或後端服務回應，錯誤都是同一格式（Error）：跨版本不變的 `code`、同一請求之後能否成功，以及要等幾秒。
@@ -179,10 +178,10 @@ def webhooks(backoff: tuple) -> dict:
             for status, summary in summaries.items()}
 
 
-def gateway_spec(documents: dict, ocr: dict, worker, backoff: tuple) -> dict:
-    """`documents`、`ocr`：那兩份規格；`backoff`：webhook 各次重試之間的等待時間。"""
-    documents, ocr = copy.deepcopy(documents), copy.deepcopy(ocr)
-    schemas = {**documents["components"]["schemas"], **ocr["components"]["schemas"], **chat_schemas(worker)}
+def gateway_spec(documents: dict, worker, backoff: tuple) -> dict:
+    """`documents`：文件 API 的規格；`backoff`：webhook 各次重試之間的等待時間。"""
+    documents = copy.deepcopy(documents)
+    schemas = {**documents["components"]["schemas"], **chat_schemas(worker)}
     pages = {"type": "object", "properties": {name: {"type": ["integer", "null"]}
                                               for name in ("total", "completed", "failed")}}
     schemas["WebhookEvent"] = thing({
@@ -191,23 +190,12 @@ def gateway_spec(documents: dict, ocr: dict, worker, backoff: tuple) -> dict:
                      enum=["document.completed", "document.failed", "webhook.test"]),
         "created_at": {"type": "integer"},
         "data": thing({"id": text(), "object": {"const": "document"},
-                       "status": text(enum=["completed", "failed"]), "model": text(), "task": text(), "pages": pages,
+                       "status": text(enum=["completed", "failed"]), "task": text(), "pages": pages,
                        "review_lines": {"type": "integer"},
                        "metadata": {"type": "object", "additionalProperties": {"type": "string"}},
                        "error": {"type": ["string", "null"]}},
                       description="不含檔名與辨識文字：請用你的金鑰取結果")},
         "id", "object", "type", "created_at", "data")
-
-    # POST /v1/ocr 也接受 MLX 模型，回應它們時只有 Mistral API 的欄位
-    for name in ("OcrRequest", "OcrUpload"):
-        schemas[name]["properties"]["model"] = text("paddleocr-vl 與 uzhi-ocr 只接受一張影像，"
-                                                    "選項只有 `task`（text、markdown 或 table）與 `max_tokens`，"
-                                                    "回應沒有行、框與 `review`",
-                                                    enum=[*worker.MODELS, *MLX_MODELS])
-    read = ocr["paths"]["/v1/ocr"]["post"]["responses"]
-    read["200"]["headers"] = RATE_HEADERS
-    for code in PASSING:
-        read[str(code)]["headers"] = {"Retry-After": header("RetryAfter")}
 
     for path, item in documents["paths"].items():
         for operation in item.values():
@@ -226,7 +214,7 @@ def gateway_spec(documents: dict, ocr: dict, worker, backoff: tuple) -> dict:
         "info": {"title": "macos-ai-gateway API", "version": worker.app.version, "description": DESCRIPTION,
                  "license": {"name": "MIT"}},
         "servers": [SERVER],
-        "paths": {**chat_paths(), **ocr["paths"], **documents["paths"]},
+        "paths": {**chat_paths(), **documents["paths"]},
         "webhooks": webhooks(backoff),
         "components": {"schemas": dict(sorted(schemas.items())), "headers": HEADERS,
                        "securitySchemes": {"HTTPBearer": {"type": "http", "scheme": "bearer",

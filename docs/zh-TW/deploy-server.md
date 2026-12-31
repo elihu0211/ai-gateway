@@ -168,12 +168,6 @@ cd ~/macos-ai-gateway && read -rs OCR_API_KEY && export OCR_API_KEY
 cd ~/macos-ai-gateway && uv run --project services/ocr --group client python services/ocr/client.py hybrid-ocr samples/hello.png
 ```
 
-同一張影像直接上傳到 `/v1/ocr`，印出 JSON，文字在 `pages[0].text`：
-
-```bash
-cd ~/macos-ai-gateway && curl -s http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" -F model=hybrid-ocr -F file=@samples/hello.png
-```
-
 同一張影像改走文件 API（上傳、等結果、刪除），印出辨識結果：
 
 ```bash

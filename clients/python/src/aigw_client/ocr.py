@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from email.message import Message
@@ -57,6 +58,10 @@ class Unauthorized(GatewayError):
 class Rejected(GatewayError):
     """要求被拒絕，而且再送仍會被拒絕：請修正它。重新導向（3xx）屬於此類：不會跟隨，所以必須改 base_url 或閘道前方的
     設定。"""
+
+
+class Unread(GatewayError):
+    """整份文件的讀取失敗，或有頁面讀不出來：`message` 是服務說的原因。"""
 
 
 class InvalidResponse(GatewayError):
@@ -138,7 +143,7 @@ class Redaction:
 
 @dataclass(frozen=True)
 class Document:
-    model: str  # 讀取它的引擎
+    model: str | None  # 讀取它的引擎；只有主金鑰的回應有
     pages: tuple[Page, ...]
     redactions: tuple[Redaction, ...] = ()  # 所要求的個人資料位置；沒有任何內容被遮蓋或省略
 
@@ -220,7 +225,7 @@ def _document_line(raw: Mapping[str, Any], alternatives: Mapping[str, tuple[str,
 
 def _page(raw: Mapping[str, Any], review: Iterable[Mapping[str, Any]], truncated: bool) -> Page:
     """review：本頁的項目。"""
-    if raw["status"] != "ok":  # /v1/ocr 會改以錯誤回應；不可把它當成空白頁
+    if raw["status"] != "ok":  # 不可把讀不出的頁當成空白頁
         raise ValueError("a page was not read")
     alternatives: dict[str, tuple[str, ...]] = {}
     for entry in review:
@@ -241,9 +246,9 @@ def _redaction(raw: Mapping[str, Any]) -> Redaction:
 
 
 def parse_document(body: Mapping[str, Any], redact: Collection[str] = ()) -> Document:
-    """POST /v1/ocr 的回應，即 document.v1 物件 -> Document。
+    """GET /v1/documents/{id}/result?format=document.v1 的回應 -> Document。
 
-    redact：所要求的個人資料種類。舊版閘道會忽略此選項，它回的空清單會被當成頁面沒有任何個資：那是損壞的回應。"""
+    redact：所要求的個人資料種類。回應若沒有說找過它們，空清單會被當成頁面沒有任何個資：那是損壞的回應。"""
     try:
         if redact and set(_get(body, "redact_entities", list)) != set(redact):
             raise ValueError("the personal data asked for was not looked for")
@@ -255,7 +260,7 @@ def parse_document(body: Mapping[str, Any], redact: Collection[str] = ()) -> Doc
                       for raw in _get(body, "pages", list))
         if not pages:
             raise ValueError("no pages")
-        return Document(model=_get(body, "model", str), pages=pages,
+        return Document(model=_get(body, "model", str) if "model" in body else None, pages=pages,
                         redactions=tuple(map(_redaction, _get(body, "redactions", list))) if redact else ())
     except (KeyError, TypeError, ValueError, OverflowError) as error:
         raise InvalidResponse(f"not the documented result: {error!r}") from error
@@ -329,7 +334,7 @@ class _Listen(urllib.request.HTTPSHandler):
 
 
 class OcrClient:
-    """base_url：`/v1/chat/completions` 與 `/v1/ocr` 所在位置，不含路徑。
+    """base_url：`/v1/chat/completions` 與 `/v1/documents` 所在位置，不含路徑。
 
     ca_file：憑證由你自己的憑證機構簽發的閘道所用的根憑證（PEM）。此時它是唯一受信任的：不含系統憑證，也不含
     SSL_CERT_FILE 與 SSL_CERT_DIR，因此即使電腦信任防火牆自己的根憑證，檢查 TLS 的防火牆也無法冒充閘道。
@@ -354,7 +359,7 @@ class OcrClient:
         if client_key is not None and client_cert is None:
             raise ValueError("client_key needs client_cert")
         self.url = base_url.rstrip("/") + "/v1/chat/completions"
-        self.file_url = base_url.rstrip("/") + "/v1/ocr"
+        self.documents_url = base_url.rstrip("/") + "/v1/documents"
         self.api_key, self.model, self.timeout = api_key, model, timeout
         self.max_retries, self.backoff, self.max_wait = max_retries, backoff, max_wait
         self.headers = dict(headers or {})
@@ -384,13 +389,15 @@ class OcrClient:
             body["dewarp"] = False
         return json.dumps(body).encode("utf-8")
 
-    def _once(self, url: str, payload: bytes) -> Mapping[str, Any]:
+    def _once(self, url: str, payload: bytes | None, method: str = "POST",
+              headers: Mapping[str, str] | None = None) -> tuple[Mapping[str, Any], float | None]:
+        """-> (回應, 它要求幾秒後再問)"""
         request = urllib.request.Request(url, payload, {
             "Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json",
-            "User-Agent": "macos-ai-gateway-client", **self.headers})
+            "User-Agent": "macos-ai-gateway-client", **self.headers, **(headers or {})}, method=method)
         try:
             with self.opener.open(request, timeout=self.timeout) as reply:
-                return json.loads(reply.read())
+                return json.loads(reply.read()), retry_after(reply.headers)
         except urllib.error.HTTPError as error:
             with error:  # 關閉連線，重新導向也一樣，它的內容沒有人讀
                 raise self._error(error) from error
@@ -438,11 +445,12 @@ class OcrClient:
             return Unauthorized(message, status)
         return Rejected(message, status)
 
-    def _send(self, url: str, payload: bytes) -> Mapping[str, Any]:
+    def _send(self, url: str, payload: bytes | None, method: str = "POST",
+              headers: Mapping[str, str] | None = None) -> tuple[Mapping[str, Any], float | None]:
         """回應；遇到會自行消失的錯誤時重新要求。"""
         for attempt in range(self.max_retries + 1):
             try:
-                return self._once(url, payload)
+                return self._once(url, payload, method, headers)
             except (RateLimited, Unavailable) as error:
                 if attempt == self.max_retries:
                     raise
@@ -459,19 +467,45 @@ class OcrClient:
 
         dewarp：拍照的頁面在讀取前先壓平，結果中的 `dewarped` 會說明。False 則照送出的樣子讀取。"""
         payload = self.request(image, media_type, banned_chars, char_boxes, task, dewarp)
-        return parse(self._send(self.url, payload), char_boxes)
+        return parse(self._send(self.url, payload)[0], char_boxes)
 
     def read_file(self, file: bytes, media_type: str = "application/pdf", *, task: str = "text",
                   dpi: int = 200, redact: Collection[str] = ()) -> Document:
-        """整份 PDF 或影像 -> 各頁，由閘道算繪並讀取。
+        """整份 PDF 或影像 -> 各頁。走文件 API：上傳、等它讀完、取結果，再從伺服器刪除。
 
-        dpi：PDF 頁面算繪的解析度，72 到 300。頁數超過閘道單次可讀上限的檔案會被 Rejected（413）：這裡不做分割。任
-        何一頁讀不出來，整個呼叫失敗。重試方式同 read()。
+        dpi：PDF 頁面算繪的解析度，72 到 300。任何一頁讀不出來，整個呼叫失敗（Unread）。上傳帶固定的
+        Idempotency-Key，重試不會讀第二次；其餘重試方式同 read()。等它讀完最多 `timeout` 秒。
         redact：要尋找的個人資料種類，例如 ("tw_id", "arc", "passport")；其位置在 `redactions`。文字與行中仍保留它
         們：是否剔除由呼叫端決定。"""
-        kind = "image_url" if media_type.startswith("image/") else "document_url"
-        uri = f"data:{media_type};base64," + base64.b64encode(file).decode("ascii")
-        # 放在 extra_body 內，因為舊版閘道會默默丟掉放在其他地方的選項
-        options: dict[str, Any] = {"task": task, "dpi": dpi, **({"redact_entities": list(redact)} if redact else {})}
-        body = {"model": self.model, "document": {"type": kind, kind: uri}, "extra_body": options}
-        return parse_document(self._send(self.file_url, json.dumps(body).encode("utf-8")), redact)
+        fields = {"model": self.model, "task": task, "dpi": str(dpi)}
+        if redact:
+            fields["redact_entities"] = ",".join(redact)
+        boundary = uuid.uuid4().hex
+        parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+                 for name, value in fields.items()]
+        parts += [f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="upload"\r\n'
+                  f'Content-Type: {media_type}\r\n\r\n'.encode(), file, f"\r\n--{boundary}--\r\n".encode()]
+        job, wait = self._send(self.documents_url, b"".join(parts), headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}", "Idempotency-Key": uuid.uuid4().hex})
+        try:
+            url = f"{self.documents_url}/{urllib.parse.quote(str(job['id']), safe='')}"
+        except (KeyError, TypeError) as error:
+            raise InvalidResponse(f"not the documented result: {error!r}") from error
+        try:
+            waited = 0.0
+            while (status := job.get("status")) not in ("completed", "failed"):
+                if waited >= self.timeout:
+                    raise Unavailable(f"the document was not read within {self.timeout:g} seconds")
+                pause = min(max(wait if wait is not None else self.backoff, 0.1), self.max_wait)
+                self.sleep(pause)
+                waited += pause
+                job, wait = self._send(url, None, "GET")
+            if status == "failed":
+                raise Unread(str(job.get("error") or "the document could not be read"))
+            return parse_document(self._send(url + "/result?format=document.v1", None, "GET")[0], redact)
+        finally:
+            # 用完就刪：結果不必在伺服器上多留。刪不掉時伺服器到期會自己刪，不蓋掉原本的結果或錯誤
+            try:
+                self._once(url, None, "DELETE")
+            except GatewayError:
+                pass

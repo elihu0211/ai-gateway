@@ -254,17 +254,9 @@ OCR 管線為什麼這樣分工見[雙讀架構](../../services/ocr/docs/ARCHITE
 - **併批。** 同時在等的爭議行併成一次解碼呼叫，上限 `OCR_BATCH_LINES`，同尺寸的裁圖共用一批。
 - **不冷卻。** LiteLLM 預設把失敗的後端暫停一段時間。這裡每個模型只有一個後端，暫停等於全部拒絕。
 
-### 一個 OCR 模型，兩筆設定
+### 讀檔案只有文件 API
 
-LiteLLM 內建的 `/v1/ocr` 只接 Mistral 這類供應商，Chat Completions 走 OpenAI 格式，所以每個 OCR 模型在 `gateway/config.yaml` 有同名的兩筆，指向同一個服務。
-
-| 做法 | 採用 | 原因 |
-| :--- | :--- | :--- |
-| 同名兩筆，以 `weight` 與 `supported_endpoints` 分流 | 是 | 金鑰、模型限制、速率與用量兩個端點共用一份 |
-| 用 `order` 分流 | 否 | 失敗的呼叫會再送一次 |
-| 把 `/v1/ocr` 直接轉送到服務（pass-through） | 否 | 服務要自己驗金鑰，也套不到模型的速率限制與用量 |
-
-實測於 LiteLLM 1.114.3（2026-12）；升級時由 CI 的 install 工作再驗。
+`gateway/config.yaml` 每個模型一筆，供 Chat Completions 使用；讀影像與 PDF 檔走 `/v1/documents`，由閘道轉送到 OCR 服務。LiteLLM 內建的 `/v1/ocr` 與 `/ocr` 由 `gateway/api_contract.py` 一律回 404。
 
 ### 用程序，不用執行緒
 
@@ -360,7 +352,7 @@ PP-OCRv6 的偵測與辨識（讀取器 A）與 SikaDeer-Flash（讀取器 B）�
 
 #### Mac Studio M5 Max 48 GB 實測基準（`115ea8e`，2026-12-24，合成測試頁）
 
-部署 PR #64 + PR #65 後直接對 `http://127.0.0.1:8001/v1/ocr` 量測（`fast × 8`、`dual × 6`、`full × 2`、`rec_batch: 4`、`MERGE_LINES: 64`、`OCR_COREML=true`；24 行繁體中文 A4 頁 `1654×2339`、6 欄位中文表單 `900×500`、5 頁 200 DPI PDF）：
+部署 PR #64 + PR #65 後直接對 OCR 服務（`127.0.0.1:8001`）量測（`fast × 8`、`dual × 6`、`full × 2`、`rec_batch: 4`、`MERGE_LINES: 64`、`OCR_COREML=true`；24 行繁體中文 A4 頁 `1654×2339`、6 欄位中文表單 `900×500`、5 頁 200 DPI PDF）：
 
 | 負載 | 併發 / 總量 | 結果 | 吞吐量 / 耗時 | `p50` | `p95` |
 | :--- | :---: | :---: | :---: | :---: | :---: |

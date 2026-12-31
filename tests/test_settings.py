@@ -252,25 +252,17 @@ class Lists(unittest.TestCase):
         self.assertEqual({entry["model_name"] for entry in listed}, {*worker.MODELS, "redact", "paddleocr-vl", "uzhi-ocr"})
         self.assertEqual(set(get_args(Model)), set(worker.MODELS))
 
-    def test_an_ocr_model_has_one_entry_for_chat_and_one_for_the_ocr_route(self):
-        # chat 呼叫因其 supported_endpoints 不走第二個項目；/v1/ocr 時 LiteLLM 只看權重。若以 `order` 取代權重，失敗的呼
-        # 叫會打到服務兩次。
-        import worker
-
+    def test_a_model_has_one_entry(self):
+        # 同名的第二筆會讓閘道在兩者間分流，失敗的呼叫也可能打到服務兩次
         listed = cast("dict[str, Any]", yaml.safe_load((ROOT / "gateway/config.yaml").read_text(encoding="utf-8")))["model_list"]
-        for model in worker.MODELS:
-            chat, ocr = [entry for entry in listed if entry["model_name"] == model]
-            self.assertEqual((chat["litellm_params"]["model"], chat["litellm_params"]["weight"]), (f"openai/{model}", 0))
-            self.assertEqual((ocr["litellm_params"]["model"], ocr["litellm_params"]["weight"]), (f"mistral/{model}", 1))
-            self.assertEqual((ocr["model_info"]["supported_endpoints"], ocr["model_info"]["enforce_supported_endpoints"]),
-                             (["/v1/ocr"], True))
-            self.assertNotIn("model_info", chat)
-        self.assertFalse([entry for entry in listed if "order" in entry["litellm_params"]])
+        names = [entry["model_name"] for entry in listed]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertTrue(all(entry["litellm_params"]["model"] == f"openai/{entry['model_name']}" for entry in listed))
 
     def test_the_tunnel_publishes_the_calling_paths_only(self):
         tunnel = re.search(r"path: (\^.+)", (ROOT / "deploy/cloudflared.example.yml").read_text())
         assert tunnel
-        for path in ("/v1/chat/completions", "/v1/ocr", "/v1/models", "/v1/documents", "/health/liveliness",
+        for path in ("/v1/chat/completions", "/v1/models", "/v1/documents", "/health/liveliness",
                      "/v1/documents/doc_0123456789abcdef01234567"):
             self.assertRegex(path, tunnel[1])
         for path in ("/result", "/events", "/deletion-record"):

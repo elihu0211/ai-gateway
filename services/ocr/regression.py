@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """OCR 服務的發行回歸基準與基準線檢查器。
 
-在記憶體中產生具決定性的合成 A4 頁面與多頁 PDF（不需外部樣本），對 OpenAI 相容的 OCR 端點量測吞吐量／延遲，或跑離線前處
+在記憶體中產生具決定性的合成 A4 頁面（不需外部樣本），對 OpenAI 相容的 OCR 端點量測吞吐量／延遲，或跑離線前處
 理基準，並可選擇將結果與已 commit 的基準線 JSON 檔比較。
 
 用法：
@@ -31,7 +31,7 @@ from PIL import Image, ImageDraw, ImageFont
 DEFAULT_BASELINE = Path(__file__).resolve().parent / "baselines" / "m5-max-48gb.json"
 
 THROUGHPUT_KEYS = ("pp_ocr_pages_per_min", "hybrid_ocr_pages_per_min", "kv_c2_forms_per_min")
-LATENCY_KEYS = ("hybrid_ocr_c1_p50_s", "kv_c1_s", "pdf_5p_s", "mixed_burst_34_jobs_s", "preprocess_a4_total_ms")
+LATENCY_KEYS = ("hybrid_ocr_c1_p50_s", "kv_c1_s", "mixed_burst_34_jobs_s", "preprocess_a4_total_ms")
 CER_KEYS = ("mdpbench_152p_pp_ocr_cer", "mdpbench_152p_hybrid_ocr_cer")
 
 
@@ -81,30 +81,11 @@ def make_synthetic_a4(width: int = 1240, height: int = 1754) -> Image.Image:
     return image
 
 
-def make_synthetic_pdf(pages: int = 5, width: int = 1240, height: int = 1754) -> bytes:
-    """以 Pillow 在記憶體中建立具決定性的多頁 A4 PDF。"""
-    sheets: list[Image.Image] = []
-    footer_font = _load_font(22)
-    for index in range(pages):
-        sheet = make_synthetic_a4(width=width, height=height)
-        draw = ImageDraw.Draw(sheet)
-        draw.text((width - 210, height - 60), f"Page {index + 1} / {pages}", fill=(60, 60, 60), font=footer_font)
-        sheets.append(sheet)
-    buf = io.BytesIO()
-    sheets[0].save(buf, format="PDF", save_all=True, append_images=sheets[1:])
-    return buf.getvalue()
-
-
 def image_to_data_uri(image: Image.Image) -> str:
     """把 PIL 圖片編成 PNG data URI。"""
     buf = io.BytesIO()
     image.save(buf, format="PNG")
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
-
-
-def pdf_to_data_uri(pdf_bytes: bytes) -> str:
-    """把 PDF 位元組編成 data URI。"""
-    return "data:application/pdf;base64," + base64.b64encode(pdf_bytes).decode("ascii")
 
 
 def load_baseline(path: Path) -> dict[str, Any]:
@@ -266,21 +247,6 @@ def run_preprocess_bench() -> dict[str, float]:
     return result
 
 
-def _post_pdf_ocr(base_url: str, api_key: str, model: str, pdf_uri: str) -> None:
-    """將 PDF data URI POST 到 /v1/ocr（Mistral 相容路由）。"""
-    url = base_url.rstrip("/") + "/ocr"
-    payload = json.dumps({"model": model, "document": {"type": "document_url", "document_url": pdf_uri}}).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=payload,
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-        method="POST",
-    )
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(req, timeout=600) as resp:
-        resp.read()
-
-
 def _post_chat_ocr(
     base_url: str,
     api_key: str,
@@ -357,9 +323,8 @@ def _sample_footprint_gb() -> float | None:
 
 
 async def run_burst(base_url: str, api_key: str) -> tuple[dict[str, float], int]:
-    """執行 34 個工作的混合突發負載（16 pp-ocr + 12 hybrid-ocr + 4 kv + 2 個 5 頁 PDF）。"""
+    """執行 34 個工作的混合突發負載（16 pp-ocr + 12 hybrid-ocr + 4 kv + 2 組各 5 頁）。"""
     data_uri = image_to_data_uri(make_synthetic_a4())
-    pdf_uri = pdf_to_data_uri(make_synthetic_pdf(5))
     errors = 0
 
     async def chat_job(model: str, extra: dict[str, Any] | None = None) -> None:
@@ -370,11 +335,8 @@ async def run_burst(base_url: str, api_key: str) -> tuple[dict[str, float], int]
             errors += 1
 
     async def pdf_job() -> None:
-        nonlocal errors
-        try:
-            await asyncio.to_thread(_post_pdf_ocr, base_url, api_key, "pp-ocr", pdf_uri)
-        except Exception:
-            errors += 1
+        # 一份 5 頁文件的負載：五頁同時讀
+        await asyncio.gather(*(chat_job("pp-ocr") for _ in range(5)))
 
     jobs = (
         [chat_job("pp-ocr") for _ in range(16)]
@@ -423,15 +385,6 @@ async def run_suite(mode: str, base_url: str, api_key: str) -> tuple[dict[str, f
             metrics[ppm_key] = ppm
         if lat_key:
             metrics[lat_key] = p50
-
-    if mode == "full":
-        pdf_uri = pdf_to_data_uri(make_synthetic_pdf(5))
-        t0 = time.perf_counter()
-        try:
-            await asyncio.to_thread(_post_pdf_ocr, base_url, api_key, "pp-ocr", pdf_uri)
-            metrics["pdf_5p_s"] = round(time.perf_counter() - t0, 3)
-        except Exception:
-            errors += 1
 
     return metrics, errors
 

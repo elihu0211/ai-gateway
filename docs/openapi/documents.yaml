@@ -472,7 +472,7 @@ components:
           format: binary
           contentMediaType: application/octet-stream
           title: File
-          description: PDF、PNG、JPEG、TIFF、WebP 或 BMP
+          description: PDF、PNG、JPEG、TIFF、WebP、BMP 或 HEIC
         model:
           type: string
           enum:
@@ -507,21 +507,14 @@ components:
             maxLength: 1000
           - type: 'null'
           title: Pages
-          description: 要讀的頁面，例如 "1-3,5"；省略時全部。同 page_range
-        page_range:
-          anyOf:
-          - type: string
-            maxLength: 1000
-          - type: 'null'
-          title: Page Range
-          description: 要讀的頁面，從 1 起算，例如 "1-3,5"；與 /v1/ocr 的欄位相同
+          description: 要讀的頁面，從 1 起算，例如 "1-3,5"；省略時全部
         document_annotation_format:
           anyOf:
           - type: string
             maxLength: 65536
           - type: 'null'
           title: Document Annotation Format
-          description: 要擷取欄位的 JSON Schema，同 /v1/ocr；format=document.v1 的結果中放在 document_annotation
+          description: 要擷取欄位的 JSON Schema；format=document.v1 的結果中放在 document_annotation
         stamp_fields:
           anyOf:
           - items:
@@ -629,14 +622,17 @@ components:
           - failed
           title: Status
         model:
-          type: string
-          enum:
-          - hybrid-ocr
-          - pp-ocr
-          - sikadeer-ocr
-          - apple-vision
-          - auto-ocr
+          anyOf:
+          - type: string
+            enum:
+            - hybrid-ocr
+            - pp-ocr
+            - sikadeer-ocr
+            - apple-vision
+            - auto-ocr
+          - type: 'null'
           title: Model
+          description: 只有主金鑰的回應有這個欄位
         task:
           type: string
           enum:
@@ -688,7 +684,6 @@ components:
       - id
       - object
       - status
-      - model
       - task
       - filename
       - bytes
@@ -752,14 +747,17 @@ components:
           - failed
           title: Status
         model:
-          type: string
-          enum:
-          - hybrid-ocr
-          - pp-ocr
-          - sikadeer-ocr
-          - apple-vision
-          - auto-ocr
+          anyOf:
+          - type: string
+            enum:
+            - hybrid-ocr
+            - pp-ocr
+            - sikadeer-ocr
+            - apple-vision
+            - auto-ocr
+          - type: 'null'
           title: Model
+          description: 只有主金鑰的回應有這個欄位
         task:
           type: string
           enum:
@@ -785,7 +783,7 @@ components:
             type: object
           type: array
           title: Pages
-          description: 逐頁：page、status、error、text、lines，以及引擎加上的內容。讀到的頁面有 model_versions：讀過它的每個模型與其權重的 SHA-256 前綴，無法得知時為
+          description: 逐頁：page、status、error、text、lines，以及讀取時加上的內容。主金鑰另有 model_versions：讀過它的每個模型與其權重的 SHA-256 前綴，無法得知時為
             null
         review:
           items:
@@ -797,7 +795,6 @@ components:
       - id
       - object
       - status
-      - model
       - task
       - metadata
       - error
@@ -822,14 +819,17 @@ components:
           - failed
           title: Status
         model:
-          type: string
-          enum:
-          - hybrid-ocr
-          - pp-ocr
-          - sikadeer-ocr
-          - apple-vision
-          - auto-ocr
+          anyOf:
+          - type: string
+            enum:
+            - hybrid-ocr
+            - pp-ocr
+            - sikadeer-ocr
+            - apple-vision
+            - auto-ocr
+          - type: 'null'
           title: Model
+          description: 只有主金鑰的回應有這個欄位
         task:
           type: string
           enum:
@@ -876,7 +876,6 @@ components:
       - id
       - object
       - status
-      - model
       - task
       - filename
       - bytes

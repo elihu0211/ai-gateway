@@ -16,7 +16,6 @@ import io
 import json
 import os
 import re
-import tempfile
 import time
 import unicodedata
 import urllib.request
@@ -26,13 +25,11 @@ from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from PIL import Image
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
-from pydantic_core import PydanticCustomError
+from pydantic import BaseModel, Field, ValidationError
 
 import jobs
-import mistral
 from aigw import completions, document, errors, options, upload
 from aigw.images import media_type
 from aigw.memory import MB, memory_pressure_level
@@ -57,8 +54,8 @@ from documents import api as documents_api
 from documents import webhooks
 from documents.identity import Gateway
 from documents.records import Signer
-from documents.render import MAX_SELECTION, PageRef, select_pages
-from documents.results import to_check
+from documents.render import PageRef
+from documents.results import to_check, veiled
 from documents.scheduler import Scheduler
 from documents.store import Store
 from pipeline.arbiter import apply_third_readings, finalise
@@ -275,7 +272,7 @@ async def _route_auto_ocr(
 
 
 async def run_auto_ocr(source, options: ReadOptions, request: Request, task: str = "text") -> tuple[tuple[int, int], dict]:
-    """同步 /v1/chat/completions 與 /v1/ocr 的兩階段智慧路由。"""
+    """同步 /v1/chat/completions 的兩階段智慧路由。"""
     async def _fast():
         require("ppocr")
         return await run_fast(jobs.pp_ocr, jobs.Read(source, options), request)
@@ -542,86 +539,17 @@ class ChatRequest(BaseModel):
     dewarp: bool = True  # 讀取前把拍攝頁面攤平；False 照原樣讀
 
 
-def _short(pages: object) -> object:
-    """在 pydantic 把清單逐一試其各可能型別之前（超長清單要耗數 GB）。"""
-    if isinstance(pages, str | list) and len(pages) > MAX_SELECTION:
-        raise PydanticCustomError("too_long", 'up to {limit} characters, or numbers in a list; a range such as "0-99" '
-                                              "is shorter", {"limit": MAX_SELECTION})
-    return pages
-
-
-class OcrRequest(BaseModel):
-    """POST /v1/ocr：chat 請求的欄位，影像、PDF 或 TIFF 作為 `file`，或依 Mistral OCR API 與閘道 /v1/ocr 送法作為
-    `document`（mistral.py）。"""
-    model_config = ConfigDict(extra="allow")  # 該 API 的其他選項，使回答能指名它們
-
-    file: str = ""  # 內嵌 data URI；multipart 上傳（本身帶檔案）時為空
-    document: mistral.Source | None = None
-    dpi: int = Field(default=200, ge=72, le=300, description="PDF 頁面的渲染解析度")
-    # 搭配 `file` 時改為從 1 起的頁碼，如 "1-3,5"
-    pages: Annotated[str | int | list[int] | None, BeforeValidator(_short)] = Field(default=None, description=(
-        '要讀的頁面，從 0 起算：`[0, 2]` 或 `"0-2,4"`，'
-        f"上限 {MAX_SELECTION} 個數字或字元。省略時全部"))
-    page_range: str | None = Field(default=None, max_length=MAX_SELECTION, description=(
-        '要讀的頁面，從 1 起算，例如 "1-3,5"，寫法同 /v1/documents；取代 `pages`'))
-    model: str = "pp-ocr"
-    # 省略時：text；搭配 `document` 時為其呼叫端期望的 Markdown，由能寫出的模型產生
-    task: Literal["text", "markdown", "json", "kv"] | None = Field(default=None, description=(
-        "省略時為 markdown，apple-vision 與 auto-ocr 為 text。"
-        "kv 需要 hybrid-ocr 或 sikadeer-ocr"))
-    banned_chars: str = Field(default="", max_length=MAX_BANNED,
-                              description="任何讀取器都不得寫出的字元；僅 pp-ocr 與 hybrid-ocr")
-    char_boxes: bool = Field(default=False, description=(
-        "加上 lines[].chars，每個字元一個多邊形；僅 pp-ocr 與 hybrid-ocr"))
-    dewarp: bool = Field(default=True, description=(
-        "拍照的頁面會先攤平再讀；false 時照原樣讀取。"
-        "false 僅適用於 pp-ocr 與 hybrid-ocr"))
-    document_annotation_format: dict | None = Field(default=None, description=(
-        '要擷取的欄位，寫成 `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`。每個屬性'
-        "依它在頁面上的標籤尋找：屬性名稱、`title` 或 `description`。答案在 `document_annotation`"))
-
+class DocumentOptions(BaseModel):
+    """/v1/documents 上傳中控制讀取的欄位；檔案與工作本身的欄位在 documents/api.py。"""
+    model: str
+    task: Literal["text", "markdown", "json", "kv"] | None = None
+    banned_chars: str = Field(default="", max_length=MAX_BANNED)
+    char_boxes: bool = False
+    dewarp: bool = True
+    document_annotation_format: dict | None = None
     stamp_fields: list[Annotated[str, Field(min_length=1, max_length=MAX_STAMP_LABEL, pattern=r"[^\s:：*/()（）]")]] = Field(
-        default=[], max_length=MAX_STAMP_FIELDS, description=(
-            "應蓋紅章或藍章位置的標籤，照表單上印的字。結果在 "
-            "`stamp_checks`，找到的章在 `stamps`；pp-ocr 與 hybrid-ocr，task 為 markdown 或 json"))
-
-    redact_entities: list[Annotated[str, Field(max_length=40)]] = Field(default=[], max_length=50, description=(
-        "要找的個資種類，例如 `tw_id`、`arc` 與 `passport`；名稱同 `redact` 模型。"
-        "位置在 `redactions`；文字與各行仍保留原內容。pp-ocr 與 hybrid-ocr，"
-        "task 為 text、markdown 或 json"))
-
-    def annotation(self) -> Annotation | None:
-        if not self.document_annotation_format or self.document_annotation_format == {"type": "text"}:
-            return None
-        if not self.document:
-            raise HTTPException(400, "document_annotation_format goes with `document`, as the gateway sends it")
-        return Annotation(self.document_annotation_format)
-
-    def uri(self) -> str:
-        if self.document and self.file:
-            raise HTTPException(422, "give file or document, not both")
-        return self.document.uri() if self.document else self.file
-
-    def page_numbers(self) -> str | None:
-        if self.page_range is not None:
-            if self.pages is not None:
-                raise HTTPException(400, "give pages or page_range, not both")
-            return self.page_range
-        if self.document:
-            return mistral.one_based(self.pages)
-        if self.pages is not None and not isinstance(self.pages, str):
-            raise HTTPException(422, 'pages: page numbers from 1 as a string, such as "1-3,5"')
-        return self.pages
-
-    def chat(self) -> ChatRequest:
-        model = self.model.removeprefix("openai/")
-        # 未另行要求即 text：auto-ocr 不讀別的，apple-vision 沒有原生輔助程式時亦然
-        plain = model in ("apple-vision", "auto-ocr")
-        usual = "markdown" if (self.document or self.stamp_fields) and not plain else "text"
-        if usual == "markdown" and self.document_annotation_format and not structured(model, usual):
-            usual = "kv"  # 完整模型唯一能找欄位的 task
-        return ChatRequest(model=self.model, task=self.task or usual, banned_chars=self.banned_chars,
-                           char_boxes=self.char_boxes, dewarp=self.dewarp, messages=[])
+        default=[], max_length=MAX_STAMP_FIELDS)
+    redact_entities: list[Annotated[str, Field(max_length=40)]] = Field(default=[], max_length=50)
 
 
 async def read_body(request: Request, place: Place) -> bytes:
@@ -652,54 +580,6 @@ async def read_request[Body: BaseModel](request: Request, place: Place, kind: ty
         return await asyncio.to_thread(kind.model_validate_json, body)
     except ValidationError as error:
         raise invalid_fields(error) from error
-
-
-async def read_pages(body: ChatRequest, sources: list, request: Request,
-                     stamp_fields: Sequence[str] = (), entities: Sequence[str] = ()) -> list[dict]:
-    """一個請求的多頁，同時處理數等於讀它們的池行程數，使多頁檔案在服務不忙時約等於一頁時間。每頁如單獨請求般在佇列道中取位。
-    一頁讀不了時其餘放棄：不會送出其任何部分。"""
-    at_once = asyncio.Semaphore(WORKERS[first_pool(model_of(body), body.task)])
-
-    def give_up() -> None:
-        for page in reading:
-            if page is not asyncio.current_task():
-                page.cancel()  # 等待中的離開佇列；已完成的不受影響
-
-    async def read(source) -> dict:
-        async with at_once:
-            try:
-                return await read_one(body, source, request, stamp_fields, entities)
-            except BaseException:
-                give_up()  # 在位置釋出前：下一頁不得開始
-                raise
-
-    reading = [asyncio.ensure_future(read(source)) for source in sources]
-    try:
-        return await asyncio.gather(*reading)
-    finally:
-        give_up()  # 呼叫端已離開
-        await asyncio.gather(*reading, return_exceptions=True)
-
-
-async def ocr_pages(body: OcrRequest, chat: ChatRequest, data: bytes, kind: str,
-                    request: Request) -> tuple[list[dict], list[int], int]:
-    """依 chat 端點讀影像的方式讀所要求的頁面 -> (results, 其頁碼, 檔案頁數)"""
-    wanted = body.page_numbers()
-    if kind not in ("application/pdf", "image/tiff"):
-        # 如 chat 端點影像不寫入磁碟，以進來的位元組傳下去
-        numbers = select_pages(wanted, 1)
-        return [await read_one(chat, data, request, body.stamp_fields, body.redact_entities)], numbers, 1
-    # 頁面由 worker 從只有本使用者可讀的檔案算繪，請求結束即刪
-    with tempfile.NamedTemporaryFile(suffix=".upload") as file:
-        await asyncio.to_thread(file.write, data)
-        file.flush()
-        count = await run_fast(jobs.count_pages, (file.name, kind), request)
-        numbers = select_pages(wanted, count)
-        if len(numbers) > settings.ocr_sync_max_pages:
-            raise HTTPException(413, f"{len(numbers)} pages; this endpoint reads up to {settings.ocr_sync_max_pages}, "
-                                     "choose some with `pages` or send the file to /v1/documents")
-        pages = [PageRef(file.name, kind, number, body.dpi) for number in numbers]
-        return await read_pages(chat, pages, request, body.stamp_fields, body.redact_entities), numbers, count
 
 
 @asynccontextmanager
@@ -750,32 +630,34 @@ app.add_middleware(documents_api.DocumentsRouteOnly)
 app.include_router(documents_api.router)
 
 
-def as_json(content) -> bytes:
-    """JSONResponse 會送出的內容。FastAPI 會在事件迴圈上走遍以 dict 交給它的回答每個值：五頁含字元框需 30 ms，期間不服務其
-    他請求。因此大回答在建立它的執行緒中寫出。"""
-    return json.dumps(content, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
-
-
 def error_response(status, message, headers=None):
     """OpenAI 錯誤格式：這是閘道唯一會傳下去的錯誤部分。"""
     body, headers = errors.answer(status, message, headers)
     return JSONResponse(body, status_code=status, headers=headers)
 
 
+def for_caller(request: Request, message: str) -> str:
+    """文件 API 的呼叫端除非拿主金鑰，錯誤裡不指名引擎。其他路由的呼叫端自己指定了模型。"""
+    documents = request.url.path.startswith(documents_api.PATH)
+    return veiled(message) if documents and not getattr(request.state, "master", False) else message
+
+
 @app.exception_handler(HTTPException)
-def http_error(_: Request, error: HTTPException):
-    return error_response(error.status_code, error.detail, error.headers)
+def http_error(request: Request, error: HTTPException):
+    return error_response(error.status_code, for_caller(request, error.detail), error.headers)
 
 
 @app.exception_handler(RequestValidationError)
-def invalid(_: Request, error: RequestValidationError):
+def invalid(request: Request, error: RequestValidationError):
     first = error.errors()[0]
-    return error_response(422, f"{'.'.join(str(part) for part in first['loc'][1:])}: {first['msg']}")
+    said = f"{'.'.join(str(part) for part in first['loc'][1:])}: {first['msg']}"
+    # 欄位不合法時可能還沒認出呼叫端：文件路徑一律不列出引擎名稱
+    return error_response(422, veiled(said) if request.url.path.startswith(documents_api.PATH) else said)
 
 
 @app.exception_handler(Rejected)
-def rejected(_: Request, error: Rejected):
-    return error_response(error.status, error.message)
+def rejected(request: Request, error: Rejected):
+    return error_response(error.status, for_caller(request, error.message))
 
 
 @app.exception_handler(Overloaded)
@@ -832,39 +714,6 @@ async def chat_completions(request: Request):
     return reply
 
 
-@app.post("/v1/ocr")
-async def ocr_document(request: Request):
-    """與 chat 端點相同的讀取，以 document.v1 物件回答，而非訊息內字串。帶 `document` 的請求另附 Mistral OCR API 的欄
-    位。"""
-    async with bodies.admit(request) as place:
-        if upload.is_multipart(request.headers):
-            fields, data = await upload.read_form(request.scope, await read_body(request, place),
-                                                  ("stamp_fields", "redact_entities"))
-            try:
-                body = OcrRequest.model_validate(fields)
-            except ValidationError as error:
-                raise invalid_fields(error) from error
-        else:
-            body = await read_request(request, place, OcrRequest)
-            data = await asyncio.to_thread(upload.decode_uri, body.uri())
-        kind = media_type(data[:16])  # 依內容而非呼叫端宣稱
-        if kind is None:
-            raise HTTPException(415, "not a PDF, PNG, JPEG, TIFF, WebP or BMP file")
-        chat, annotation = body.chat(), body.annotation()
-        refuse_options(model_of(chat), chat.task, annotation, body.stamp_fields, body.redact_entities)
-        if body.redact_entities:
-            await run_fast(jobs.unknown_entities, body.redact_entities, request)
-        ignored = options.without_effect(body.model_extra or {}, mistral.KEPT) if body.document else []
-        results, numbers, count = await ocr_pages(body, chat, data, kind, request)
-
-        def answered() -> bytes:
-            out = document.ocr(results, kind, data, chat.task, numbers, count, body.stamp_fields,
-                               body.redact_entities)
-            return as_json(mistral.answer(out, body.dpi, len(data), ignored, annotation) if body.document else out)
-
-        return Response(await asyncio.to_thread(answered), media_type="application/json")
-
-
 def refuse_options(name: str, task: str, annotation: Annotation | None, stamp_fields: Sequence[str],
                    entities: Sequence[str]) -> None:
     """所要求而此模型在此 task 做不到者，在讀任何頁面前。"""
@@ -888,7 +737,7 @@ def read_options(name: str, task: str, banned: str, char_boxes: bool, dewarp: bo
 
 async def prepare_document(request: Request, model: str, task: str | None,
                            fields: dict[str, object]) -> tuple[str, dict[str, object]]:
-    """/v1/documents 上傳的讀取選項，依 /v1/ocr 方式檢查 -> (task, 隨工作保留的選項)。`fields` 是檔案與工作本身欄位以外的表
+    """檢查 /v1/documents 上傳的讀取選項 -> (task, 隨工作保留的選項)。`fields` 是檔案與工作本身欄位以外的表
     單欄位。"""
     given = dict(fields)
     schema = given.get("document_annotation_format")
@@ -898,9 +747,9 @@ async def prepare_document(request: Request, model: str, task: str | None,
         except ValueError:
             raise HTTPException(422, "document_annotation_format: a JSON object") from None
     ignored = options.without_effect({name: value for name, value in given.items()
-                                      if name not in OcrRequest.model_fields}, mistral.KEPT)
+                                      if name not in DocumentOptions.model_fields})
     try:
-        body = OcrRequest.model_validate({name: value for name, value in given.items() if name in OcrRequest.model_fields
+        body = DocumentOptions.model_validate({name: value for name, value in given.items() if name in DocumentOptions.model_fields
                                           and value is not None} | {"model": model, "task": task})
     except ValidationError as error:
         raise invalid_fields(error) from error
@@ -986,7 +835,7 @@ async def read_one(body: ChatRequest, source, request: Request, stamp_fields: Se
 
 
 def schema_wanted(body: ChatRequest) -> tuple[ChatRequest, Annotation | None]:
-    """json_schema 型別的 `response_format` 要求表單欄位：答案為由讀到欄位填入的物件，如 /v1/ocr 的
+    """json_schema 型別的 `response_format` 要求表單欄位：答案為由讀到欄位填入的物件，如文件 API 的
     `document_annotation`。"""
     wanted = body.response_format
     if not wanted or wanted.type != "json_schema":

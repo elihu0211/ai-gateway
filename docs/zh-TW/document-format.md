@@ -1,10 +1,10 @@
 # 通用文件格式 `document.v1`
 
-給要決定或實作回應格式的人：OCR、整份文件與去識別化共用一個結果結構。**目前實作到哪裡：** 閘道的 `POST /v1/ocr`、文件 API 的 `format=document.v1`，以及直連去識別化服務的 `POST /v1/redact`，都回這個結構。`writing` 與偵測分數仍是提案。
+給要決定或實作回應格式的人：OCR、整份文件與去識別化共用一個結果結構。**目前實作到哪裡：** 文件 API 的 `format=document.v1`，以及直連去識別化服務的 `POST /v1/redact`，都回這個結構。`writing` 與偵測分數仍是提案。
 
 ## 目標
 
-- 呼叫端只寫一次解析程式，單張影像、整份文件與去識別化都適用。
+- 呼叫端只寫一次解析程式，影像、整份文件與去識別化都適用。
 - 版面、座標、爭議與失敗是資料欄位，不用從字串裡剖析。
 - 不破壞現有呼叫端：用新的路徑或 `format` 才拿到這個結構，原有端點的回應不變。
 
@@ -12,35 +12,14 @@
 
 | 端點 | 服務 | 狀態 |
 | :--- | :--- | :--- |
-| `POST /v1/ocr` | 閘道 `:4000`，要金鑰；用法見 [API](api.md#ocr-端點) | 已實作 |
-| `POST /v1/ocr` | 直連 OCR 服務 `127.0.0.1:8001` | 已實作 |
-| `POST /v1/ocr` | 直連 MLX OCR 服務 `127.0.0.1:8004`（`paddleocr-vl`、`uzhi-ocr`） | 已實作，但回應只有 Mistral 格式的欄位，不是 `document.v1` |
-| `POST /v1/redact` | 直連去識別化服務 `127.0.0.1:8002` | 已實作；經閘道用 [`redact` 模型](redact-api.md) |
 | `GET /v1/documents/{id}/result?format=document.v1` | [文件 API](documents-api.md)，經閘道 | 已實作 |
+| `POST /v1/redact` | 直連去識別化服務 `127.0.0.1:8002` | 已實作；經閘道用 [`redact` 模型](redact-api.md) |
 
-經閘道的 `/v1/ocr` 收的是另一種寫法（`document`、頁碼從 0 起算），回應多出 Mistral 格式的欄位，見 [API](api.md#ocr-端點)。
-
-**直連服務**時，請求是一個 JSON 物件，檔案放 `file`（base64 data URI），其餘欄位和 [OCR](api.md#請求) 與[去識別化](redact-api.md#請求)的請求相同，都放在最外層；`task` 預設 `text`。未知模型回 404，格式錯誤回 422。
-
-```json
-{"file": "data:image/png;base64,…", "model": "pp-ocr", "task": "markdown"}
-```
-
-兩個端點也收 `multipart/form-data`：`file` 欄位直接選檔，其他欄位同上；`redact` 的 `entities` 與 `visual` 可以重複給，或用逗號分隔。
+**直連去識別化服務**時，請求是一個 JSON 物件，檔案放 `file`（base64 data URI），其餘欄位和[去識別化](redact-api.md#請求)的請求相同，都放在最外層。未知模型回 404，格式錯誤回 422。也收 `multipart/form-data`：`file` 欄位直接選檔，`entities` 與 `visual` 可以重複給，或用逗號分隔。
 
 ```bash
-curl -s http://127.0.0.1:8001/v1/ocr -F file=@scan.pdf -F model=pp-ocr -F pages=1-3
 curl -s http://127.0.0.1:8002/v1/redact -F file=@scan.png -F entities=tw_id,phone -F 'fill=#FFFFFF'
 ```
-
-`/v1/ocr` 收圖片、PDF 與多頁 TIFF，一次最多讀 `OCR_SYNC_MAX_PAGES`（[5](configuration.md#settingsenv)）頁，每頁一筆 `pages[]`：
-
-| 欄位 | 內容 |
-| :--- | :--- |
-| `pages` | 要讀哪幾頁，例如 `1-3,5`；不給是全部。回應的 `page` 是原檔頁碼，`source.page_count` 是原檔頁數 |
-| `dpi` | PDF 渲染解析度，72 到 300，預設 200 |
-
-超過頁數回 `413`：用 `pages` 分批，或整份交給[文件 API](documents-api.md)。PDF 與 TIFF 在請求期間有一份暫存檔，結束就刪。任何一頁讀不成，整個請求就回錯誤。
 
 每種呼叫的範例都在 [Postman 集合](../postman/)。
 
@@ -87,13 +66,13 @@ curl -s http://127.0.0.1:8002/v1/redact -F file=@scan.png -F entities=tw_id,phon
 | 欄位 | 內容 |
 | :--- | :--- |
 | `schema` | 固定 `document.v1` |
-| `model` | 讀取的引擎，或 `redact` |
-| `id` | 文件工作的 ID；`/v1/ocr` 與 `/v1/redact` 是 `null` |
-| `status` | `completed` 或 `failed`。文件工作任一頁失敗是 `failed`，其他頁照常給；`/v1/ocr` 與 `/v1/redact` 直接回錯誤 |
+| `model` | 讀取的引擎，或 `redact`；文件 API 只回給主金鑰 |
+| `id` | 文件工作的 ID；`/v1/redact` 是 `null` |
+| `status` | `completed` 或 `failed`。文件工作任一頁失敗是 `failed`，其他頁照常給；`/v1/redact` 直接回錯誤 |
 | `source` | 原始檔的格式、SHA-256 與頁數 |
 | `pages` | 逐頁結果 |
 | `review` | 要人看的地方 |
-| `redactions` | 塗掉的地方，見[去識別化](#去識別化)；`/v1/ocr` 要求 `redact_entities` 時是該遮的地方，還沒塗 |
+| `redactions` | 塗掉的地方，見[去識別化](#去識別化)；文件 API 要求 `redact_entities` 時是該遮的地方，還沒塗 |
 | `redact_entities` | 要求 `redact_entities` 時才有：找過的個資種類，見[個資的位置](api.md#個資的位置) |
 | `output` | 產生的檔案：`{media_type, data}`，`data` 是 data URI；只有去識別化有 |
 | `warnings` | `{page, code}`，例如 `truncated`、`decoder_busy`，沒有作用的選項 `ignored_<選項>`（文件 API 記在讀的第一頁），或[核對的警告](#核對的警告)。`annotation_…` 另有 `field` 與 `labels`，見[取回表單欄位](api.md#取回表單欄位)；`fields_unreadable` 表示 `task=kv` 的輸出無法解析；`auto-ocr` 的 `vision_model_text` 表示這頁的 `text` 是 `paddleocr-vl` 寫的、沒有逐行核對，`vision_model_failed` 表示這頁該送它但沒拿到完整回答，`text` 仍是 `pp-ocr` 的 |
@@ -107,11 +86,11 @@ curl -s http://127.0.0.1:8002/v1/redact -F file=@scan.png -F entities=tw_id,phon
 | `width`、`height`、`rotation` | 原圖像素大小；整頁轉正時逆時針轉的度數 |
 | `quality` | 這一頁好不好讀，見[影像品質](#影像品質)；空白頁、失敗的頁、`sikadeer-ocr`、`kv`、去識別化，以及 `auto-ocr` 沒跑 `pp-ocr` 就升級的頁是 `null` |
 | `text` | 依[閱讀順序](api.md#閱讀順序)的純文字，不含 `⟦…⟧` 標記。`auto-ocr` 升級的頁是 `paddleocr-vl` 的輸出；`lines` 是升級前 `pp-ocr` 讀的行，文字可能和 `text` 不同，讀之前就升級的頁沒有行 |
-| `markdown` | `task=markdown` 時才有，否則 `null`；經閘道的 `/v1/ocr` 一定有值，其他 `task` 是純文字 |
+| `markdown` | `task=markdown` 時才有，否則 `null` |
 | `lines` | 每行的 `id`、`text`、`confidence`、[`status`](#行的-status)、`review`、`bbox`、`polygon`、`writing`；要求 `char_boxes` 時另有 `chars` |
 | `blocks` | 版面區塊：`id`、`type`、`bbox`、`line_ids`，表格另有 `html`。`task` 是 `markdown` 或 `json` 時才有 |
 | `fields` | 表單欄位：`key`、`value`、`confidence`、`bbox`、`review`。`task` 是 `markdown`、`json` 時由表格與「標籤：內容」的行組成，`kv` 時由完整模型找，沒有信心值 |
-| `model_versions` | 見[模型版本](api.md#模型版本) |
+| `model_versions` | 見[模型版本](api.md#模型版本)；文件 API 只回給主金鑰 |
 
 ### 影像品質
 
@@ -234,7 +213,7 @@ curl -s http://127.0.0.1:8002/v1/redact -F file=@scan.png -F entities=tw_id,phon
 | 固定的錯誤代碼 | Google [AIP-193](https://google.aip.dev/193) 的 `reason`、Azure 的 `code` |
 | 手寫旗標 | Azure 的 `isHandwritten`、Textract 的 `TextType` |
 | 每頁的品質分數與缺陷名稱 | Google Document AI 的 `imageQualityScores` |
-| 結構和 Markdown 並給；經閘道時的請求格式 | Mistral OCR |
+| 結構和 Markdown 並給 | Mistral OCR |
 | 逐頁狀態、第二讀法、權重雜湊、不回個資 | 本專案現有設計 |
 
 不採用：

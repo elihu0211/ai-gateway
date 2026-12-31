@@ -53,11 +53,11 @@ openssl s_client -connect ai.example.com:443 -servername ai.example.com </dev/nu
 
 ### 4. 檔案會寫進 SSD 嗎
 
-**文件 API 會；`/v1/ocr` 讀 PDF 與 TIFF 時有一份暫存檔；單張影像與去識別化服務不主動寫檔。**
+**文件 API 會；Chat Completions 與去識別化服務不主動寫檔。**
 
 | 寫到哪裡 | 內容 | 留多久 |
 | :--- | :--- | :--- |
-| 閘道與 OCR 服務的系統暫存區 | 超過 1 MiB 的上傳檔，以及 `/v1/ocr` 的 PDF 與 TIFF | 一次請求 |
+| 閘道與 OCR 服務的系統暫存區 | 超過 1 MiB 的上傳檔 | 一次請求 |
 | `DOCUMENTS_DIR` | 原始檔 | 到工作結束；沒做完的最多 24 小時 |
 | `DOCUMENTS_DIR` | 辨識文字、座標與原始檔名 | 完成後 24 小時（`DOCUMENTS_TTL_HOURS`），也可以隨時刪除 |
 | `DOCUMENTS_DIR` | 刪除紀錄：文件編號、原始檔雜湊與大小、時間、擁有者代號 | 1825 天（`DOCUMENTS_RECORD_DAYS`） |
@@ -67,7 +67,7 @@ openssl s_client -connect ai.example.com:443 -servername ai.example.com </dev/nu
 
 - **沒有使用 RAM Disk。** 一般方式掛載的 RAM Disk 仍可能被換頁到 SSD（推論，未實測），解碼後的影像與文字也本來就在程式的記憶體裡。
 - **SSD 上的舊區塊不能靠覆寫清掉**（NIST SP 800-88r2）。要靠加密，所以 [FileVault 要開](deploy-server.md#1-系統設定)，健康檢查會在它關閉時提醒。FileVault 防的是機器遺失，不防已登入的人。
-- 要求檔案不落地的客戶，請用單張影像，以 base64 送 `/v1/chat/completions` 或 `/v1/ocr`。
+- 要求檔案不落地的客戶，請用單張影像，以 base64 送 `/v1/chat/completions`。
 
 ### 5. 能證明檔案已經銷毀嗎
 
@@ -111,7 +111,7 @@ openssl s_client -connect ai.example.com:443 -servername ai.example.com </dev/nu
 
 會留下的是用量紀錄，保存 90 天：時間、模型、金鑰代號、來源 IP、狀態，以及呼叫端自己填的 `user` 與標籤。所以不要在那些欄位放姓名或案號。
 
-來源 IP 是連到閘道的位址，請求內文裡寫的不採用。LiteLLM 本身會漏記成功的 `/v1/ocr` 與 `/v1/documents`，由 `gateway/record_caller.py` 補上。查外洩時要看請求從哪裡進來：
+來源 IP 是連到閘道的位址，請求內文裡寫的不採用。`/v1/responses` 這類路由的來源位址由 `gateway/record_caller.py` 補上。查外洩時要看請求從哪裡進來：
 
 - **經 Cloudflare Tunnel：** 記到的是 Cloudflare 看到的呼叫端位址，呼叫端自己加的 `X-Forwarded-For` 不會取代它。
 - **經 WireGuard 或 SSH tunnel：** 記到 `127.0.0.1`；對端也可以用 `X-Forwarded-For` 自己填一個，所以不能當證據。
@@ -192,7 +192,7 @@ LiteLLM 有兩個環境變數會讓內容開始被記錄，所以 `settings.env`
 | :--- | :--- |
 | JavaScript 與 XFA 表單 | 不會執行：使用的 PDFium 沒有編入這兩項 |
 | 抓外部網址 | 不會：只收請求裡的內容 |
-| 影像格式 | 文件 API、去識別化與 MLX OCR 接受 PNG、JPEG、TIFF、WebP、BMP。OCR 服務的 Chat Completions 與單張影像 `/v1/ocr` 另以 macOS ImageIO 解 HEIC |
+| 影像格式 | 文件 API、去識別化與 MLX OCR 接受 PNG、JPEG、TIFF、WebP、BMP。文件 API 與 OCR 服務的 Chat Completions 另以 macOS ImageIO 解 HEIC |
 | 頁數與頁面尺寸 | 轉頁之前檢查 |
 | 沙箱 | 每份 PDF 由自己的行程解析，套 macOS 沙箱、預設全禁：只能讀系統檔、字型、它自己的 Python 和那一份上傳檔；不能寫檔、連網、執行程式、接觸其他行程；拿不到服務的環境變數 |
 | 時間與記憶體 | 一頁超過 30 秒，或解析行程超過 1.5 GB（每 0.05 秒檢查一次），就結束它，回 503；`PDF_TIMEOUT`、`PDF_MAX_MEMORY_MB` |

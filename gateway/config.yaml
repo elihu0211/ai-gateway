@@ -1,11 +1,6 @@
 # `api_base` 與 `timeout` 取自提供該模型之服務的設定（config/defaults.env，經由
 # gateway/run.sh）；`api_key` 只是佔位值，因為服務監聽 loopback，沒有驗證。
 #
-# 一個 OCR 模型在同一名稱下有兩筆，讓金鑰、它的上限與用量涵蓋兩種呼叫方式：
-#   openai/   POST /v1/chat/completions
-#   mistral/  POST /v1/ocr，LiteLLM 自己的路由：檔案上傳或 Mistral 的 OCR API，由 services/ocr/mistral.py 回應
-# LiteLLM 依 `supported_endpoints` 讓 chat 呼叫避開第二筆。它對 /v1/ocr 不做這項檢查，所以由權重決定。
-# 用權重，不要用 `order`：用 `order` 時，失敗的呼叫會再送第二次。
 model_list:
   - model_name: apple-vision
     litellm_params:
@@ -13,90 +8,30 @@ model_list:
       api_base: os.environ/OCR_API_BASE
       api_key: unused
       timeout: os.environ/OCR_REQUEST_TIMEOUT
-      weight: 0
-  - model_name: apple-vision
-    litellm_params:
-      model: mistral/apple-vision
-      api_base: os.environ/OCR_API_BASE
-      api_key: unused
-      timeout: os.environ/OCR_REQUEST_TIMEOUT
-      weight: 1
-    model_info:
-      supported_endpoints: [/v1/ocr]
-      enforce_supported_endpoints: true
-      ocr_cost_per_page: 0
   - model_name: pp-ocr
     litellm_params:
       model: openai/pp-ocr
       api_base: os.environ/OCR_API_BASE
       api_key: unused
       timeout: os.environ/OCR_REQUEST_TIMEOUT
-      weight: 0
-  - model_name: pp-ocr
-    litellm_params:
-      model: mistral/pp-ocr
-      api_base: os.environ/OCR_API_BASE
-      api_key: unused
-      timeout: os.environ/OCR_REQUEST_TIMEOUT
-      weight: 1
-    model_info:
-      supported_endpoints: [/v1/ocr]
-      enforce_supported_endpoints: true
-      ocr_cost_per_page: 0
   - model_name: auto-ocr
     litellm_params:
       model: openai/auto-ocr
       api_base: os.environ/OCR_API_BASE
       api_key: unused
       timeout: os.environ/OCR_REQUEST_TIMEOUT
-      weight: 0
-  - model_name: auto-ocr
-    litellm_params:
-      model: mistral/auto-ocr
-      api_base: os.environ/OCR_API_BASE
-      api_key: unused
-      timeout: os.environ/OCR_REQUEST_TIMEOUT
-      weight: 1
-    model_info:
-      supported_endpoints: [/v1/ocr]
-      enforce_supported_endpoints: true
-      ocr_cost_per_page: 0
   - model_name: sikadeer-ocr
     litellm_params:
       model: openai/sikadeer-ocr
       api_base: os.environ/OCR_API_BASE
       api_key: unused
       timeout: os.environ/OCR_REQUEST_TIMEOUT
-      weight: 0
-  - model_name: sikadeer-ocr
-    litellm_params:
-      model: mistral/sikadeer-ocr
-      api_base: os.environ/OCR_API_BASE
-      api_key: unused
-      timeout: os.environ/OCR_REQUEST_TIMEOUT
-      weight: 1
-    model_info:
-      supported_endpoints: [/v1/ocr]
-      enforce_supported_endpoints: true
-      ocr_cost_per_page: 0
   - model_name: hybrid-ocr
     litellm_params:
       model: openai/hybrid-ocr
       api_base: os.environ/OCR_API_BASE
       api_key: unused
       timeout: os.environ/OCR_REQUEST_TIMEOUT
-      weight: 0
-  - model_name: hybrid-ocr
-    litellm_params:
-      model: mistral/hybrid-ocr
-      api_base: os.environ/OCR_API_BASE
-      api_key: unused
-      timeout: os.environ/OCR_REQUEST_TIMEOUT
-      weight: 1
-    model_info:
-      supported_endpoints: [/v1/ocr]
-      enforce_supported_endpoints: true
-      ocr_cost_per_page: 0
   # 去識別化：services/redact 透過 OCR 服務讀頁面，再把個資塗掉
   - model_name: redact
     litellm_params:
@@ -111,18 +46,6 @@ model_list:
       api_base: os.environ/MLX_OCR_API_BASE
       api_key: unused
       timeout: os.environ/MLX_OCR_REQUEST_TIMEOUT
-      weight: 0
-  - model_name: paddleocr-vl
-    litellm_params:
-      model: mistral/paddleocr-vl
-      api_base: os.environ/MLX_OCR_API_BASE
-      api_key: unused
-      timeout: os.environ/MLX_OCR_REQUEST_TIMEOUT
-      weight: 1
-    model_info:
-      supported_endpoints: [/v1/ocr]
-      enforce_supported_endpoints: true
-      ocr_cost_per_page: 0
   # Uzhi-OCR Luma 3.1（0.85B qwen3_5 BF16），執行於 Apple Silicon MLX（services/mlx-ocr）
   - model_name: uzhi-ocr
     litellm_params:
@@ -130,19 +53,6 @@ model_list:
       api_base: os.environ/MLX_OCR_API_BASE
       api_key: unused
       timeout: os.environ/MLX_OCR_REQUEST_TIMEOUT
-      weight: 0
-  - model_name: uzhi-ocr
-    litellm_params:
-      model: mistral/uzhi-ocr
-      api_base: os.environ/MLX_OCR_API_BASE
-      api_key: unused
-      timeout: os.environ/MLX_OCR_REQUEST_TIMEOUT
-      weight: 1
-    model_info:
-      supported_endpoints: [/v1/ocr]
-      enforce_supported_endpoints: true
-      ocr_cost_per_page: 0
-
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
   database_url: os.environ/DATABASE_URL

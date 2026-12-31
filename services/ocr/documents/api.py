@@ -26,7 +26,7 @@ from annotation import Annotation
 from documents.identity import Caller, Gateway
 from documents.records import Signer, SigningError
 from documents.render import MAX_SELECTION, parse_pages
-from documents.results import as_json, as_markdown, as_text, document, summary
+from documents.results import as_json, as_markdown, as_text, document, public, summary
 from documents.scheduler import Scheduler
 from documents.store import COMPLETED, FAILED, IdempotencyConflict, NotDeleted, Store
 
@@ -38,7 +38,7 @@ HEARTBEAT = 15.0
 # OpenAI `metadata` 的限制
 MAX_PAIRS, MAX_KEY, MAX_VALUE, MAX_METADATA = 16, 64, 512, 16_384
 # 上傳表單中不屬於讀取選項的欄位
-JOB_FIELDS = frozenset({"file", "model", "task", "dpi", "pages", "page_range", "metadata"})
+JOB_FIELDS = frozenset({"file", "model", "task", "dpi", "pages", "metadata"})
 LISTS = ("stamp_fields", "redact_entities")
 MAX_SCHEMA = 65_536  # document_annotation_format 的字元數
 POLL_AFTER = 2  # 呼叫端再次詢問未完成文件前應等待的秒數
@@ -81,7 +81,7 @@ class DocumentSummary(BaseModel):
     id: str
     object: Literal["document"]
     status: Status
-    model: Model
+    model: Model | None = Field(default=None, description="只有主金鑰的回應有這個欄位")
     task: Task
     filename: str
     bytes: int
@@ -117,12 +117,12 @@ class DocumentResult(BaseModel):
     id: str
     object: Literal["document.result"]
     status: Status
-    model: Model
+    model: Model | None = Field(default=None, description="只有主金鑰的回應有這個欄位")
     task: Task
     metadata: dict[str, str]
     error: str | None = Field(description="文件失敗時設定；已讀到的頁面仍在")
-    pages: list[dict] = Field(description="逐頁：page、status、error、text、lines，以及引擎加上的內容。讀到的頁面有 "
-                                          "model_versions：讀過它的每個模型與其權重的 SHA-256 前綴，無法得知時為 null")
+    pages: list[dict] = Field(description="逐頁：page、status、error、text、lines，以及讀取時加上的內容。"
+                                          "主金鑰另有 model_versions：讀過它的每個模型與其權重的 SHA-256 前綴，無法得知時為 null")
     review: list[ReviewLine]
 
 
@@ -173,7 +173,9 @@ def service(request: Request) -> Documents:
 
 async def current_caller(request: Request, documents: Documents = Depends(service),
                          _: object = Security(bearer)) -> Caller:
-    return await documents.gateway.identify(request.headers)
+    caller = await documents.gateway.identify(request.headers)
+    request.state.master = caller.master  # 錯誤訊息要不要帶引擎名稱，由服務的錯誤處理決定
+    return caller
 
 
 def find(documents: Documents, document_id: str, caller: Caller) -> dict:
@@ -184,8 +186,12 @@ def find(documents: Documents, document_id: str, caller: Caller) -> dict:
     return job
 
 
-def view(documents: Documents, job: dict) -> dict:
-    return document(job, documents.store.page_states(job["id"]))
+def shown(caller: Caller, content: dict) -> dict:
+    return content if caller.master else public(content)
+
+
+def view(documents: Documents, caller: Caller, job: dict) -> dict:
+    return shown(caller, document(job, documents.store.page_states(job["id"])))
 
 
 def signed(documents: Documents, statement: str) -> dict:
@@ -211,7 +217,7 @@ def save(source: BinaryIO, folder: Path, limit: int) -> tuple[Path, int, str, st
             raise HTTPException(400, "the file is empty")
         kind = media_type(head)
         if kind not in DOCUMENT_TYPES:
-            raise HTTPException(415, "not a PDF, PNG, JPEG, TIFF, WebP or BMP file")
+            raise HTTPException(415, "not a PDF, PNG, JPEG, TIFF, WebP, BMP or HEIC file")
     except BaseException:
         path.unlink(missing_ok=True)
         raise
@@ -234,25 +240,23 @@ def parse_metadata(given: str | None) -> str | None:
     return json.dumps(found, ensure_ascii=False, sort_keys=True) if found else None
 
 
-@router.post("", status_code=202, response_model=Document, summary="上傳文件",
+@router.post("", status_code=202, response_model=Document, response_model_exclude_unset=True, summary="上傳文件",
              responses={202: {"headers": {"Retry-After": {
                  "description": "查詢進度前要等待的秒數", "schema": {"type": "integer"}}}},
                  **errors(400, 401, 403, 413, 415, 422, 429, 503)})
 async def create_document(
     request: Request,
     response: Response,
-    file: UploadFile = File(description="PDF、PNG、JPEG、TIFF、WebP 或 BMP"),
+    file: UploadFile = File(description="PDF、PNG、JPEG、TIFF、WebP、BMP 或 HEIC"),
     model: Model = Form("hybrid-ocr"),
     task: Task | None = Form(None, description=(
         "省略時為 text，要求欄位或蓋章檢查時為 markdown。apple-vision 與 auto-ocr 只讀文字；"
         "kv 需要 hybrid-ocr 或 sikadeer-ocr")),
     dpi: int = Form(200, ge=72, le=300, description="PDF 頁面的渲染解析度"),
     pages: str | None = Form(None, max_length=MAX_SELECTION,
-                             description='要讀的頁面，例如 "1-3,5"；省略時全部。同 page_range'),
-    page_range: str | None = Form(None, max_length=MAX_SELECTION, description=(
-        '要讀的頁面，從 1 起算，例如 "1-3,5"；與 /v1/ocr 的欄位相同')),
+                             description='要讀的頁面，從 1 起算，例如 "1-3,5"；省略時全部'),
     document_annotation_format: str | None = Form(None, max_length=MAX_SCHEMA, description=(
-        "要擷取欄位的 JSON Schema，同 /v1/ocr；format=document.v1 的結果中放在 "
+        "要擷取欄位的 JSON Schema；format=document.v1 的結果中放在 "
         "document_annotation")),
     stamp_fields: list[str] | None = Form(None, description=(
         "應蓋紅章或藍章位置的標籤；可重複給，或以逗號分隔")),
@@ -270,10 +274,6 @@ async def create_document(
     """儲存檔案後立即回傳。頁面接著在背景同時讀取數頁。"""
     if not caller.may_use(model):
         raise HTTPException(403, f"this key may not use {model}")
-    if page_range is not None:
-        if pages is not None:
-            raise HTTPException(400, "give pages or page_range, not both")
-        pages = page_range
     # 表單中其他欄位照原樣保留，拼錯的也一樣，以免任何欄位被無聲丟棄
     form = await request.form()
     given: dict[str, object] = {name: value for name, value in form.items() if name not in JOB_FIELDS}
@@ -325,10 +325,10 @@ async def create_document(
         response.headers["Idempotent-Replayed"] = "true"
     if job["status"] not in (COMPLETED, FAILED):
         response.headers["Retry-After"] = str(POLL_AFTER)
-    return view(documents, job)
+    return view(documents, caller, job)
 
 
-@router.get("", response_model=DocumentList, summary="呼叫端的文件，最新的在前",
+@router.get("", response_model=DocumentList, response_model_exclude_unset=True, summary="呼叫端的文件，最新的在前",
             responses=errors(401, 403, 422, 503))
 async def list_documents(
     limit: int = Query(20, ge=1, le=100),
@@ -341,12 +341,12 @@ async def list_documents(
     jobs, more = documents.store.list(caller.owner, limit, after, order, status)
     counts = documents.store.page_counts([job["id"] for job in jobs])
     # 不附各頁狀態：那會和文件一樣長，GET /v1/documents/{id} 有提供
-    data = [summary(job, *counts.get(job["id"], (0, 0, 0))) for job in jobs]
+    data = [shown(caller, summary(job, *counts.get(job["id"], (0, 0, 0)))) for job in jobs]
     return {"object": "list", "data": data, "first_id": data[0]["id"] if data else None,
             "last_id": data[-1]["id"] if data else None, "has_more": more}
 
 
-@router.get("/{document_id}", response_model=Document, summary="進度與每頁狀態",
+@router.get("/{document_id}", response_model=Document, response_model_exclude_unset=True, summary="進度與每頁狀態",
             responses={200: {"headers": {"Retry-After": {
                 "description": "再次查詢前要等待的秒數；僅在文件排隊或處理中時提供",
                 "schema": {"type": "integer"}}}}, **errors(401, 403, 404, 503)})
@@ -355,7 +355,7 @@ async def get_document(document_id: str, response: Response, caller: Caller = De
     job = find(documents, document_id, caller)
     if job["status"] not in (COMPLETED, FAILED):
         response.headers["Retry-After"] = str(POLL_AFTER)
-    return view(documents, job)
+    return view(documents, caller, job)
 
 
 def with_fields(job: dict, out: dict) -> dict:
@@ -372,7 +372,7 @@ def event(name: str, data: dict, number: int | None = None) -> str:
     return f"{head}event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-async def follow(documents: Documents, document_id: str, owner: str, heartbeat: float = HEARTBEAT):
+async def follow(documents: Documents, document_id: str, caller: Caller, heartbeat: float = HEARTBEAT):
     """page：完成一頁。progress：計數改變。done：最終狀態；串流結束。
     新連線會先重播目前為止發生的事，因此重新連線不會遺漏任何內容。"""
     reported: set[int] = set()
@@ -380,11 +380,11 @@ async def follow(documents: Documents, document_id: str, owner: str, heartbeat: 
     yield "retry: 3000\n\n"
     while True:
         changed = documents.scheduler.changed(document_id)
-        job = documents.store.get(document_id, owner)
+        job = documents.store.get(document_id, caller.owner)
         if not job:
             yield event("deleted", {"id": document_id})
             return
-        state = view(documents, job)
+        state = view(documents, caller, job)
         for page in state["page_status"]:
             if page["status"] in ("completed", "failed") and page["page"] not in reported:
                 reported.add(page["page"])
@@ -409,7 +409,7 @@ async def follow(documents: Documents, document_id: str, owner: str, heartbeat: 
 async def document_events(document_id: str, caller: Caller = Depends(current_caller),
                           documents: Documents = Depends(service)):
     find(documents, document_id, caller)  # 在串流開始前回 404
-    return StreamingResponse(follow(documents, document_id, caller.owner), media_type="text/event-stream",
+    return StreamingResponse(follow(documents, document_id, caller), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
@@ -431,8 +431,8 @@ async def document_result(document_id: str, format: Literal["json", "text", "mar
     if format == "markdown":
         return PlainTextResponse(as_markdown(job, pages), media_type="text/markdown; charset=utf-8")
     if format == "document.v1":
-        return JSONResponse(with_fields(job, document_v1.of_job(job, pages)))
-    return JSONResponse(as_json(job, pages))
+        return JSONResponse(shown(caller, with_fields(job, document_v1.of_job(job, pages))))
+    return JSONResponse(shown(caller, as_json(job, pages)))
 
 
 @router.delete("/{document_id}", response_model=Deleted, summary="取消並刪除",

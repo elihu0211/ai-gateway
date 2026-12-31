@@ -33,13 +33,13 @@
 
 ### 三種呼叫
 
-| | 影像或短文件 | 單張影像，OpenAI 格式 | 整份文件 |
-| :--- | :--- | :--- | :--- |
-| 端點 | `POST /v1/ocr` | `POST /v1/chat/completions` | `POST /v1/documents` |
-| 輸入 | multipart 上傳，或 base64 的 `document` | base64 data URI，一次一張 | multipart 上傳一個檔案 |
-| 結果 | 當下回 `document.v1` | 當下回傳文字或 JSON 字串 | 回 `202` 與工作 ID，再輪詢或收 SSE |
-| 適合 | 新的呼叫端；預設 5 頁內 | 已經用 OpenAI SDK 的程式 | 多頁 PDF 與 TIFF，或不想掛著連線 |
-| 留存 | PDF 與 TIFF 有暫存檔，請求結束就刪 | 不寫入磁碟 | 原始檔到工作結束，結果到期刪除（[資料留存](security.md)） |
+| | 影像與 PDF | 單張影像，OpenAI 格式 |
+| :--- | :--- | :--- |
+| 端點 | `POST /v1/documents` | `POST /v1/chat/completions` |
+| 輸入 | multipart 上傳一個檔案 | base64 data URI，一次一張 |
+| 結果 | 回 `202` 與工作 ID，再輪詢或收 SSE | 當下回傳文字或 JSON 字串 |
+| 適合 | 讀檔案一律走這條；只需要檔案本身 | 已經用 OpenAI SDK 的程式 |
+| 留存 | 原始檔到工作結束，結果到期刪除（[資料留存](security.md)） | 不寫入磁碟 |
 
 文件工作的狀態：
 
@@ -65,8 +65,7 @@ stateDiagram-v2
 | 項目 | 做法 | 為什麼 |
 | :--- | :--- | :--- |
 | 推論格式 | OpenAI Chat Completions | 任何 OpenAI SDK 都能用，閘道原生支援 |
-| `/v1/ocr` 的格式 | 請求用 Mistral OCR API 的，回應是 `document.v1` 加上該 API 的欄位 | 它是閘道內建的 OCR 路由，金鑰、模型限制、速率與用量都照常套用；現成的 SDK 也能用。Google、Azure、AWS 的格式閘道都不收 |
-| 選引擎與輸出 | `model` 選引擎，`task` 選 `text`、`markdown`、`json`、`kv` | 引擎的取捨不同，交給呼叫端決定 |
+| 選引擎與輸出 | `model` 選引擎，`task` 選 `text`、`markdown`、`json`、`kv`；文件 API 兩者都可省略 | 多數呼叫端用預設即可，引擎的取捨留給需要的人 |
 | 錯誤 | OpenAI 的 `{"error": {…}}`，呼叫端依狀態碼判斷 | 閘道只轉得出這個格式，SDK 也只認這個；沒有採用 [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details |
 | 座標 | 像素 `[x0, y0, x1, y1]`，左上原點，附頁面寬高；`kv` 的欄位框是 0 到 999 的相對座標 | 直接能在影像上畫框 |
 | 信心值 | 每行 0 到 1；不同引擎不能互比 | 各引擎的算法不同，`apple-vision` 只有三檔 |
@@ -92,7 +91,7 @@ stateDiagram-v2
 
 | 服務 | 當下回 | 非同步 | 頁碼 | 繁體中文 |
 | :--- | :--- | :--- | :--- | :--- |
-| 本專案（預設，可調） | 32 MB、5 頁 | 50 MB、200 頁 | `/v1/ocr` 從 0，文件 API 從 1 | 印刷與手寫 |
+| 本專案（預設，可調） | 單張影像 32 MB | 50 MB、200 頁 | 從 1 | 印刷與手寫 |
 | [Google Document AI](https://docs.cloud.google.com/document-ai/docs/limits) | 40 MB、15 頁 | 1 GB、500 頁 | 從 1 | 文件沒寫手寫 |
 | [Google Vision](https://docs.cloud.google.com/vision/quotas) | 影像 20 MB；PDF 5 頁 | 2,000 頁 | 從 1 | 文件沒寫手寫 |
 | [Azure Document Intelligence](https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/service-limits) | 沒有，一律非同步 | 500 MB、2,000 頁（S0） | 從 1 | 印刷；手寫只列簡體 |
@@ -105,13 +104,13 @@ stateDiagram-v2
 | 結果寫到呼叫端的雲端儲存（Google、Textract 的 `OutputConfig`） | 結果留在伺服器，到期刪除 | 不採用：資料不離開本機 |
 | 用網址指定輸入（Vision 的 `imageUri`、Azure 的 `urlSource`） | 只收請求裡的內容 | 不採用：會讓伺服器被指使去連外 |
 | 區塊、段落、詞、字的階層（Vision、Document AI、Textract） | 以行為單位，逐字框可選 | 不做詞層：中文沒有詞界，兩讀仲裁以行為單位 |
-| 輸出 Markdown（Mistral OCR） | `task=markdown`，`/v1/ocr` 的預設 | 採用；版面與表格由模型組合辨識出的行，不由語言模型改寫 |
+| 輸出 Markdown（Mistral OCR） | `task=markdown` | 採用；版面與表格由模型組合辨識出的行，不由語言模型改寫 |
 | 信心值（各家） | 每行信心值 | 採用，`hybrid-ocr` 另附第二讀法 |
 | 完成通知（Textract 的 SNS、OpenAI 的 webhook） | SSE，以及文件 API 的 [webhook](documents-api.md#webhook) | 網址只能由管理員在伺服器上登記：請求裡指定不了，伺服器不會被指使去連外 |
 | 手寫旗標（Azure 的 `isHandwritten`、Textract 的 `TextType`、Document AI 的 `styleInfo`） | 沒有 | 缺口 |
-| 選頁（Vision、Document AI、Azure、Mistral 的 `pages` 類參數） | `/v1/ocr` 與文件 API 的 `pages` | 採用 |
+| 選頁（Vision、Document AI、Azure、Mistral 的 `pages` 類參數） | 文件 API 的 `pages` | 採用 |
 | 影像品質分數（Document AI） | 每頁的 `quality`：分數、缺陷（字太小、模糊、太淡、太暗、雜訊、字被切掉）與各項量測 | 採用，不用模型量；太淡、太暗、字太小的頁面讀之前先修正（[實測](ocr-evaluation.md#影像品質)）。反光與整份文件被切掉沒有量 |
-| 用說明文字或 schema 抽欄位（Mistral 的 `document_annotation`） | `/v1/ocr` 的 `document_annotation_format` | 採用 schema，值不由語言模型寫：用標籤對應頁面上讀到的欄位，每個值都指得回位置。說明文字（prompt）不採用 |
+| 用說明文字或 schema 抽欄位（Mistral 的 `document_annotation`） | 文件 API 的 `document_annotation_format` | 採用 schema，值不由語言模型寫：用標籤對應頁面上讀到的欄位，每個值都指得回位置。說明文字（prompt）不採用 |
 | 指定版本（Azure 的 `api-version`、Document AI 的 processor version、Vision 的 `model`） | 路徑 `/v1`，模型版本由部署固定 | 不能指定；結果帶 `model_versions`，查得出是哪一版讀的 |
 
 ## 上限與失敗
@@ -161,7 +160,6 @@ services/ocr/.venv/bin/python services/ocr/src/evaluate.py labels.jsonl --full-p
 | 決定 | 建議 | 需要什麼 |
 | :--- | :--- | :--- |
 | 版本與淘汰政策 | `/v1` 內只加欄位、不改意義（已寫進[串接規格書](integration-spec.md#版本與相容性)）；淘汰時送 `Deprecation`（[RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)）與 `Sunset`（[RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)）尚未實作 | 先決定舊版支援多久（建議至少 6 個月） |
-| 固定的錯誤代碼經閘道送達 | 服務與文件 API 已有固定的 `error.code`；`/v1/ocr` 與 Chat Completions 經閘道後只剩狀態碼 | LiteLLM 支援，或在閘道加一段轉換 |
 | 手寫旗標 | 每行標手寫或印刷 | 分類器與評測資料 |
 | 真實單據評測集 | 上線門檻用自己的文件量 | 虛構個資的樣本與標準答案 |
 | 去識別化經閘道回 `document.v1` | 先不做；經閘道用 `redact` 模型 | LiteLLM 沒有對應的路由：[格式](document-format.md#尚未做) |

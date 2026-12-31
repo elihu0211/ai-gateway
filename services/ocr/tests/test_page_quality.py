@@ -17,7 +17,6 @@ import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
 import jobs  # noqa: E402
-import mistral  # noqa: E402
 from aigw import document  # noqa: E402
 from test_document_format import SCHEMA, check  # noqa: E402
 
@@ -133,10 +132,6 @@ class Format(unittest.TestCase):
         out = document.of_job(job, rows)
         check(out, SCHEMA)
         self.assertEqual([page["quality"] for page in out["pages"]], [self.QUALITY, None])
-
-    def test_the_answer_in_the_format_of_mistral_keeps_it(self):
-        out = document.ocr([{**self.READ, "quality": self.QUALITY}], "image/png", b"x", "text")
-        self.assertEqual(mistral.answer(out, 200, 1, [])["pages"][0]["quality"], self.QUALITY)
 
 
 if __name__ == "__main__":

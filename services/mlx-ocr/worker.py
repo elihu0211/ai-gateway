@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
-from aigw import completions, errors, options
+from aigw import completions, errors
 from aigw.images import FORMATS, PILLOW_NAMES
 from aigw.memory import MB, memory_pressure_level
 from aigw.queueing import (
@@ -33,7 +33,7 @@ from aigw.settings import MlxOcr, load
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ValidationError
 
 MODEL = "paddleocr-vl"
 MODELS = ("paddleocr-vl", "uzhi-ocr")
@@ -50,7 +50,6 @@ MAX_PIXELS = settings.mlx_ocr_max_megapixels * 1_000_000
 # 更多（105 頁中 18 頁，原為 10 頁）。
 PADDLE_MAX_PIXELS = 2_822_400
 TASKS = ("text", "markdown", "table")
-DPI = 200  # Mistral 的回應要一個數字，而影像沒有：用 OCR 服務的預設值
 MAX_BODY = settings.mlx_ocr_max_body_mb * MB
 MAX_TOKENS = settings.mlx_ocr_max_tokens
 
@@ -116,15 +115,6 @@ class ChatRequest(BaseModel):
     task: str = "text"
     stream: bool = False
     stream_options: dict[str, Any] | None = None  # include_usage
-    max_tokens: int | None = None
-
-
-class OcrRequest(BaseModel):
-    model_config = ConfigDict(extra="allow")  # 本服務沒有的選項，供回應列出
-
-    model: str = MODEL
-    document: dict[str, Any] | None = None
-    task: str = "markdown"
     max_tokens: int | None = None
 
 
@@ -275,46 +265,3 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
         return StreamingResponse(completions.events(reply, body.stream_options),
                                  media_type=completions.STREAM_TYPE, headers=completions.STREAM_HEADERS)
     return JSONResponse(reply)
-
-
-@app.post("/v1/ocr")
-async def ocr_endpoint(request: Request) -> JSONResponse:
-    """Mistral OCR API 的格式，它的 SDK 會檢查：它要求的每個欄位都在。"""
-    raw = await request.body()
-    if len(raw) > MAX_BODY:
-        raise HTTPException(413, f"request body larger than {settings.mlx_ocr_max_body_mb} MB")
-    body = OcrRequest.model_validate_json(raw)
-    name = body.model.removeprefix("mistral/").removeprefix("openai/")
-    if name not in MODELS:
-        raise HTTPException(404, f"unknown model {body.model}; available: {', '.join(MODELS)}")
-    if not weights_present(name):
-        raise HTTPException(503, f"model weights missing at {MODEL_DIRS[name]}; run services/mlx-ocr/fetch.sh")
-    doc = body.document or {}
-    source = doc.get("image_url") or doc.get("document_url")
-    if not isinstance(source, str):
-        raise HTTPException(400, "document.image_url or document.document_url must be a data URI string")
-    ignored = options.without_effect(body.model_extra or {}, kept=("id",))
-    if body.task not in TASKS:
-        ignored.append("task")
-    image, size = _decode_data_uri(source)
-    text, cut, seconds = await _infer(
-        image,
-        name,
-        body.task,
-        body.max_tokens,
-        request=request,
-        tenant=tenant_from_headers(request.headers),
-        priority=priority_from_headers(request.headers),
-    )
-    return JSONResponse(
-        {
-            "pages": [{"index": 0, "markdown": text, "images": [],
-                       "dimensions": {"dpi": DPI, "width": image.width, "height": image.height}}],
-            "model": name,
-            "document_annotation": None,
-            "usage_info": {"pages_processed": 1, "doc_size_bytes": size},
-            "warnings": [{"page": 1, "code": code}
-                         for code in (*(["truncated"] if cut else []), *(f"ignored_{option}" for option in ignored))],
-            "seconds": seconds,
-        }
-    )

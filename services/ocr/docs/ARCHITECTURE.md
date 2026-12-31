@@ -290,7 +290,6 @@ services/ocr/
 │   └── evaluate.py              用自己的資料比較架構；`--quality` 對照影像品質與錯誤率
 ├── worker.py                    HTTP 介面、行程池、auto-ocr 兩階段路由
 ├── documents/                   文件 API：上傳、排程、存放、結果、刪除紀錄、webhook
-├── mistral.py                   /v1/ocr 的請求與回應，格式同 Mistral OCR API
 ├── annotation.py                照呼叫端的 JSON Schema 把欄位填成一個物件
 ├── jobs.py                      各行程池執行的工作
 ├── vision.py                    影像解碼與 Apple Vision（綁 CPU）

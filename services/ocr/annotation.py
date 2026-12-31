@@ -1,6 +1,6 @@
-"""Mistral 的 `document_annotation_format`：傳入呼叫端的 JSON Schema，輸出一個 JSON 物件。
+"""`document_annotation_format`：傳入呼叫端的 JSON Schema，輸出一個 JSON 物件。
 
-在 Mistral 那邊，這個物件由語言模型撰寫。這裡的每個值都是頁面上讀到的欄位（document.v1 `fields`），依標籤找出：屬性的名
+這個物件不由語言模型撰寫：每個值都是頁面上讀到的欄位（document.v1 `fields`），依標籤找出：屬性的名
 稱、其 `title` 或 `description`。找不到對應欄位的屬性為 null，即使 schema 要求字串亦然。凡是需要人工查看的項目，都列在
 `warnings`。
 """

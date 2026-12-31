@@ -245,6 +245,8 @@ def _parting(lines: list[dict], tables: Sequence[Sequence[Box]]) -> float | None
 def _with_tables(lines: list[dict], tables: Sequence[Sequence[Box]]) -> list[dict]:
     """同 reading_order()，但格線表格逐格、逐列讀取，使多行的儲存格保持完整。旁邊有其他文字齊高的表格，或頁面的行對不上其儲
     存格時，如頁面其他部分一樣逐列讀。"""
+    if not lines:  # 有格線、卻沒有任何一行讀得出字的頁面
+        return []
     if not tables or _mostly_vertical(lines):
         return reading_order(lines)
     held: list[list[list[dict]]] = [[[] for _ in table] for table in tables]

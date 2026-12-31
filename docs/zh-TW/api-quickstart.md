@@ -312,3 +312,86 @@ curl https://ai.example.com/v1/documents -H "Authorization: Bearer $API_KEY" -H 
 | 文件與結果保存期限 | 完成後 24 小時 |
 
 超過期限的文件與結果會刪除，用戶端必須自行保存所需內容。遮蔽請求的用戶端逾時建議設為 10 分鐘。上列數值為預設值，實際上限以服務提供者公告為準。
+
+## 加密與數位簽章
+
+本節說明內容在傳送與保存時如何保護，以及用戶端如何查驗服務發出的資料。**加密**使沒有金鑰的人讀不到內容；**簽章**使接收者能確認內容的來源且未被修改，不隱藏內容。
+
+| 對象 | 機制 | 性質 | 用戶端的義務 |
+| :--- | :--- | :--- | :--- |
+| 傳輸中的請求與回應 | TLS | 加密與伺服器身分驗證 | 必須驗證憑證 |
+| 文件 API 保存的檔案與結果 | AES-256-GCM 信封加密 | 落地加密 | 無 |
+| 刪除紀錄 | Ed25519 | 數位簽章（非對稱） | 得以公鑰離線驗證 |
+| 完成通知 | HMAC-SHA256 | 訊息認證碼（對稱） | 必須驗證 |
+
+### 傳輸加密
+
+- 用戶端必須使用 `https://`，不得關閉憑證驗證。
+- 內部網路的 HTTPS 入口只接受 TLS 1.3，憑證由服務提供者的內部 CA 簽發。
+- 傳輸加密以外沒有另一層內容加密。服務必須讀到影像才能辨識；部署若經第三方代理（例如 Cloudflare），TLS 在該處解開，第三方看得到內容。
+
+### 落地加密
+
+文件 API 寫進硬碟的內容以每份文件各自的金鑰加密。
+
+```mermaid
+flowchart LR
+  U["上傳檔"] -->|"以 DEK 加密"| F[("硬碟<br/>密文與包好的 DEK")]
+  K["主金鑰 KEK<br/>Keychain"] -->|"包住 DEK"| F
+  F -->|"記憶體解密"| R["轉頁與辨識"]
+  X["DELETE 或到期"] -->|"先清除 DEK"| F
+```
+
+| 項目 | 規格 |
+| :--- | :--- |
+| 演算法 | AES-256-GCM（NIST SP 800-38D），密文被修改即無法解開 |
+| 文件金鑰（DEK） | 每份文件隨機產生 256 位元，不重複使用 |
+| 主金鑰（KEK） | 256 位元，保存於伺服器的 Keychain，不進資料庫與設定檔 |
+| 加密範圍 | 上傳檔、辨識結果、檔名、`metadata`、讀取選項 |
+| 不加密 | 文件識別碼、擁有者代號、狀態、頁數、時間、格式、大小、原始檔的 SHA-256 |
+| 刪除 | 先清除包好的 DEK，再刪除密文 |
+
+個資遮蔽與單張影像的辨識請求不寫成檔案。
+
+清除金鑰不構成可證明的銷毀：固態硬碟可能保留舊區塊。能以服務帳號登入伺服器的管理者可以取得主金鑰。
+
+### 刪除紀錄的數位簽章
+
+文件刪除或到期後，服務留存一筆紀錄。`GET /v1/documents/{id}/deletion-record` 回傳：
+
+```json
+{"statement": "{\"bytes\":48213,…}", "signature": "-----BEGIN SSH SIGNATURE-----\n…", "key_id": "SHA256:…"}
+```
+
+| 項目 | 規格 |
+| :--- | :--- |
+| 簽章演算法 | Ed25519，格式為 SSH 簽章，namespace `deletion-record` |
+| 簽署內容 | `statement` 字串的原始位元組 |
+| `statement` | `id`、`sha256`、`bytes`、`reason`、`created_at`、`file_deleted_at`、`results_deleted_at`、`covers`、`not_covered`；不含檔名與呼叫者 |
+| 公鑰 | 向服務提供者索取；不得與紀錄經同一管道取得 |
+| `key_id` | 簽署公鑰的指紋 |
+| 保存期限 | 1825 天 |
+
+驗證不需要連線到服務（`jq` 為 macOS 15 起內建）：
+
+```bash
+jq -j .statement record.json > statement.json
+```
+
+```bash
+jq -r .signature record.json > statement.sig
+```
+
+```bash
+echo "documents $(cat record-key.pub)" > signers
+```
+
+```bash
+ssh-keygen -Y verify -f signers -I documents -n deletion-record -s statement.sig < statement.json
+```
+
+輸出 `Good "deletion-record" signature` 才算通過。簽章表示持有伺服器私鑰者聲明過這段內容且之後未被修改；它不能證明不存在其他複本，時間取自伺服器時鐘，沒有第三方時間戳記。
+
+### 完成通知的簽章
+
+通知以雙方共有的簽署密鑰計算 HMAC-SHA256，算法與標頭見[完成通知（Webhooks）](#完成通知webhooks)。接收端必須以固定時間比較驗證簽章，並應拒絕時間戳記過舊的通知。因密鑰為雙方共有，它只能向接收端證明來源，不能作為向第三人舉證的數位簽章。

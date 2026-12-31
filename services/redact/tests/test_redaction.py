@@ -69,6 +69,24 @@ def counts(findings):
     return dict(Counter(f.kind for f in findings))
 
 
+class OtherReadings(unittest.TestCase):
+    """hybrid-ocr reads a line twice, and the reading it did not choose may be the one that has the number right."""
+
+    def found(self, text, *others):
+        read = line(text)
+        read["readings"] = {f"reader{n}": {"text": other} for n, other in enumerate(others)}
+        return [(f.kind, f.box) for f in text_findings(reading(read), Options(pad=0, slack=0))]
+
+    def test_a_number_only_the_other_reading_has_right_is_painted_where_it_stands(self):
+        self.assertEqual(self.found("號 A12345:6789 到", "號 A123456789 到"), [("tw_id", (30, 20, 140, 32))])
+
+    def test_the_whole_line_where_it_cannot_be_placed(self):
+        self.assertEqual(self.found("8L561995Z5", "A123456789"), [("tw_id", (10, 20, 110, 32))])
+
+    def test_both_readings_right_are_one_box(self):
+        self.assertEqual(self.found("A123456789", "A123456789", ""), [("tw_id", (10, 20, 110, 32))])
+
+
 class Forms(unittest.TestCase):
     """What a form does to a number: a label in two languages, one digit a box, a value broken over two lines."""
 
@@ -127,6 +145,11 @@ class Forms(unittest.TestCase):
         self.assertEqual(spans("證明文件號碼為0100657352，"), [("tw_id", "0100657352")])
         self.assertEqual(spans("文號0100657353"), [])  # the check does not hold
         self.assertEqual([kind for kind, _ in spans("電話0223456789")], ["phone"])
+
+    def test_a_first_letter_read_as_one_of_several_digits(self):
+        for number in ("1100000003", "1100000009", "1100000000", "1100000007", "3100000009", "7100000007"):  # I, J, L, T, J, T
+            self.assertTrue(any(kind == "tw_id" for kind, _ in spans(f"編號 {number} 在案")), number)
+        self.assertEqual(spans("第1100000003號", ("tw_id",)), [])  # the number of an official document
 
     def test_a_misread_number_in_a_column(self):
         heads = [line("姓名", y0=20), line("聯絡電話", x0=200, y0=20), line("戶籍地垃", x0=400, y0=20)]
@@ -287,6 +310,21 @@ class Detect(unittest.TestCase):
     def test_an_invoice_number_is_not_an_old_resident_certificate(self):
         for text in ("AB12345678", "FA12345688", "FE12345689", "XFA12345689", "FA123456890", "FA-12345689", "FA1234568"):
             self.assertEqual(spans(text, ("arc",)), [], text)
+
+    def test_a_number_stuck_to_a_phone_number(self):
+        for text in ("0912345678A123456789", "A1234567890912345678"):
+            self.assertIn(("tw_id", "A123456789"), spans(text), text)
+            self.assertIn(("phone", "0912345678"), spans(text), text)
+        for text in ("09123456780100657352", "01006573520912345678"):  # its first letter read as a digit as well
+            self.assertIn(("tw_id", "0100657352"), spans(text), text)
+        self.assertEqual(spans("XA123456789", ("tw_id",)), [])  # a longer code
+
+    def test_a_passport_without_a_label(self):
+        for text in ("312345678", "旅客 312345678 已登機", "Passport 312345678", "0912345678312345678"):
+            self.assertIn(("passport", "312345678"), spans(text), text)
+        for text in ("12345678", "3123456789", "012345678", "NT$ 312345678", "312345678元", "1,312345678", "312 312345678",
+                     "稅籍編號：312345678", "第312345678號", "AB312345678", "AB-312345678"):
+            self.assertEqual(spans(text, ("passport",)), [], text)
 
     def test_a_passport_and_a_health_card_by_their_labels(self):
         self.assertEqual(spans("護照號碼：315123456"), [("passport", "315123456")])

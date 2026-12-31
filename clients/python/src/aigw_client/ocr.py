@@ -82,6 +82,7 @@ class Line:
     status: str | None  # hybrid-ocr: agreed | resolved | review; pp-ocr: review for a line under a stamp or another sheet
     marked: str | None  # hybrid-ocr: the text with ⟦…⟧ where a person should look
     chars: tuple[Char, ...] | None  # one per character of `text` when the reading asked for char_boxes, else None
+    alternatives: tuple[str, ...] = ()  # hybrid-ocr: what each reader read of the line, where that is not `text`
 
 
 @dataclass(frozen=True)
@@ -156,11 +157,13 @@ def _box(value: Iterable[Any]) -> tuple[int, int, int, int]:
 
 def _line(raw: Mapping[str, Any]) -> Line:
     chars = raw.get("chars")
+    read = (reading.get("text", "") for reading in raw.get("readings", {}).values())
     return Line(text=raw["text"], confidence=float(raw.get("confidence", 0.0)), bbox=_box(raw["bbox"]),
                 polygon=_points(raw.get("polygon", ())), vertical=bool(raw.get("vertical", False)),
                 status=raw.get("status"), marked=raw.get("marked"),
                 chars=None if chars is None else tuple(
-                    Char(c["text"], float(c["confidence"]), _points(c["polygon"])) for c in chars))
+                    Char(c["text"], float(c["confidence"]), _points(c["polygon"])) for c in chars),
+                alternatives=tuple(dict.fromkeys(text for text in read if text and text != raw["text"])))
 
 
 def _region(raw: Mapping[str, Any]) -> Region:

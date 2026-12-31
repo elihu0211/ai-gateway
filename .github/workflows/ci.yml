@@ -167,7 +167,7 @@ jobs:
           OCR_MODEL=apple-vision services/ocr/examples/documents.sh samples/hello.png json
           # 一般金鑰走文件 API：選頁、取 document.v1，回應不指名模型
           docs() { curl -sS --fail-with-body "http://127.0.0.1:4000/v1/documents$1" -H "Authorization: Bearer $OCR_API_KEY" "${@:2}"; }
-          id="$(docs "" -F file=@two-pages.pdf -F pages=2 -F task=markdown | jq -r .id)"
+          id="$(docs "" -F file=@two-pages.pdf -F pages=2 -F task=markdown -F model=pp-ocr | jq -r .id)"
           for _ in $(seq 60); do
             docs "/$id" | tee job.json | jq -e '.status == "completed" or .status == "failed"' >/dev/null && break
             sleep 2

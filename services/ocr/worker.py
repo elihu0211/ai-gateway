@@ -14,6 +14,7 @@ import asyncio
 import base64
 import io
 import json
+import logging
 import os
 import re
 import time
@@ -21,6 +22,7 @@ import unicodedata
 import urllib.request
 from collections.abc import Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Request
@@ -52,6 +54,7 @@ from aigw.queueing import (
 from aigw.settings import Ocr, load, memory_gb, performance_cores
 from annotation import Annotation
 from documents import api as documents_api
+from documents import uploads as documents_uploads
 from documents import webhooks
 from documents.identity import Gateway
 from documents.records import Signer
@@ -69,6 +72,8 @@ import numpy as np
 from recognizers.base import ReadOptions
 
 
+ROOT = Path(__file__).resolve().parents[2]
+log = logging.getLogger("uvicorn.error")
 settings = load(Ocr)
 config = jobs.config
 MODELS = ("apple-vision", "pp-ocr", "hybrid-ocr", "sikadeer-ocr", "auto-ocr")
@@ -584,6 +589,21 @@ async def read_request[Body: BaseModel](request: Request, place: Place, kind: ty
         raise invalid_fields(error) from error
 
 
+async def start_uploads() -> documents_uploads.Uploads | None:
+    """分段續傳需要 run.sh 掛好的記憶體磁碟與 fetch.sh 下載的 tusd；缺一就不提供，其他功能照常。"""
+    folder, binary = os.environ.get("UPLOADS_DIR"), ROOT / "var" / "tusd" / "tusd"
+    if not (folder and binary.is_file()):
+        log.warning("resumable upload is off: no memory disk or no tusd")
+        return None
+    uploads = documents_uploads.Uploads(Path(folder), binary)
+    try:
+        await uploads.start()
+    except (OSError, RuntimeError) as error:
+        log.error("resumable upload is off: %s", error)
+        return None
+    return uploads
+
+
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     native()  # 沒有其函式庫則任何頁面都讀不了，否則每個 worker 會各自發現
@@ -617,7 +637,10 @@ async def lifespan(application: FastAPI):
         full_model=needs_full, prepare=prepare_document)
     await scheduler.start()
     await notifier.start()
+    application.state.uploads = await start_uploads()
     yield
+    if application.state.uploads:
+        await application.state.uploads.stop()
     await notifier.stop()
     await scheduler.stop()
     for pool in state["pools"].values():
@@ -633,6 +656,7 @@ MultiPartParser.spool_max_size = MAX_DOCUMENT + 256 * 1024
 # multipart 框架與其他欄位在檔案本身之上
 app.add_middleware(documents_api.GuardUpload, limit=MAX_DOCUMENT + 256 * 1024)
 app.add_middleware(documents_api.DocumentsRouteOnly)
+app.include_router(documents_uploads.router)  # 要在 /v1/documents/{id} 之前
 app.include_router(documents_api.router)
 
 

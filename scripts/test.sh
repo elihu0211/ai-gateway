@@ -16,6 +16,7 @@ run() {
 }
 
 run scripts/build-native.sh
+run services/ocr/tusd.sh
 # 佇列、仲裁器與部署腳本；經 HTTP 的 Documents API；去識別化
 run uv run --locked --project services/ocr python -m unittest discover -s tests
 run uv run --locked --project services/ocr python -m unittest discover -s services/ocr/tests

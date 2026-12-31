@@ -12,6 +12,23 @@ chmod 700 "$DOCUMENTS_DIR"
 no_backup "$DOCUMENTS_DIR" || tmutil addexclusion "$DOCUMENTS_DIR" ||
   echo "warning: could not exclude $DOCUMENTS_DIR from Time Machine" >&2
 
+# 分段續傳的片段是明文，只放記憶體磁碟：最多 1 GiB，用多少佔多少，重開機即消失。它掛在只有本使用者能進的資料夾下，服務
+# 重啟後沿用。做不出來時服務照常啟動，只是不提供續傳。
+uploads="$DOCUMENTS_DIR/uploads"
+mkdir -p "$uploads"
+if ! mounted "$uploads"; then
+  device="$(hdiutil attach -nomount ram://2097152 2>/dev/null | awk '{ print $1 }')"
+  if [ -n "$device" ] && ! { newfs_hfs -v ai-gateway-uploads "$device" >/dev/null &&
+    diskutil mount -mountOptions nobrowse -mountPoint "$uploads" "$device" >/dev/null; }; then
+    hdiutil detach "$device" >/dev/null 2>&1 || true
+  fi
+fi
+if mounted "$uploads"; then
+  export UPLOADS_DIR="$uploads"
+else
+  echo "warning: no memory disk, resumable upload is off" >&2
+fi
+
 # 文件 API 加密落地資料用的主金鑰
 DOCUMENTS_KEY="$(kc_get DOCUMENTS_KEY)"
 export DOCUMENTS_KEY

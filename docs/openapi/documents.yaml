@@ -13,6 +13,237 @@ servers:
 - url: http://127.0.0.1:4000
   description: 閘道，位於伺服器本機
 paths:
+  /v1/documents/uploads:
+    post:
+      tags:
+      - documents
+      summary: 建立分段續傳
+      description: 'tus 1.0 的建立請求：`Upload-Length` 是檔案大小，`Upload-Metadata` 帶 `filename` 與和 `POST /v1/documents` 相同的欄位
+
+        （多值欄位以逗號分隔）。之後以 `PATCH` 傳到 `Location`。'
+      operationId: create_upload_v1_documents_uploads_post
+      responses:
+        '201':
+          description: 成功
+        '400':
+          description: 請求或檔案有問題
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: API 金鑰無效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 金鑰不得執行此操作
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: 過大
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 欄位無效，或 Idempotency-Key 重複用於不同請求
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: 未完成的文件過多
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 模型或閘道無法使用，或紀錄無法簽署
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - HTTPBearer: []
+  /v1/documents/uploads/{upload_id}:
+    head:
+      tags:
+      - documents
+      summary: 已傳到哪裡
+      operationId: upload_status_v1_documents_uploads__upload_id__head
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Upload Id
+      responses:
+        '200':
+          description: 成功
+        '401':
+          description: API 金鑰無效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 金鑰不得執行此操作
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 此呼叫端沒有這份文件
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: 過大
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: 不是 PDF 或支援的影像
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: 未完成的文件過多
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 模型或閘道無法使用，或紀錄無法簽署
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    patch:
+      tags:
+      - documents
+      summary: 傳送一段
+      description: 從 `Upload-Offset` 起接著傳。最後一段到齊時建立文件，回應的 `Document-Id` 即文件編號。
+      operationId: upload_chunk_v1_documents_uploads__upload_id__patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Upload Id
+      responses:
+        '204':
+          description: 成功
+        '400':
+          description: 請求或檔案有問題
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: API 金鑰無效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 金鑰不得執行此操作
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 此呼叫端沒有這份文件
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: 過大
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: 不是 PDF 或支援的影像
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: 未完成的文件過多
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 模型或閘道無法使用，或紀錄無法簽署
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/offset+octet-stream:
+            schema:
+              type: string
+              format: binary
+    delete:
+      tags:
+      - documents
+      summary: 放棄上傳
+      description: 丟掉已傳的片段。已建立的文件不受影響，要刪除請用 `DELETE /v1/documents/{id}`。
+      operationId: cancel_upload_v1_documents_uploads__upload_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: upload_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Upload Id
+      responses:
+        '204':
+          description: 成功
+        '401':
+          description: API 金鑰無效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 金鑰不得執行此操作
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 此呼叫端沒有這份文件
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 模型或閘道無法使用，或紀錄無法簽署
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /v1/documents:
     post:
       tags:

@@ -34,6 +34,10 @@ Authorization: Bearer <API 金鑰>
 | 方法 | 路徑 | 功能 | 成功狀態碼 |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/v1/documents` | 上傳文件並建立辨識工作 | `202` |
+| `POST` | `/v1/documents/uploads` | 建立分段續傳 | `201` |
+| `HEAD` | `/v1/documents/uploads/{id}` | 查詢已傳到哪裡 | `200` |
+| `PATCH` | `/v1/documents/uploads/{id}` | 傳送一段 | `204` |
+| `DELETE` | `/v1/documents/uploads/{id}` | 放棄上傳 | `204` |
 | `GET` | `/v1/documents` | 列出文件 | `200` |
 | `GET` | `/v1/documents/{id}` | 查詢狀態 | `200` |
 | `GET` | `/v1/documents/{id}/events` | 訂閱進度事件 | `200` |
@@ -95,6 +99,45 @@ curl https://ai.example.com/v1/documents -H "Authorization: Bearer $API_KEY" -H 
 | `redact_entities` | 選填 | 回報位置的[個資類型](#個資類型)；可重複給定或以逗號分隔。只回報位置，不塗改檔案 |
 
 後三項的結果只出現在 `format=document.v1`。
+
+### 分段續傳
+
+網路不穩或檔案較大時，可以分段上傳，中斷後從已收到的位置接著傳。協定是 [tus 1.0](https://tus.io/protocols/resumable-upload)（擴充 `creation`、`termination`），可以直接使用官方用戶端 [tus-js-client](https://github.com/tus/tus-js-client) 或 [tus-py-client](https://github.com/tus/tus-py-client)。最後一段到齊時自動建立文件，之後的流程與一次上傳相同。
+
+```http
+POST /v1/documents/uploads HTTP/1.1
+Authorization: Bearer <API 金鑰>
+Tus-Resumable: 1.0.0
+Upload-Length: 7354839
+Upload-Metadata: filename c2Nhbi5wZGY=,pages MS0z
+```
+
+```http
+PATCH /v1/documents/uploads/<id> HTTP/1.1
+Authorization: Bearer <API 金鑰>
+Tus-Resumable: 1.0.0
+Upload-Offset: 0
+Content-Type: application/offset+octet-stream
+
+<從 Upload-Offset 起的位元組>
+```
+
+| 標頭 | 方向 | 說明 |
+| :--- | :--- | :--- |
+| `Tus-Resumable` | 請求與回應 | 固定 `1.0.0`；缺少時回 `412` |
+| `Upload-Length` | 建立時必填 | 檔案位元組數 |
+| `Upload-Metadata` | 建立時選填 | 逗號分隔的「欄位名稱 Base64 值」。欄位為 `filename` 與[上傳文件](#上傳文件)中 `file` 以外的欄位，多值欄位以逗號分隔 |
+| `Location` | 建立的回應 | 上傳資源的路徑 |
+| `Upload-Offset` | `PATCH` 必填；回應 | 已收到的位元組數 |
+| `Document-Id` | 傳完後的回應 | 建立的文件識別碼；`Content-Location` 為其路徑 |
+
+- 欄位在建立時就檢查，錯誤不會等到傳完才回報。
+- 中斷後用 `HEAD` 取得 `Upload-Offset`，從該位置接著 `PATCH`。位置不符回 `409`。
+- 傳完但回應遺失時，`HEAD` 會回 `Document-Id`。
+- 傳完時佇列已滿回 `429`；依 `Retry-After` 之後送 `HEAD` 即可建立文件，不需重傳。
+- 超過 1 小時沒有新片段的上傳會丟棄，服務主機重新開機也會丟棄；之後 `HEAD` 回 `404`，請重新建立。
+- 上傳只有建立者的金鑰（或同一使用者的金鑰）可以存取。
+- `DELETE` 只丟棄未完成的上傳；已建立的文件以 `DELETE /v1/documents/{id}` 刪除。
 
 ### 文件物件
 
@@ -285,7 +328,8 @@ curl https://ai.example.com/v1/documents -H "Authorization: Bearer $API_KEY" -H 
 | `403` | `permission_denied` | 金鑰沒有此操作的權限 | 否 |
 | `404` | `not_found` | 資源不存在 | 否 |
 | `408` | `timeout` | 請求逾時 | 否 |
-| `409` | `conflict` | 文件尚未完成、沒有讀出內容或尚未刪除 | 否 |
+| `409` | `conflict` | 文件尚未完成、沒有讀出內容或尚未刪除；續傳的位置不符 | 否 |
+| `412` | `invalid_request` | 缺少 `Tus-Resumable` | 否 |
 | `413` | `too_large` | 超過大小上限 | 否 |
 | `415` | `unsupported_media` | 不支援的檔案格式 | 否 |
 | `429` | `rate_limited`、`queue_full` | 超過速率，或未完成工作過多 | 可 |
@@ -310,6 +354,7 @@ curl https://ai.example.com/v1/documents -H "Authorization: Bearer $API_KEY" -H 
 | :--- | :--- | :--- |
 | 傳輸中的請求與回應 | TLS 加密 | 使用 `https://` 並驗證憑證 |
 | 服務保存的文件與結果 | 加密保存（AES-256-GCM） | 無 |
+| 傳到一半的分段續傳 | 只存在記憶體，不寫入儲存裝置 | 無 |
 | 刪除紀錄 | 數位簽章（Ed25519） | 需要舉證時以公鑰驗證 |
 | 完成通知 | 訊息認證碼（HMAC-SHA256） | 一律驗證 |
 

@@ -10,7 +10,7 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO, Literal
+from typing import BinaryIO, Literal, get_args
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, Response, Security, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
@@ -35,6 +35,7 @@ PATH = "/v1/documents"
 Model = Literal["hybrid-ocr", "pp-ocr", "sikadeer-ocr", "apple-vision", "auto-ocr"]
 Task = Literal["text", "markdown", "json", "kv"]
 Status = Literal["queued", "processing", "completed", "failed"]
+MODEL_NAMES, TASK_NAMES = get_args(Model), get_args(Task)
 HEARTBEAT = 15.0
 # OpenAI `metadata` 的限制
 MAX_PAIRS, MAX_KEY, MAX_VALUE, MAX_METADATA = 16, 64, 512, 16_384
@@ -243,6 +244,74 @@ def parse_metadata(given: str | None) -> str | None:
     return json.dumps(found, ensure_ascii=False, sort_keys=True) if found else None
 
 
+@dataclass
+class Plan:
+    """檢查過、可以建立工作的請求。"""
+
+    model: str
+    task: str
+    dpi: int
+    pages: str | None
+    labels: str | None
+    options: str | None
+
+
+async def plan(request: Request, documents: Documents, caller: Caller, *, model: str, task: str | None, dpi: int,
+               pages: str | None, metadata: str | None, given: dict[str, object]) -> Plan:
+    """收檔案之前能做的檢查。`given` 是檔案與工作本身欄位以外的欄位。"""
+    if not caller.may_use(model):
+        raise HTTPException(403, f"this key may not use {model}")
+    asked_options: dict[str, object] = {}
+    reading: str = task or "text"
+    if documents.prepare:
+        reading, asked_options = await documents.prepare(request, model, task, given)
+    if reading != "text" and model not in ("hybrid-ocr", "sikadeer-ocr") and (model != "pp-ocr" or reading == "kv"):
+        raise HTTPException(400, f"{model} cannot do task {reading}; use hybrid-ocr or sikadeer-ocr")
+    if pages is not None:
+        try:
+            parse_pages(pages)  # 檔案是否有這些頁，要開啟後才知道
+        except Rejected as error:
+            raise HTTPException(error.status, error.message) from error
+    labels = parse_metadata(metadata)
+    reason = documents.unavailable(model, reading)
+    if reason:
+        raise HTTPException(503, reason)
+    kept = json.dumps(asked_options, ensure_ascii=False, sort_keys=True) if asked_options else None
+    return Plan(model, reading, dpi, pages, labels, kept)
+
+
+async def accept(documents: Documents, caller: Caller, planned: Plan, source: BinaryIO, filename: str | None,
+                 idempotency_key: str | None) -> tuple[dict, bool]:
+    """加密儲存檔案並建立工作 -> (job, created)；重播時 created 為 False。"""
+    store = documents.store
+    upload, size, sha, kind, key = await asyncio.to_thread(save, source, store.incoming, documents.max_bytes)
+    model, reading, dpi, pages, labels, kept = (planned.model, planned.task, planned.dpi, planned.pages,
+                                                planned.labels, planned.options)
+    asked = f"{sha}:{model}:{reading}:{dpi}" + ("" if pages is None else f":{pages}")
+    asked += "" if labels is None else f"\nmetadata={labels}"
+    asked += "" if kept is None else f"\noptions={kept}"
+    fingerprint = hashlib.sha256(asked.encode()).hexdigest()
+    try:
+        # 即使呼叫端已達上限，重播請求仍會回應：它不增加工作量
+        job = store.replay(caller.owner, idempotency_key, fingerprint) if idempotency_key else None
+        created = False
+        if not job:
+            if store.active(caller.owner) >= documents.max_active or store.active() >= documents.max_queued:
+                raise HTTPException(429, "too many unfinished documents, retry later", {"Retry-After": "30"})
+            lane = "full" if documents.full_model(model, reading) else "dual" if model == "hybrid-ocr" else "fast"
+            name = "".join(c for c in os.path.basename(filename or "") if c.isprintable())[:255] or "upload"
+            job, created = store.create(caller.owner, upload, lane=lane, model=model, task=reading, dpi=dpi,
+                                        filename=name, media_type=kind, size=size, sha256=sha,
+                                        fingerprint=fingerprint, metadata=labels, options=kept,
+                                        idempotency_key=idempotency_key, page_selection=pages, key=key)
+    except IdempotencyConflict:
+        raise HTTPException(422, "this Idempotency-Key was used for a different request") from None
+    finally:
+        upload.unlink(missing_ok=True)  # 儲存區接手後就已不在
+    documents.scheduler.wake()
+    return job, created
+
+
 @router.post("", status_code=202, response_model=Document, response_model_exclude_unset=True, summary="上傳文件",
              responses={202: {"headers": {"Retry-After": {
                  "description": "查詢進度前要等待的秒數", "schema": {"type": "integer"}}}},
@@ -275,54 +344,15 @@ async def create_document(
     documents: Documents = Depends(service),
 ):
     """儲存檔案後立即回傳。頁面接著在背景同時讀取數頁。"""
-    if not caller.may_use(model):
-        raise HTTPException(403, f"this key may not use {model}")
     # 表單中其他欄位照原樣保留，拼錯的也一樣，以免任何欄位被無聲丟棄
     form = await request.form()
     given: dict[str, object] = {name: value for name, value in form.items() if name not in JOB_FIELDS}
     for name in LISTS:
         if name in form:
             given[name] = [part for value in form.getlist(name) if isinstance(value, str) for part in listed(value)]
-    asked_options: dict[str, object] = {}
-    reading: str = task or "text"
-    if documents.prepare:
-        reading, asked_options = await documents.prepare(request, model, task, given)
-    if reading != "text" and model not in ("hybrid-ocr", "sikadeer-ocr") and (model != "pp-ocr" or reading == "kv"):
-        raise HTTPException(400, f"{model} cannot do task {reading}; use hybrid-ocr or sikadeer-ocr")
-    if pages is not None:
-        try:
-            parse_pages(pages)  # 檔案是否有這些頁，要開啟後才知道
-        except Rejected as error:
-            raise HTTPException(error.status, error.message) from error
-    labels = parse_metadata(metadata)
-    reason = documents.unavailable(model, reading)
-    if reason:
-        raise HTTPException(503, reason)
-    store = documents.store
-    upload, size, sha, kind, key = await asyncio.to_thread(save, file.file, store.incoming, documents.max_bytes)
-    asked = f"{sha}:{model}:{reading}:{dpi}" + ("" if pages is None else f":{pages}")
-    asked += "" if labels is None else f"\nmetadata={labels}"
-    kept = json.dumps(asked_options, ensure_ascii=False, sort_keys=True) if asked_options else None
-    asked += "" if kept is None else f"\noptions={kept}"
-    fingerprint = hashlib.sha256(asked.encode()).hexdigest()
-    try:
-        # 即使呼叫端已達上限，重播請求仍會回應：它不增加工作量
-        job = store.replay(caller.owner, idempotency_key, fingerprint) if idempotency_key else None
-        created = False
-        if not job:
-            if store.active(caller.owner) >= documents.max_active or store.active() >= documents.max_queued:
-                raise HTTPException(429, "too many unfinished documents, retry later", {"Retry-After": "30"})
-            lane = "full" if documents.full_model(model, reading) else "dual" if model == "hybrid-ocr" else "fast"
-            name = "".join(c for c in os.path.basename(file.filename or "") if c.isprintable())[:255] or "upload"
-            job, created = store.create(caller.owner, upload, lane=lane, model=model, task=reading, dpi=dpi,
-                                        filename=name, media_type=kind, size=size, sha256=sha,
-                                        fingerprint=fingerprint, metadata=labels, options=kept,
-                                        idempotency_key=idempotency_key, page_selection=pages, key=key)
-    except IdempotencyConflict:
-        raise HTTPException(422, "this Idempotency-Key was used for a different request") from None
-    finally:
-        upload.unlink(missing_ok=True)  # 儲存區接手後就已不在
-    documents.scheduler.wake()
+    planned = await plan(request, documents, caller, model=model, task=task, dpi=dpi, pages=pages,
+                         metadata=metadata, given=given)
+    job, created = await accept(documents, caller, planned, file.file, file.filename, idempotency_key)
     response.headers["Location"] = f"{PATH}/{job['id']}"
     if not created:
         response.headers["Idempotent-Replayed"] = "true"

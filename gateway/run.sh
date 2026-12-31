@@ -47,8 +47,9 @@ grep -qs LITELLM_WORKER_STARTUP_HOOKS gateway/.venv/lib/python*/site-packages/li
 # 第三個讓所有公開路由回相同的錯誤，並拿掉 /v1/ocr：見 gateway/api_contract.py。
 # 它回應的是前兩者處理後的內容。它和各服務共用 lib/aigw/errors.py。
 # 第四個讓能呼叫 API 的金鑰都能使用文件 API：見 gateway/documents_access.py。
+# 最後一個轉送分段續傳：見 gateway/uploads_route.py。
 export PYTHONPATH="$ROOT/gateway:$ROOT/lib"
-export LITELLM_WORKER_STARTUP_HOOKS=hide_internals:install,record_caller:install,api_contract:install,documents_access:install,uploads_in_memory:install
+export LITELLM_WORKER_STARTUP_HOOKS=hide_internals:install,record_caller:install,api_contract:install,documents_access:install,uploads_in_memory:install,uploads_route:install
 # API 參考與 OpenAPI schema 不需登入，所以除非要求否則保持關閉
 [ "${API_DOCS:-}" = true ] || export NO_DOCS=True NO_OPENAPI=True
 

@@ -9,6 +9,6 @@ tunnel: 00000000-0000-0000-0000-000000000000
 credentials-file: /Users/you/.cloudflared/00000000-0000-0000-0000-000000000000.json
 ingress:
   - hostname: ai.example.com
-    path: ^/(v1/chat/completions|v1/models|v1/documents(/doc_[0-9a-f]+(/(events|result|deletion-record))?)?|health/liveliness)$
+    path: ^/(v1/chat/completions|v1/models|v1/documents(/doc_[0-9a-f]+(/(events|result|deletion-record))?|/uploads(/[0-9a-f]+)?)?|health/liveliness)$
     service: http://127.0.0.1:4000
   - service: http_status:404

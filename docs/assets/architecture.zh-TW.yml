@@ -28,7 +28,7 @@ bands:
     note: 只聽本機
     rows:
       - - {id: redact, at: [1, 14], text: [去識別化 :8002, 找出個資並塗掉]}
-        - {id: ocr, at: [16, 16], strong: true, text: [OCR 服務 :8001, 有界佇列・滿了回 429]}
+        - {id: ocr, at: [16, 16], strong: true, text: [OCR 服務 :8001, 有界佇列・續傳用 tusd]}
         - {id: mlx, at: [37, 12], text: [MLX OCR :8004, "paddleocr-vl・uzhi-ocr"]}
   - color: yellow
     name: 前處理

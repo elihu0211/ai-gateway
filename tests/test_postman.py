@@ -97,7 +97,7 @@ class Api(unittest.TestCase):
         for name, item, _ in requests():
             if item["request"]["url"]["raw"].startswith("{{gateway}}"):
                 with self.subTest(name):
-                    self.assertRegex(path(item["request"]).replace("{document_id}", "doc_0a1b"), public)
+                    self.assertRegex(path(item["request"]).replace("{document_id}", "doc_0a1b").replace("{upload_id}", "0a1b"), public)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""框線表格的讀取順序：一格一格、一列一列。
+"""框線表格：讀取順序一格一格、一列一列；跨格的行框在欄線切開。
 
     uv run --project services/ocr python -m unittest discover -s services/ocr/tests
 """
@@ -13,7 +13,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
 from pipeline.layout import page_order  # noqa: E402
-from pipeline.structure import ruled_tables  # noqa: E402
+from pipeline.structure import ruled_tables, split_at_rules  # noqa: E402
 
 # 兩欄兩列的儲存格；第一列左格有兩行，右格有一行落在兩者之間
 CELLS = [(100, 100, 400, 200), (400, 100, 700, 200), (100, 200, 400, 300), (400, 200, 700, 300)]
@@ -51,6 +51,38 @@ class ReadingOrderTests(unittest.TestCase):
             cv2.rectangle(page, (x0, y0), (x1, y1), (0, 0, 0), 2)
         tables = ruled_tables(page, 30)
         self.assertEqual([len(table) for table in tables], [4])
+
+
+def quad(x0, y0, x1, y1):
+    return np.array([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], np.float32)
+
+
+class SplitAtRulesTests(unittest.TestCase):
+    TABLE = [(100, 100, 397, 200), (403, 100, 700, 200)]
+
+    def split(self, polygon, table=TABLE):
+        return [(piece[0][0], piece[1][0]) for piece in split_at_rules(polygon, [table])]
+
+    def test_a_line_over_two_cells_is_cut_at_the_rule_between_them(self):
+        self.assertEqual(self.split(quad(150, 130, 600, 160)), [(150, 397), (403, 600)])
+
+    def test_every_rule_it_crosses_cuts_it(self):
+        three = [*self.TABLE, (706, 100, 900, 200)]
+        self.assertEqual(self.split(quad(150, 130, 850, 160), three), [(150, 397), (403, 700), (706, 850)])
+
+    def test_a_tilted_line_keeps_its_slope(self):
+        tilted = np.array([(150, 130), (650, 140), (650, 170), (150, 160)], np.float32)
+        first, second = split_at_rules(tilted, [self.TABLE])
+        self.assertAlmostEqual(float(first[1][1]), 130 + 10 * (397 - 150) / 500, places=3)
+        self.assertAlmostEqual(float(second[0][1]), 130 + 10 * (403 - 150) / 500, places=3)
+
+    def test_what_is_not_two_cells_of_text_stays_whole(self):
+        for polygon in (quad(150, 130, 410, 160),  # 只有偵測框的外擴壓過欄線
+                        quad(150, 320, 600, 350),  # 在表格外
+                        quad(380, 110, 420, 190),  # 直欄
+                        quad(20, 130, 350, 160)):  # 跨的是表格外框
+            self.assertEqual(len(split_at_rules(polygon, [self.TABLE])), 1)
+        self.assertEqual(len(split_at_rules(quad(150, 130, 600, 160), [[(100, 100, 700, 200)]])), 1)  # 合併儲存格
 
 
 if __name__ == "__main__":

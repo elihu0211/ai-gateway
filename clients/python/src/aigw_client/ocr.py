@@ -76,6 +76,15 @@ class Char:
 
 
 @dataclass(frozen=True)
+class Word:
+    text: str  # 行文字中以空白分開的一段：line.text[start:end]
+    start: int
+    end: int
+    confidence: float
+    polygon: tuple[tuple[int, int], ...]  # 左上、右上、右下、左下（依閱讀方向），影像像素
+
+
+@dataclass(frozen=True)
 class Line:
     text: str
     confidence: float
@@ -86,6 +95,7 @@ class Line:
     marked: str | None  # hybrid-ocr：需要人工查看處以 ⟦…⟧ 標示的文字
     chars: tuple[Char, ...] | None  # 讀取時要求 char_boxes 則 `text` 每個字元一個，否則為 None
     alternatives: tuple[str, ...] = ()  # hybrid-ocr：各讀取器對這一行讀到的內容，僅在與 `text` 不同時提供
+    words: tuple[Word, ...] = ()  # 閘道尚未提供詞框時為空
 
 
 @dataclass(frozen=True)
@@ -121,6 +131,9 @@ class DocumentLine:
     # hybrid-ocr：agreed | resolved | review，兩個讀取器比較的結果；它不取代 `review`。
     # None：只有一個讀取器，或閘道尚未提供
     status: str | None = None
+    words: tuple[Word, ...] = ()  # 閘道尚未提供詞框時為空
+    chars: tuple[Char, ...] | None = None  # 讀取時要求 char_boxes 才有
+    polygon: tuple[tuple[int, int], ...] = ()  # 同 Line.polygon；引擎沒給時為空
 
 
 @dataclass(frozen=True)
@@ -158,15 +171,24 @@ def _box(value: Iterable[Any]) -> tuple[int, int, int, int]:
     return x0, y0, x1, y1
 
 
-def _line(raw: Mapping[str, Any]) -> Line:
+def _chars(raw: Mapping[str, Any]) -> tuple[Char, ...] | None:
     chars = raw.get("chars")
+    return None if chars is None else tuple(Char(c["text"], float(c["confidence"]), _points(c["polygon"])) for c in chars)
+
+
+def _words(raw: Mapping[str, Any]) -> tuple[Word, ...]:
+    return tuple(Word(w["text"], int(w["start"]), int(w["end"]), float(w["confidence"]), _points(w["polygon"]))
+                 for w in raw.get("words", ()))
+
+
+def _line(raw: Mapping[str, Any]) -> Line:
     read = (reading.get("text", "") for reading in raw.get("readings", {}).values())
     return Line(text=raw["text"], confidence=float(raw.get("confidence", 0.0)), bbox=_box(raw["bbox"]),
                 polygon=_points(raw.get("polygon", ())), vertical=bool(raw.get("vertical", False)),
                 status=raw.get("status"), marked=raw.get("marked"),
-                chars=None if chars is None else tuple(
-                    Char(c["text"], float(c["confidence"]), _points(c["polygon"])) for c in chars),
-                alternatives=tuple(dict.fromkeys(text for text in read if text and text != raw["text"])))
+                chars=_chars(raw),
+                alternatives=tuple(dict.fromkeys(text for text in read if text and text != raw["text"])),
+                words=_words(raw))
 
 
 def _region(raw: Mapping[str, Any]) -> Region:
@@ -174,27 +196,36 @@ def _region(raw: Mapping[str, Any]) -> Region:
                   text=raw.get("text", ""))
 
 
-def parse(body: Mapping[str, Any], char_boxes: bool = False) -> Reading:
+def _check_boxes(lines: Iterable[Line | DocumentLine], char_boxes: bool, word_boxes: bool) -> None:
+    """要求了框卻對不上行文字的回應是壞的。訊息絕不含頁面文字：呼叫端會把它寫進日誌。"""
+    for line in lines:
+        if char_boxes and (line.chars is None or "".join(c.text for c in line.chars) != line.text):
+            raise InvalidResponse("char_boxes asked for, but the boxes do not match a line")
+        if word_boxes and ("".join("".join(w.text.split()) for w in line.words) != "".join(line.text.split())
+                           or any(line.text[w.start:w.end] != w.text for w in line.words)):
+            raise InvalidResponse("word_boxes asked for, but the words do not cover a line")
+
+
+def parse(body: Mapping[str, Any], char_boxes: bool = False, word_boxes: bool = False) -> Reading:
     """以 response_format json_object 做的 chat completion 內容 -> Reading。
 
-    有 char_boxes 時，每一行的文字每個字元都必須有一個框：框屬於文字，缺框的行代表回應損壞，不在這裡補救。"""
+    有 char_boxes 時，每一行的文字每個字元都必須有一個框：框屬於文字，缺框的行代表回應損壞，不在這裡補救。
+    word_boxes 同理：每個非空白字元都必須屬於某個詞。"""
     try:
         choice = body["choices"][0]
         result = json.loads(choice["message"]["content"])
         truncated = choice.get("finish_reason") == "length"
     except (KeyError, IndexError, TypeError, ValueError) as error:
         raise InvalidResponse(f"not the documented result: {error!r}") from error
-    return parse_result(result, char_boxes, truncated)
+    return parse_result(result, char_boxes, truncated, word_boxes)
 
 
-def parse_result(result: Mapping[str, Any], char_boxes: bool = False, truncated: bool = False) -> Reading:
+def parse_result(result: Mapping[str, Any], char_boxes: bool = False, truncated: bool = False,
+                 word_boxes: bool = False) -> Reading:
     """結果本身，即該 chat completion 內容所含的物件 -> Reading。"""
     try:
         lines = tuple(_line(raw) for raw in result["lines"])
-        if char_boxes:
-            for line in lines:
-                if line.chars is None or "".join(c.text for c in line.chars) != line.text:
-                    raise InvalidResponse(f"char_boxes asked for, but the boxes do not match the line {line.text!r}")
+        _check_boxes(lines, char_boxes, word_boxes)
         return Reading(
             text=result["text"], lines=lines, width=int(result["width"]),
             height=int(result["height"]), engine=result["engine"], seconds=float(result["seconds"]),
@@ -220,7 +251,9 @@ def _document_line(raw: Mapping[str, Any], alternatives: Mapping[str, tuple[str,
     return DocumentLine(text=_get(raw, "text", str), confidence=None if confidence is None else float(confidence),
                         bbox=(x0, y0, x1, y1), review=_get(raw, "review", bool),
                         alternatives=alternatives.get(_get(raw, "id", str), ()),
-                        status=_get(raw, "status", str, type(None)) if "status" in raw else None)
+                        status=_get(raw, "status", str, type(None)) if "status" in raw else None,
+                        words=_words(raw), chars=_chars(raw),
+                        polygon=_points(raw.get("polygon") or ()))
 
 
 def _page(raw: Mapping[str, Any], review: Iterable[Mapping[str, Any]], truncated: bool) -> Page:
@@ -245,7 +278,8 @@ def _redaction(raw: Mapping[str, Any]) -> Redaction:
     return Redaction(page=_get(raw, "page", int), type=_get(raw, "type", str), bbox=(x0, y0, x1, y1))
 
 
-def parse_document(body: Mapping[str, Any], redact: Collection[str] = ()) -> Document:
+def parse_document(body: Mapping[str, Any], redact: Collection[str] = (), char_boxes: bool = False,
+                   word_boxes: bool = False) -> Document:
     """GET /v1/documents/{id}/result?format=document.v1 的回應 -> Document。
 
     redact：所要求的個人資料種類。回應若沒有說找過它們，空清單會被當成頁面沒有任何個資：那是損壞的回應。"""
@@ -260,6 +294,7 @@ def parse_document(body: Mapping[str, Any], redact: Collection[str] = ()) -> Doc
                       for raw in _get(body, "pages", list))
         if not pages:
             raise ValueError("no pages")
+        _check_boxes((line for page in pages for line in page.lines), char_boxes, word_boxes)
         return Document(model=_get(body, "model", str) if "model" in body else None, pages=pages,
                         redactions=tuple(map(_redaction, _get(body, "redactions", list))) if redact else ())
     except (KeyError, TypeError, ValueError, OverflowError) as error:
@@ -341,12 +376,14 @@ class OcrClient:
     client_cert：本呼叫端的憑證（PEM），供要求憑證（mutual TLS）的閘道使用。client_key：其私鑰，除非同一個檔案兩者
     都有。
     headers：每個要求都會帶上，例如 Cloudflare Access service token 的兩個 header。
+    model：讀頁面的引擎。預設不指定：read_file() 不送這個欄位、由閘道決定；read() 走的 Chat Completions 規定要有，送
+    hybrid-ocr。
     max_wait：重試前最長等待秒數，不論閘道的 Retry-After 要求多久。
     sleep 與 random：可替換，讓測試不必真的等待。
 
     金鑰與 `headers` 只送到 base_url：重新導向從不跟隨，而是以 Rejected 拋出。"""
 
-    def __init__(self, base_url: str, api_key: str, *, model: str = "hybrid-ocr", timeout: float = 600.0,
+    def __init__(self, base_url: str, api_key: str, *, model: str | None = None, timeout: float = 600.0,
                  max_retries: int = 4, backoff: float = 1.0, max_wait: float = 60.0,
                  headers: Mapping[str, str] | None = None,
                  ca_file: str | os.PathLike[str] | None = None,
@@ -377,7 +414,7 @@ class OcrClient:
     def request(self, image: bytes, media_type: str, banned_chars: str, char_boxes: bool, task: str,
                 dewarp: bool = True) -> bytes:
         body: dict[str, Any] = {
-            "model": self.model, "temperature": 0, "response_format": {"type": "json_object"}, "task": task,
+            "model": self.model or "hybrid-ocr", "temperature": 0, "response_format": {"type": "json_object"}, "task": task,
             "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {
                 "url": f"data:{media_type};base64," + base64.b64encode(image).decode("ascii")}}]}],
         }
@@ -462,22 +499,33 @@ class OcrClient:
         raise AssertionError("unreachable")  # pragma: no cover
 
     def read(self, image: bytes, media_type: str = "image/png", *, banned_chars: str = "",
-             char_boxes: bool = False, task: str = "text", dewarp: bool = True) -> Reading:
+             char_boxes: bool = False, task: str = "text", dewarp: bool = True,
+             word_boxes: bool = False) -> Reading:
         """一張影像 -> 它的讀取結果。遇到 RETRY_STATUS 與沒有回應時以退避方式重試。
+
+        word_boxes：要求每行都有詞框（`lines[].words`）；太舊、不給詞框的閘道拋 InvalidResponse。
 
         dewarp：拍照的頁面在讀取前先壓平，結果中的 `dewarped` 會說明。False 則照送出的樣子讀取。"""
         payload = self.request(image, media_type, banned_chars, char_boxes, task, dewarp)
-        return parse(self._send(self.url, payload)[0], char_boxes)
+        return parse(self._send(self.url, payload)[0], char_boxes, word_boxes)
 
     def read_file(self, file: bytes, media_type: str = "application/pdf", *, task: str = "text",
-                  dpi: int = 200, redact: Collection[str] = ()) -> Document:
+                  dpi: int = 200, redact: Collection[str] = (), banned_chars: str = "",
+                  char_boxes: bool = False, word_boxes: bool = False) -> Document:
         """整份 PDF 或影像 -> 各頁。走文件 API：上傳、等它讀完、取結果，再從伺服器刪除。
 
         dpi：PDF 頁面算繪的解析度，72 到 300。任何一頁讀不出來，整個呼叫失敗（Unread）。上傳帶固定的
         Idempotency-Key，重試不會讀第二次；其餘重試方式同 read()。等它讀完最多 `timeout` 秒。
         redact：要尋找的個人資料種類，例如 ("tw_id", "arc", "passport")；其位置在 `redactions`。文字與行中仍保留它
-        們：是否剔除由呼叫端決定。"""
-        fields = {"model": self.model, "task": task, "dpi": str(dpi)}
+        們：是否剔除由呼叫端決定。
+        banned_chars、char_boxes、word_boxes：同 read()，行在 `pages[].lines`。"""
+        fields = {"task": task, "dpi": str(dpi)}
+        if self.model:
+            fields["model"] = self.model
+        if banned_chars:
+            fields["banned_chars"] = banned_chars
+        if char_boxes:
+            fields["char_boxes"] = "true"
         if redact:
             fields["redact_entities"] = ",".join(redact)
         boundary = uuid.uuid4().hex
@@ -502,7 +550,8 @@ class OcrClient:
                 job, wait = self._send(url, None, "GET")
             if status == "failed":
                 raise Unread(str(job.get("error") or "the document could not be read"))
-            return parse_document(self._send(url + "/result?format=document.v1", None, "GET")[0], redact)
+            result = self._send(url + "/result?format=document.v1", None, "GET")[0]
+            return parse_document(result, redact, char_boxes, word_boxes)
         finally:
             # 用完就刪：結果不必在伺服器上多留。刪不掉時伺服器到期會自己刪，不蓋掉原本的結果或錯誤
             try:

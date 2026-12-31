@@ -207,9 +207,9 @@ reply = client.chat.completions.create(
 {
   "text": "Delivery note No.2026-1219\nWeight 230 kg, checked\n覆核完成",
   "lines": [
-    {"text": "Delivery note No.2026-1219", "confidence": 0.5, "bbox": [37, 44, 649, 98]},
-    {"text": "Weight 230 kg, checked", "confidence": 0.5, "bbox": [37, 142, 544, 199]},
-    {"text": "覆核完成", "confidence": 0.5, "bbox": [641, 143, 819, 191]}
+    {"text": "Delivery note No.2026-1219", "confidence": 0.5, "bbox": [37, 44, 649, 98], "words": [...]},
+    {"text": "Weight 230 kg, checked", "confidence": 0.5, "bbox": [37, 142, 544, 199], "words": [...]},
+    {"text": "覆核完成", "confidence": 0.5, "bbox": [641, 143, 819, 191], "words": [...]}
   ],
   "model_versions": {"apple_vision": "macOS 27.3, revision 3"},
   "engine": "apple-vision",
@@ -225,6 +225,7 @@ reply = client.chat.completions.create(
 | `model_versions` | 讀這一頁的模型與版本，見[模型版本](#模型版本) | 全部 |
 | `lines[].text`、`confidence`、`bbox` | 單行文字、信心值、像素框 `[x0, y0, x1, y1]`（左上原點） | `apple-vision`、`pp-ocr`、`hybrid-ocr` |
 | `lines[].polygon`、`vertical` | 四點多邊形、是否直書。[攤平過的頁面](ocr-models.md#翻拍的頁面)上行在原圖是彎的：`polygon` 是它的四個角，`bbox` 包住整條 | `pp-ocr`、`hybrid-ocr` |
+| `lines[].words` | 行中的詞，依閱讀順序：`{text, start, end, polygon, confidence}`，一定回報，見[詞框](#詞框) | `apple-vision`、`pp-ocr`、`hybrid-ocr` |
 | `lines[].chars` | 有 `char_boxes` 時：該行每個字一筆 `{text, confidence, polygon}`，依閱讀順序，座標是原圖的。`chars` 與該行最終的 `text` 逐字對應，不論文字來自哪個讀取器。位置由 PP-OCRv6 讀法中各字的位置沿行的多邊形切出：仲裁換掉的字取被換掉那個字的位置，PP-OCRv6 漏掉的字與相鄰的字平分那一段（其 `confidence` 是該行的） | `pp-ocr`、`hybrid-ocr` |
 | `lines[].marked`、`status`、`agreement` | 覆核標記、`agreed`／`resolved`／`review`、兩讀一致度 | `hybrid-ocr`；`pp-ocr` 只有被印章壓到、或被另一張紙蓋住的行有 `marked` 與 `status: review` |
 | `lines[].stamp` | `over`：[印章壓在這行上](ocr-models.md#印章壓到的字)，`status` 一律是 `review`；`text`：這行是那個章自己的字。其他行沒有這個欄位 | `pp-ocr`、`hybrid-ocr` |
@@ -241,6 +242,17 @@ reply = client.chat.completions.create(
 | `regions` | 版面區塊，依閱讀順序：`type`（`doc_title`、`paragraph_title`、`text`、`table`、`seal`、`image`，便利貼是 `note` 等）、`bbox`、`text`，表格另有 `html` | `pp-ocr`、`hybrid-ocr` 的 `markdown`、`json` |
 | `fields` | 表單欄位：`key`、`value`、`confidence`、`bbox`、`review`，規則見[取回表單欄位](#取回表單欄位) | `pp-ocr`、`hybrid-ocr` 的 `markdown`、`json` |
 | `stop`、`status` | `eos` 正常，`cap`、`loop` 代表被中止；`repaired` 代表拿掉了不完整的欄位，`invalid` 代表結構化輸出不符 schema | `sikadeer-ocr` 與 `kv` |
+
+#### 詞框
+
+給要自己把文字配進表格格子、欄位的呼叫端：一行偵測框可能跨兩欄，詞框讓你在詞與詞之間分開，不必自己切字。
+
+- **詞是 `text` 中以空白分開的片段**，`text == 行文字[start:end]`（`start`、`end` 以 Unicode code point 計）。不另外切詞：數字、日期、IP、代碼、千分位、沒有空白的中文都是一個詞。
+- **座標**同 `chars`：原圖像素的四點多邊形（左上、右上、右下、左下，依閱讀方向），橫放、直書、攤平過的頁面都換算回原圖。
+- **信心值**：`pp-ocr`、`hybrid-ocr` 是詞內最弱的字；Apple Vision 沒有逐詞信心值，用該行的。
+- **位置來源**是引擎自己的：`pp-ocr`、`hybrid-ocr` 取 PP-OCRv6 讀法中各字的位置（詞內字元框的中心一定落在詞框裡），`apple-vision` 取 `boundingBoxForRange`。引擎給不出位置的行，整行算一個詞。
+- **限制**：欄距很窄（約半個字寬以下）、中間又沒有框線時，引擎不寫出空白，兩欄的字會是同一個詞。閘道不從影像猜欄距。有框線的表格不受此限：行框在辨識前就[按欄線切開](ocr-models.md#版面與表格)。
+- `sikadeer-ocr`、`paddleocr-vl`、`uzhi-ocr` 與 `kv` 沒有座標，也就沒有詞框。
 
 上面三行都正確，分數全是 0.5。Vision 只回報 0.3、0.5、1.0 三檔，不能拿 `confidence` 當及格線。
 

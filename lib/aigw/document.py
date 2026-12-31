@@ -173,7 +173,7 @@ def _read_page(at: int, result: Mapping[str, Any],
         status = line.get("status") if "readings" in line else None
         lines.append({"id": f"p{at}-l{number}", "text": line["text"], "confidence": line.get("confidence"),
                       "status": status, "review": disputed or doubtful, "bbox": line["bbox"],
-                      "polygon": line.get("polygon"), "writing": None,
+                      "polygon": line.get("polygon"), "writing": None, "words": line.get("words", []),
                       **({"chars": line["chars"]} if "chars" in line else {}), **_sheet(line)})
         if disputed:
             review.append({"page": at, "line_id": f"p{at}-l{number}",

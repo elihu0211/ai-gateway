@@ -295,6 +295,39 @@
           null
          ]
         },
+        "words": {
+         "description": "行中以空白分開的詞，依閱讀順序",
+         "type": "array",
+         "items": {
+          "type": "object",
+          "required": [
+           "text",
+           "start",
+           "end",
+           "confidence",
+           "polygon"
+          ],
+          "properties": {
+           "text": {
+            "type": "string"
+           },
+           "start": {
+            "type": "integer",
+            "minimum": 0
+           },
+           "end": {
+            "type": "integer",
+            "minimum": 1
+           },
+           "confidence": {
+            "type": "number"
+           },
+           "polygon": {
+            "type": "array"
+           }
+          }
+         }
+        },
         "chars": {
          "type": "array"
         },

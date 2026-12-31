@@ -103,7 +103,7 @@ stateDiagram-v2
 | 長文件走非同步工作（Google、Azure、AWS） | 文件 API | 採用，另外能用 SSE 收進度 |
 | 結果寫到呼叫端的雲端儲存（Google、Textract 的 `OutputConfig`） | 結果留在伺服器，到期刪除 | 不採用：資料不離開本機 |
 | 用網址指定輸入（Vision 的 `imageUri`、Azure 的 `urlSource`） | 只收請求裡的內容 | 不採用：會讓伺服器被指使去連外 |
-| 區塊、段落、詞、字的階層（Vision、Document AI、Textract） | 以行為單位，逐字框可選 | 不做詞層：中文沒有詞界，兩讀仲裁以行為單位 |
+| 區塊、段落、詞、字的階層（Vision、Document AI、Textract） | 以行為單位，行內有詞框，逐字框可選 | 仲裁以行為單位。詞只以空白分開，不做中文斷詞 |
 | 輸出 Markdown（Mistral OCR） | `task=markdown` | 採用；版面與表格由模型組合辨識出的行，不由語言模型改寫 |
 | 信心值（各家） | 每行信心值 | 採用，`hybrid-ocr` 另附第二讀法 |
 | 完成通知（Textract 的 SNS、OpenAI 的 webhook） | SSE，以及文件 API 的 [webhook](documents-api.md#webhook) | 網址只能由管理員在伺服器上登記：請求裡指定不了，伺服器不會被指使去連外 |

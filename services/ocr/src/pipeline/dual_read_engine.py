@@ -28,7 +28,7 @@ from pipeline.preprocess import PageContext, PreparedPage, prepare
 from pipeline.preprocess.stages.geometry import closer, line_height, quarter_turn, straighter
 from pipeline.regions import Regions
 from pipeline.reread import reread
-from pipeline.structure import ruled_tables
+from pipeline.structure import ruled_tables, split_at_rules
 from recognizers import ppocr_v6_reader
 from recognizers.base import LineRead, ReadOptions
 
@@ -56,6 +56,7 @@ class Segmented:
     regions: Regions  # 壓在頁面上的紙張與便條
     plain: tuple[np.ndarray, np.ndarray]  # 頁面，以及去除其上物品的頁面
     lifted: tuple[np.ndarray, np.ndarray]  # 同樣兩者但去掉紅色印章墨跡
+    tables: list = field(default_factory=list)  # 頁面上各表格的儲存格
     polygons: list[np.ndarray] = field(default_factory=list)
     crops: list[np.ndarray] = field(default_factory=list)
     vertical: list[bool] = field(default_factory=list)
@@ -255,10 +256,14 @@ class DualReadEngine:
     def _segment(self, image: np.ndarray, turn: int, upright: PreparedPage | None, lone: bool = False) -> Segmented:
         """對單張原樣照片執行 segment()，偏離正立 `turn` 度。"""
         page, regions, detect, lines = self.prepared(image, turn, _page=upright, lone=lone)
-        lifted, *found = stamps.separate(page.image, lines, detect, roi=not regions)
+        lifted, polygons, parts = stamps.separate(page.image, lines, detect, roi=not regions)
         segmented = Segmented(page, turn, regions, (page.image, regions.lowest(page.image)), (lifted, regions.lowest(lifted)))
-        for polygon, part in zip(*found):
-            segmented.add(polygon, part)
+        if polygons:
+            height = np.median([np.linalg.norm(polygon[3] - polygon[0]) for polygon in polygons])
+            segmented.tables = ruled_tables(page.image, float(height))
+        for polygon, part in zip(polygons, parts):
+            for piece in split_at_rules(polygon, segmented.tables):
+                segmented.add(piece, part)
         segmented.upward = self._run_up(segmented.crops, segmented.vertical)
         for at in np.flatnonzero(segmented.upward):
             # 其左下角是文字的左上角：每個讀取器拿到的都是照閱讀方向的行
@@ -354,29 +359,25 @@ class DualReadEngine:
                 **({"notes": [{"note": at, "polygon": points(part)} for at, part in enumerate(notes, 1)]} if notes else {})}
 
     @staticmethod
-    def _boxes(line: dict, reading: LineRead) -> None:
-        """記下此行字元框的來源：PP-OCRv6 讀到了什麼、在哪裡。"""
+    def _boxes(line: dict, reading: LineRead, chars: bool) -> None:
+        """記下此行詞框與字元框的來源：PP-OCRv6 讀到了什麼、在哪裡。chars：呼叫端另外要字元框。"""
         if reading.spans:
-            line["_chars"] = (reading.text, reading.confidences, reading.spans)
+            line["_chars"] = (reading.text, reading.confidences, reading.spans, chars)
 
     @staticmethod
     def _finish(segmented: Segmented, lines: list[dict], shape: tuple[int, ...]) -> list[dict]:
         """在拉直頁面上的閱讀順序，座標在原始影像上。"""
-        tables: list = []
-        if lines:
-            heights = sorted(line["bbox"][3] - line["bbox"][1] for line in lines)
-            tables = ruled_tables(segmented.page.image, heights[len(heights) // 2])
-        lines = page_order(lines, tables)
+        lines = page_order(lines, segmented.tables)
         limit = np.array([shape[1], shape[0]])
         flattened = segmented.page.warp is not None
         for line in lines:
             polygon = line.pop("polygon")
             if "_chars" in line:  # 文字定稿時，行自身的多邊形在原始座標中切分
-                reading, confidences, spans = line.pop("_chars")
+                reading, confidences, spans, chars = line.pop("_chars")
                 # 攤平頁面上切的是平的行，每個四邊形各自沿彎曲帶回
                 frame, *back = ((polygon, segmented.page.to_page) if flattened
                                 else (segmented.page.original_points(polygon),))
-                line["_place"] = (reading, confidences, spans, frame, line["vertical"], (shape[1], shape[0]), *back)
+                line["_place"] = (reading, confidences, spans, chars, frame, line["vertical"], (shape[1], shape[0]), *back)
             points = np.clip(segmented.page.original_points(polygon), 0, limit)
             line["polygon"] = [[round(float(x)), round(float(y))] for x, y in points]
             if flattened:  # 邊在原始影像上是曲線，框包住全部
@@ -402,8 +403,7 @@ class DualReadEngine:
         for i, read in enumerate(reads):
             if read.text.strip():
                 line = self._place(segmented, i, {"text": read.text, "confidence": round(read.confidence, 3)})
-                if options.char_boxes:
-                    self._boxes(line, read)
+                self._boxes(line, read, options.char_boxes)
                 if covered(line):
                     line.update(status=REVIEW, marked=read.text)
                 lines.append(line)
@@ -411,7 +411,7 @@ class DualReadEngine:
 
     def first_pass(self, image: np.ndarray, options: ReadOptions = ReadOptions()) -> tuple[dict, list[np.ndarray]]:
         """兩個 CTC 讀取器與裁定。同時回傳仍有爭議行的裁切圖；把它們的第三讀法交給 apply_third_readings()，沒有第三讀取器則
-        呼叫 finalise()；之後 chars.attach() 給行加上字元框。"""
+        呼叫 finalise()；之後 chars.attach() 給行加上詞框與字元框。"""
         reader_b = self.reader_b
         clock = [time.perf_counter()]
         segmented = self.segment(image, options.dewarp)
@@ -453,8 +453,7 @@ class DualReadEngine:
                 "confidence": round(verdict.confidence, 3), "agreement": round(verdict.agreement, 3),
                 "differences": [asdict(d) for d in verdict.differences], "readings": readings,
                 "crop": segmented.crops[i]})
-            if options.char_boxes:
-                self._boxes(line, a)
+            self._boxes(line, a, options.char_boxes)
             lines.append(line)
         return self._finish(segmented, lines, shape)
 

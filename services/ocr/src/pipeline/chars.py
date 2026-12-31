@@ -1,11 +1,15 @@
-"""字元框：一行中的每個字元在頁面上的位置。
+"""詞框與字元框：一行中的每個詞、每個字元在頁面上的位置。
 
 PP-OCRv6 給出每個字元沿其行的位置（CTC frames）。這裡把該位置變成原始影像上的四點多邊形，方法是沿行自身多邊形的長軸方向
 切開。框跟隨行的最終文字，不論來自哪個讀取器：裁定器放在 PP-OCRv6 所讀字元位置上的字元，接手該字元的位置；PP-OCRv6 漏掉
-的字元則與鄰字共用位置。每個有文字的行，其每個字元都有框。
+的字元則與鄰字共用位置。
+
+詞是行文字中以空白分開的片段，一定回報：詞框是其首字到末字的那一段，因此詞內每個字元框的中心都落在詞框裡。詞內不再
+切，所以數字、IP、代碼與沒有空白的中文不會被拆開。位置未知的行整行算一個詞。
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 
 import numpy as np
@@ -64,9 +68,9 @@ def fit_spans(final: str, reading: str, spans: Sequence[tuple[float, float]]) ->
     return [(place, j) for place, j in zip(places, source)]  # type: ignore[misc]
 
 
-def characters(text: str, confidences: Sequence[float], quads: np.ndarray,
+def characters(text: Sequence[str], confidences: Sequence[float], quads: np.ndarray,
                to_page: Callable[[np.ndarray], np.ndarray], size: tuple[int, int]) -> list[dict]:
-    """行的 `chars`：文字、信心值與原始影像座標中的多邊形。
+    """每個四邊形一筆 `{text, confidence, polygon}`，座標在原始影像上：`chars` 的字元，或 `words` 的詞。
     size：該影像的 (width, height)；點永不落在其外。"""
     points = np.clip(to_page(quads.reshape(-1, 2)), 0, np.array(size)).reshape(-1, 4, 2)
     return [{"text": character, "confidence": round(float(confidence), 3),
@@ -74,15 +78,41 @@ def characters(text: str, confidences: Sequence[float], quads: np.ndarray,
             for character, confidence, quad in zip(text, confidences, points)]
 
 
+def word_spans(text: str) -> list[tuple[int, int]]:
+    """行文字中各詞的 (start, end)：以空白分開的片段。"""
+    return [found.span() for found in re.finditer(r"\S+", text)]
+
+
+def words(text: str, spans: Sequence[tuple[int, int]], placed: Sequence[dict]) -> list[dict]:
+    """`words`：每個詞的文字、它在行文字中的位置，加上已放好的信心值與多邊形。"""
+    return [{**box, "text": text[start:end], "start": start, "end": end} for (start, end), box in zip(spans, placed)]
+
+
+def whole(text: str, confidence: float, polygon: list) -> list[dict]:
+    """位置未知的行：整行算一個詞，不從行框估算切點。"""
+    start, end = len(text) - len(text.lstrip()), len(text.rstrip())
+    return words(text, [(start, end)], [{"confidence": confidence, "polygon": polygon}]) if start < end else []
+
+
 def attach(result: dict) -> dict:
-    """在每個讀取器都對文字表過態之後，把 first_pass() 記下的內容轉為 `chars`。"""
+    """在每個讀取器都對文字表過態之後，把 first_pass() 記下的位置轉為 `words`，呼叫端要求時另加 `chars`。"""
     for line in result["lines"]:
         place = line.pop("_place", None)
-        if place is None or not line["text"]:
+        if place is None:  # 讀取器沒給位置
+            if "polygon" in line:
+                line["words"] = whole(line["text"], line["confidence"], line["polygon"])
             continue
-        reading, confidences, spans, frame, vertical, size, *back = place  # back：frame 不是影像座標時使用
-        fitted = fit_spans(line["text"], reading, spans)
-        quads = char_quads(frame, vertical, [span for span, _ in fitted])
+        reading, confidences, places, wanted, frame, vertical, size, *back = place  # back：frame 不是影像座標時使用
+        text = line["text"]
+        to_page = back[0] if back else (lambda points: points)
+        fitted = fit_spans(text, reading, places)
         scores = [confidences[j] if j is not None else line["confidence"] for _, j in fitted]
-        line["chars"] = characters(line["text"], scores, quads, back[0] if back else (lambda points: points), size)
+        spans = word_spans(text)
+        quads = char_quads(frame, vertical, [(fitted[start][0][0], fitted[end - 1][0][1]) for start, end in spans])
+        line["words"] = words(text, spans, characters(
+            [text[start:end] for start, end in spans], [min(scores[start:end]) for start, end in spans],
+            quads, to_page, size))
+        if wanted and text:
+            quads = char_quads(frame, vertical, [span for span, _ in fitted])
+            line["chars"] = characters(text, scores, quads, to_page, size)
     return result

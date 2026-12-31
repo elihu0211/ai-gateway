@@ -174,6 +174,20 @@ class Client(unittest.TestCase):
         with self.assertRaises(InvalidResponse):
             self.client.read(b"png", char_boxes=True)
 
+    def test_words_are_typed_and_must_cover_the_line_when_asked_for(self):
+        worded = json.loads(json.dumps(RESULT))
+        square = [[1, 2], [3, 2], [3, 4], [1, 4]]
+        for line in worded["lines"]:
+            line["words"] = [{"text": line["text"], "start": 0, "end": len(line["text"]), "confidence": 0.9,
+                              "polygon": square}]
+        Gateway.script = [(200, completion(worded), {}), (200, completion(), {}), (200, completion(), {})]
+        word = self.client.read(b"png", word_boxes=True).lines[1].words[0]
+        self.assertEqual((word.text, word.start, word.end, word.polygon[0]), ("230", 0, 3, (1, 2)))
+        self.assertNotIn("word_boxes", Gateway.seen[0][2])  # 閘道一定給詞框，不用送欄位
+        self.assertEqual(self.client.read(b"png").lines[1].words, ())  # 舊版閘道
+        with self.assertRaises(InvalidResponse):
+            self.client.read(b"png", word_boxes=True)
+
     def test_without_char_boxes_a_line_needs_none(self):
         plain = json.loads(json.dumps(RESULT))
         del plain["lines"][1]["chars"]
@@ -378,6 +392,25 @@ class Client(unittest.TestCase):
             self.assertIn(f'name="{name}"\r\n\r\n{value}\r\n'.encode(), sent)
         self.assertIn(b'filename="upload"\r\nContent-Type: application/pdf\r\n\r\n%PDF-\r\n', sent)
         self.assertNotIn(b"redact_entities", sent)
+
+    def test_no_model_is_named_and_boxes_come_back_with_the_lines(self):
+        square = [[1, 2], [3, 2], [3, 4], [1, 4]]
+        boxed = file_line("p1-l1", "23", polygon=square, words=[{"text": "23", "start": 0, "end": 2, "confidence": 0.9, "polygon": square}],
+                          chars=[{"text": c, "confidence": 0.9, "polygon": square} for c in "23"])
+        Gateway.script = [*read_as(file_answer(file_page(1, boxed))),
+                          *read_as(file_answer(file_page(1, file_line("p1-l1", "23"))))]
+        client = OcrClient(self.url, "key", sleep=self.slept.append)
+        line = client.read_file(b"%PDF-", banned_chars="\u51c8", char_boxes=True, word_boxes=True).pages[0].lines[0]
+        assert line.chars is not None
+        self.assertEqual(("".join(c.text for c in line.chars), line.words[0].text), ("23", "23"))
+        self.assertEqual(line.polygon, ((1, 2), (3, 2), (3, 4), (1, 4)))
+        sent = Gateway.seen[0][2]
+        self.assertNotIn(b'name="model"', sent)
+        self.assertIn(b'name="char_boxes"\r\n\r\ntrue\r\n', sent)
+        self.assertIn('name="banned_chars"\r\n\r\n\u51c8\r\n'.encode(), sent)
+        with self.assertRaises(InvalidResponse) as caught:
+            client.read_file(b"%PDF-", char_boxes=True)
+        self.assertNotIn("23", str(caught.exception))  # 頁面文字不進錯誤訊息
 
     def test_a_document_that_fails_is_not_a_result_and_is_removed(self):
         Gateway.script = [(202, job("failed", error="cannot open the PDF"), {}), (200, {}, {})]

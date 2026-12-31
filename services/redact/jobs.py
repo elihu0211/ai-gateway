@@ -73,6 +73,7 @@ class Job:
     options: redaction.Options
     dry_run: bool  # 只找，不塗
     dpi: int = 0  # PDF 頁面的渲染解析度；0 表示 PDF_DPI
+    priority: str = ""  # 呼叫端的 X-Priority，讀頁面時照樣帶給 OCR 服務
 
 
 def warm() -> None:
@@ -142,7 +143,8 @@ def run(job: Job) -> Answer:
     """一頁或一個 PDF -> {影像或 pdf, findings, ...}。findings 只說是什麼、在哪裡，絕不說原文。"""
     started = time.perf_counter()
     raw, media_type = open_uri(job.url)
-    client = aigw_client.OcrClient(OCR_URL, "unused", model=job.ocr_model, timeout=OCR_TIMEOUT, max_retries=2)
+    client = aigw_client.OcrClient(OCR_URL, "unused", model=job.ocr_model, timeout=OCR_TIMEOUT, max_retries=2,
+                                   headers={"X-Priority": job.priority} if job.priority else None)
     try:
         result: Result
         if redaction.is_pdf(raw):

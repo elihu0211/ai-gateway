@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+import collections
 import json
 import re
 from typing import Any
@@ -91,8 +92,12 @@ def _read(pages: list[dict]) -> list[dict]:
 def as_json(job: dict, pages: list[dict]) -> dict:
     read = _read(pages)
     review = [{"page": page["page"], **place} for page in read for place in to_check(page)]
-    return {"id": job["id"], "object": "document.result", "status": job["status"], "model": job["model"],
-            "task": job["task"], "metadata": metadata(job), "error": job["error"], "pages": read, "review": review}
+    out = {"id": job["id"], "object": "document.result", "status": job["status"], "model": job["model"],
+           "task": job["task"], "metadata": metadata(job), "error": job["error"], "pages": read, "review": review}
+    if job["task"] == "redact":  # 與同步端點相同的兩個欄位
+        out["findings"] = [{**found, "page": page["page"]} for page in read for found in page.get("findings", [])]
+        out["counts"] = dict(collections.Counter(found["type"] for found in out["findings"]))
+    return out
 
 
 def as_text(pages: list[dict]) -> str:

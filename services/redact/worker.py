@@ -13,6 +13,7 @@ import base64
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any, Literal, Protocol, TypedDict
 
 import redaction
@@ -178,22 +179,9 @@ def plan_of(body: ChatRequest) -> jobs.Job:
     if len(urls) != 1:
         raise HTTPException(400, f"exactly one image or PDF per request, got {len(urls)}")
     entities = redaction.ENTITIES if body.entities is None else tuple(dict.fromkeys(body.entities))
-    for name, given, known in (("entities", entities, redaction.ENTITIES), ("visual", body.visual, redaction.VISUAL)):
-        unknown = [kind for kind in given if kind not in known]
-        if unknown:
-            raise HTTPException(400, f"unknown {name} {', '.join(unknown)}; available: {', '.join(known)}")
-    if not entities and not body.visual:
-        raise HTTPException(400, "nothing to look for: give entities, visual, or both")
-    if any(kind in redaction.REGION_KINDS for kind in body.visual) and body.ocr_model == "apple-vision":
-        raise HTTPException(400, "seal and image regions come from the layout model: use pp-ocr or hybrid-ocr")
-    if body.mask_review and body.ocr_model != "hybrid-ocr":
-        raise HTTPException(400, "mask_review marks the lines hybrid-ocr could not settle: use ocr_model hybrid-ocr")
-    if not 0 <= body.pad <= 64:
-        raise HTTPException(400, "pad is 0 to 64 pixels")
-    if not redaction.is_fill(body.fill):
-        raise HTTPException(400, f"unknown fill {body.fill!r}; available: {', '.join(redaction.FILLS)}, or #RRGGBB")
-    if body.dpi is not None and not 72 <= body.dpi <= 300:
-        raise HTTPException(400, "dpi is 72 to 300")
+    reason = redaction.refused(entities, body.visual, body.ocr_model, body.mask_review, body.pad, body.fill, body.dpi)
+    if reason:
+        raise HTTPException(400, reason)
     options = redaction.Options(entities=entities, visual=tuple(dict.fromkeys(body.visual)),
                                 mask_review=body.mask_review, pad=body.pad, fill=body.fill)
     return jobs.Job(urls[0], body.ocr_model, options, body.dry_run, body.dpi or 0)
@@ -301,7 +289,7 @@ async def redact_document(request: Request) -> dict[str, Any]:
 async def answer(body: ChatRequest, request: Request) -> dict[str, Any]:
     if body.model.removeprefix("openai/") != MODEL:
         raise HTTPException(404, f"unknown model {body.model}; available: {MODEL}")
-    job = plan_of(body)
+    job = replace(plan_of(body), priority=request.headers.get("x-priority", ""))
 
     async def wanted() -> bool:
         return not await request.is_disconnected()

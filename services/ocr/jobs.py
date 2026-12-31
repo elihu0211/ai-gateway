@@ -4,8 +4,10 @@
 載入整個 SikaDeer-OCR。
 """
 import fcntl
+import io
 import json
 import os
+from pathlib import Path
 
 from typing import Any, NamedTuple
 
@@ -15,7 +17,8 @@ from PIL import Image
 import vision
 from aigw.queueing import Rejected
 from config import load_config
-from documents.render import PageRef, count_pages as pages_in, render
+from documents.encryption import stored
+from documents.render import PageRef, count_pages as pages_in, oversize, render
 from pipeline.native import native
 from recognizers.base import ReadOptions
 
@@ -223,6 +226,45 @@ def personal_data(job):
     reading = parse_result({**result, "width": image.width, "height": image.height, "engine": "", "seconds": 0})
     return [{"type": found.kind, "source": found.source, "bbox": list(found.box)}
             for found in analyze(image, reading, Options(entities=tuple(entities)))]
+
+
+def refused_redaction(asked):
+    """task=redact 的上傳在讀任何頁面前就拒絕做不到的要求，規則與去識別化服務的同步端點相同。"""
+    from redaction import refused
+
+    entities, visual, ocr_model, mask_review, pad, fill = asked
+    reason = refused(entities, visual, ocr_model, mask_review, pad, fill, None)  # dpi 已由上傳表單檢查
+    if reason:
+        raise Rejected(400, reason)
+
+
+# 去識別化服務直接收的影像格式
+SENT_AS_IS = ("image/png", "image/jpeg", "image/webp", "image/bmp", "image/tiff")
+
+
+def redaction_picture(job):
+    """(PageRef, 文件頁數) -> (交給去識別化服務的位元組, 媒體類型)。單頁影像原樣送出，和同步端點收到的一樣；其他渲染
+    成 PNG。塗好的頁面要保持原來的大小，所以過大的 PDF 頁面拒絕而非縮小。"""
+    source, pages = job
+    if source.media_type in SENT_AS_IS and pages == 1 and (
+            source.media_type != "image/tiff" or pages_in(source.path, source.media_type, source.key) == 1):
+        stored_as = stored(source.path, source.key)
+        return stored_as if isinstance(stored_as, bytes) else Path(stored_as).read_bytes(), source.media_type
+    if source.media_type == "application/pdf" and oversize(source, vision.MAX_PIXELS):
+        raise Rejected(413, f"page {source.number} is larger than {vision.MAX_PIXELS // 1_000_000} megapixels "
+                            f"at {source.dpi} dpi")
+    out = io.BytesIO()
+    load(source).save(out, "PNG")
+    return out.getvalue(), "image/png"
+
+
+def painted_page(job):
+    """(塗好的 PNG, dpi) -> 紙張大小與原頁相同的單頁 PDF。"""
+    from redaction import page_pdf
+
+    picture, dpi = job
+    image: Any = Image.open(io.BytesIO(picture))
+    return page_pdf(image, dpi)
 
 
 def read_disputed(crops):

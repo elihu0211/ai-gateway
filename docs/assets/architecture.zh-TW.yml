@@ -57,7 +57,7 @@ edges:
   - {from: gateway, to: redact, label: "127.0.0.1:8002"}
   - {from: gateway, to: ocr, weight: thick, label: "127.0.0.1:8001"}
   - {from: gateway, to: mlx, label: "127.0.0.1:8004"}
-  - {from: redact.right, to: ocr.left, style: dashed}
+  - {from: redact.right, to: ocr.left, style: dashed, arrow: both}
   - {from: ocr.right, to: mlx.left, style: dashed, label: auto-ocr}
   - {from: ocr.top@0.97, to: hook.bottom@0.07, style: dashed, label: webhook}
   - {from: ocr.bottom, to: vision.top}

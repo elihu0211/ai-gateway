@@ -183,7 +183,7 @@ async def planned(request: Request, documents: api.Documents, caller: Caller, fi
     for name in api.LISTS:
         if name in fields:
             given[name] = listed(fields[name])
-    model = fields.get("model", "hybrid-ocr")
+    model = fields.get("model") or api.default_model(fields.get("task"))
     if model not in api.MODEL_NAMES:
         raise HTTPException(422, f"model: one of {', '.join(api.MODEL_NAMES)}")
     task = fields.get("task")

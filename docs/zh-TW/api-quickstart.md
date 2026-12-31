@@ -96,7 +96,8 @@ curl https://ai.example.com/v1/documents -H "Authorization: Bearer $API_KEY" -H 
 | `metadata` | 選填 | 字串值的 JSON 物件，隨文件與通知原樣回傳；至多 16 組，鍵至多 64 字元，值至多 512 字元 |
 | `document_annotation_format` | 選填 | 指定擷取欄位的 JSON Schema，至多 65,536 字元 |
 | `stamp_fields` | 選填 | 應蓋紅色或藍色印章的欄位標籤；可重複給定或以逗號分隔 |
-| `redact_entities` | 選填 | 回報位置的[個資類型](#個資類型)；可重複給定或以逗號分隔。只回報位置，不塗改檔案 |
+| `redact_entities` | 選填 | [個資類型](#個資類型)；可重複給定或以逗號分隔。預設只回報位置；`task=redact` 時是要塗的類型 |
+| `task` | 選填 | `redact`：塗掉個資，以 `format=redacted` 下載；另收 `redact_visual`、`mask_review`、`pad`、`fill`、`dry_run`。不回傳原文 |
 
 後三項的結果只出現在 `format=document.v1`。
 

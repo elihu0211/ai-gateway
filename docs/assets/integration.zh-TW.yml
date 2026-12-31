@@ -4,7 +4,7 @@
 # 重繪：uv run <draw-layered-diagrams>/scripts/draw.py docs/assets
 title: 第三方怎麼串接
 subtitle: （你的系統只會碰到一個 HTTPS 位址）
-footer: 讀取文件先拿 ID，完成時可用簽章 webhook 通知你；遮蔽是同步呼叫
+footer: 讀取或遮蔽文件先拿 ID，完成時可用簽章 webhook 通知你；單張影像遮蔽可同步呼叫
 bands:
   - color: blue
     name: 你的系統
@@ -26,7 +26,7 @@ bands:
     note: 在提供者的主機上
     rows:
       - - {id: engines, at: [3, 19], text: [辨識與去識別化, 影像不送往第三方模型服務]}
-        - {id: jobs, at: [29, 17], text: [背景工作, 逐頁辨識, "結果到期自動刪除"]}
+        - {id: jobs, at: [29, 17], text: [背景工作, 逐頁辨識或遮蔽, "結果到期自動刪除"]}
 edges:
   - {from: app, to: entry, weight: thick, label: Bearer 金鑰}
   - {from: entry, to: sync, weight: thick}

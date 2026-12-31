@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import tempfile
+import threading
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,15 +34,17 @@ from documents.store import COMPLETED, FAILED, IdempotencyConflict, NotDeleted, 
 
 PATH = "/v1/documents"
 Model = Literal["hybrid-ocr", "pp-ocr", "sikadeer-ocr", "apple-vision", "auto-ocr"]
-Task = Literal["text", "markdown", "json", "kv"]
+Task = Literal["text", "markdown", "json", "kv", "redact"]
 Status = Literal["queued", "processing", "completed", "failed"]
 MODEL_NAMES, TASK_NAMES = get_args(Model), get_args(Task)
 HEARTBEAT = 15.0
+MERGING = threading.Lock()  # pdfium 一次只能在一個執行緒裡用
 # OpenAI `metadata` 的限制
 MAX_PAIRS, MAX_KEY, MAX_VALUE, MAX_METADATA = 16, 64, 512, 16_384
 # 上傳表單中不屬於讀取選項的欄位
 JOB_FIELDS = frozenset({"file", "model", "task", "dpi", "pages", "metadata"})
-LISTS = ("stamp_fields", "redact_entities")
+LISTS = ("stamp_fields", "redact_entities", "redact_visual")
+REDACT = "redact"  # task，也是金鑰要有權限的模型名稱
 MAX_SCHEMA = 65_536  # document_annotation_format 的字元數
 POLL_AFTER = 2  # 呼叫端再次詢問未完成文件前應等待的秒數
 log = logging.getLogger("uvicorn.error")
@@ -126,6 +129,8 @@ class DocumentResult(BaseModel):
     pages: list[dict] = Field(description="逐頁：page、status、error、text、lines，以及讀取時加上的內容。"
                                           "主金鑰另有 model_versions：讀過它的每個模型與其權重的 SHA-256 前綴，無法得知時為 null")
     review: list[ReviewLine]
+    findings: list[dict] | None = Field(default=None, description="僅 task=redact：塗了什麼、在哪裡（type、source、box、page）")
+    counts: dict[str, int] | None = Field(default=None, description="僅 task=redact：各種類的數量")
 
 
 class DeletionRecord(BaseModel):
@@ -256,16 +261,22 @@ class Plan:
     options: str | None
 
 
+def default_model(task: str | None) -> str:
+    return "pp-ocr" if task == REDACT else "hybrid-ocr"
+
+
 async def plan(request: Request, documents: Documents, caller: Caller, *, model: str, task: str | None, dpi: int,
                pages: str | None, metadata: str | None, given: dict[str, object]) -> Plan:
     """收檔案之前能做的檢查。`given` 是檔案與工作本身欄位以外的欄位。"""
-    if not caller.may_use(model):
-        raise HTTPException(403, f"this key may not use {model}")
+    # 去識別化要的是 `redact` 的權限；由誰讀頁面是它內部的事，和同步端點一樣
+    needed = REDACT if task == REDACT else model
+    if not caller.may_use(needed):
+        raise HTTPException(403, f"this key may not use {needed}")
     asked_options: dict[str, object] = {}
     reading: str = task or "text"
     if documents.prepare:
         reading, asked_options = await documents.prepare(request, model, task, given)
-    if reading != "text" and model not in ("hybrid-ocr", "sikadeer-ocr") and (model != "pp-ocr" or reading == "kv"):
+    if reading not in ("text", REDACT) and model not in ("hybrid-ocr", "sikadeer-ocr") and (model != "pp-ocr" or reading == "kv"):
         raise HTTPException(400, f"{model} cannot do task {reading}; use hybrid-ocr or sikadeer-ocr")
     if pages is not None:
         try:
@@ -273,7 +284,7 @@ async def plan(request: Request, documents: Documents, caller: Caller, *, model:
         except Rejected as error:
             raise HTTPException(error.status, error.message) from error
     labels = parse_metadata(metadata)
-    reason = documents.unavailable(model, reading)
+    reason = documents.unavailable(model, "text" if reading == REDACT else reading)
     if reason:
         raise HTTPException(503, reason)
     kept = json.dumps(asked_options, ensure_ascii=False, sort_keys=True) if asked_options else None
@@ -298,7 +309,10 @@ async def accept(documents: Documents, caller: Caller, planned: Plan, source: Bi
         if not job:
             if store.active(caller.owner) >= documents.max_active or store.active() >= documents.max_queued:
                 raise HTTPException(429, "too many unfinished documents, retry later", {"Retry-After": "30"})
-            lane = "full" if documents.full_model(model, reading) else "dual" if model == "hybrid-ocr" else "fast"
+            if reading == REDACT:
+                lane = REDACT
+            else:
+                lane = "full" if documents.full_model(model, reading) else "dual" if model == "hybrid-ocr" else "fast"
             name = "".join(c for c in os.path.basename(filename or "") if c.isprintable())[:255] or "upload"
             job, created = store.create(caller.owner, upload, lane=lane, model=model, task=reading, dpi=dpi,
                                         filename=name, media_type=kind, size=size, sha256=sha,
@@ -320,10 +334,10 @@ async def create_document(
     request: Request,
     response: Response,
     file: UploadFile = File(description="PDF、PNG、JPEG、TIFF、WebP、BMP 或 HEIC"),
-    model: Model = Form("hybrid-ocr"),
+    model: Model | None = Form(None, description="省略時 hybrid-ocr；task=redact 時 pp-ocr"),
     task: Task | None = Form(None, description=(
         "省略時為 text，要求欄位或蓋章檢查時為 markdown。apple-vision 與 auto-ocr 只讀文字；"
-        "kv 需要 hybrid-ocr 或 sikadeer-ocr")),
+        "kv 需要 hybrid-ocr 或 sikadeer-ocr；redact 塗掉個資，不回傳原文，金鑰要有 redact 的權限")),
     dpi: int = Form(200, ge=72, le=300, description="PDF 頁面的渲染解析度"),
     pages: str | None = Form(None, max_length=MAX_SELECTION,
                              description='要讀的頁面，從 1 起算，例如 "1-3,5"；省略時全部'),
@@ -333,7 +347,13 @@ async def create_document(
     stamp_fields: list[str] | None = Form(None, description=(
         "應蓋紅章或藍章位置的標籤；可重複給，或以逗號分隔")),
     redact_entities: list[str] | None = Form(None, description=(
-        "要找的個資種類；可重複給，或以逗號分隔")),
+        "要找的個資種類；可重複給，或以逗號分隔。task=redact 時省略為全部，空字串為不找文字")),
+    redact_visual: list[str] | None = Form(None, description=(
+        "僅 task=redact：另外要塗的非文字內容 seal、image、red_seal、faces、barcodes")),
+    mask_review: bool | None = Form(None, description="僅 task=redact 與 hybrid-ocr：待複核的行也塗掉"),
+    pad: int | None = Form(None, description="僅 task=redact：每個框外加的像素，0 到 64，預設 4"),
+    fill: str | None = Form(None, max_length=20, description="僅 task=redact：black（預設）、#RRGGBB 或 background"),
+    dry_run: bool | None = Form(None, description="僅 task=redact：只找不塗"),
     banned_chars: str | None = Form(None, description="任何讀取器都不得寫出的字元；僅 pp-ocr 與 hybrid-ocr"),
     char_boxes: bool | None = Form(None, description="加上 lines[].chars；僅 pp-ocr 與 hybrid-ocr"),
     dewarp: bool | None = Form(None, description="false 時，拍照的頁面照原樣讀取"),
@@ -350,7 +370,7 @@ async def create_document(
     for name in LISTS:
         if name in form:
             given[name] = [part for value in form.getlist(name) if isinstance(value, str) for part in listed(value)]
-    planned = await plan(request, documents, caller, model=model, task=task, dpi=dpi, pages=pages,
+    planned = await plan(request, documents, caller, model=model or default_model(task), task=task, dpi=dpi, pages=pages,
                          metadata=metadata, given=given)
     job, created = await accept(documents, caller, planned, file.file, file.filename, idempotency_key)
     response.headers["Location"] = f"{PATH}/{job['id']}"
@@ -446,16 +466,44 @@ async def document_events(document_id: str, caller: Caller = Depends(current_cal
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
-@router.get("/{document_id}/result", summary="辨識出的文字",
-            responses={200: {"model": DocumentResult, "description": "依 `format` 回 JSON、純文字或 Markdown",
-                             "content": {"text/plain": {"schema": {"type": "string"}},
+def redacted_file(documents: Documents, job: dict) -> Response:
+    """塗好的文件。缺任何一頁就什麼都不給：部分塗好的文件不交出去。"""
+    if job["status"] != COMPLETED:
+        raise HTTPException(409, f"there is no redacted file, the document did not finish: {job['error']}")
+    pages = documents.store.outputs(job["id"])
+    if len(pages) != job["pages"]:
+        raise HTTPException(409, "there is no redacted file: dry_run paints nothing")
+    if job["media_type"] != "application/pdf" and job["pages"] == 1:
+        content, media, name = pages[0], "image/png", "redacted.png"
+    else:
+        from redaction import merge
+
+        with MERGING:
+            content, media, name = merge(pages), "application/pdf", "redacted.pdf"
+    return Response(content, media_type=media, headers={
+        "Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
+@router.get("/{document_id}/result", summary="辨識出的文字或塗好的文件",
+            responses={200: {"model": DocumentResult,
+                             "description": "依 `format` 回 JSON、純文字、Markdown 或塗好的檔案",
+                             "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}},
+                                         "image/png": {"schema": {"type": "string", "format": "binary"}},
+                                         "text/plain": {"schema": {"type": "string"}},
                                          "text/markdown": {"schema": {"type": "string"}}}},
                        **errors(401, 403, 404, 409, 422, 503)})
-async def document_result(document_id: str, format: Literal["json", "text", "markdown", "document.v1"] = "json",
+async def document_result(document_id: str,
+                          format: Literal["json", "text", "markdown", "document.v1", "redacted"] = "json",
                           caller: Caller = Depends(current_caller), documents: Documents = Depends(service)):
     job = find(documents, document_id, caller)
     if job["status"] not in (COMPLETED, FAILED):
         raise HTTPException(409, "the document is not finished; poll it or follow its events")
+    if job["task"] == REDACT and format not in ("json", "redacted"):
+        raise HTTPException(422, "a redaction returns no text: use format=json or format=redacted")
+    if format == "redacted":
+        if job["task"] != REDACT:
+            raise HTTPException(422, "format=redacted is for task redact")
+        return await asyncio.to_thread(redacted_file, documents, job)
     pages = documents.store.pages(document_id)
     if not pages:  # 在任何頁面之前就失敗：空結果看起來會像空文件
         raise HTTPException(409, f"nothing was read: {job['error']}")

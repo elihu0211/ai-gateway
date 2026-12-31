@@ -44,6 +44,28 @@ def is_fill(value: str) -> bool:
     return value in FILLS or COLOUR.fullmatch(value) is not None
 
 
+def refused(entities: Sequence[str], visual: Sequence[str], ocr_model: str, mask_review: bool, pad: int, fill: str,
+            dpi: int | None) -> str | None:
+    """這組要求做不到的原因，或 None。同步端點與文件工作共用，兩邊收的東西才一樣。"""
+    for name, given, known in (("entities", entities, ENTITIES), ("visual", visual, VISUAL)):
+        unknown = [kind for kind in given if kind not in known]
+        if unknown:
+            return f"unknown {name} {', '.join(unknown)}; available: {', '.join(known)}"
+    if not entities and not visual:
+        return "nothing to look for: give entities, visual, or both"
+    if any(kind in REGION_KINDS for kind in visual) and ocr_model == "apple-vision":
+        return "seal and image regions come from the layout model: use pp-ocr or hybrid-ocr"
+    if mask_review and ocr_model != "hybrid-ocr":
+        return "mask_review marks the lines hybrid-ocr could not settle: use ocr_model hybrid-ocr"
+    if not 0 <= pad <= 64:
+        return "pad is 0 to 64 pixels"
+    if not is_fill(fill):
+        return f"unknown fill {fill!r}; available: {', '.join(FILLS)}, or #RRGGBB"
+    if dpi is not None and not 72 <= dpi <= 300:
+        return "dpi is 72 to 300"
+    return None
+
+
 class NoVision(RuntimeError):
     """要求了人臉或條碼，而 Apple Vision 無法查看。"""
 

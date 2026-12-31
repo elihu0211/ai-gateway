@@ -133,6 +133,7 @@ class DocumentLine:
     status: str | None = None
     words: tuple[Word, ...] = ()  # 閘道尚未提供詞框時為空
     chars: tuple[Char, ...] | None = None  # 讀取時要求 char_boxes 才有
+    polygon: tuple[tuple[int, int], ...] = ()  # 同 Line.polygon；引擎沒給時為空
 
 
 @dataclass(frozen=True)
@@ -251,7 +252,8 @@ def _document_line(raw: Mapping[str, Any], alternatives: Mapping[str, tuple[str,
                         bbox=(x0, y0, x1, y1), review=_get(raw, "review", bool),
                         alternatives=alternatives.get(_get(raw, "id", str), ()),
                         status=_get(raw, "status", str, type(None)) if "status" in raw else None,
-                        words=_words(raw), chars=_chars(raw))
+                        words=_words(raw), chars=_chars(raw),
+                        polygon=_points(raw.get("polygon") or ()))
 
 
 def _page(raw: Mapping[str, Any], review: Iterable[Mapping[str, Any]], truncated: bool) -> Page:

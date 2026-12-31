@@ -40,7 +40,7 @@ for page in document.pages:
 | `Document` | `model`：讀它的引擎，一般金鑰是 `None`；`pages`；`redactions`，沒給 `redact` 時是空的 |
 | `Redaction` | `page`；`type`，例如 `tw_id`；`bbox`：要遮的範圍，以原送出頁面的像素計 |
 | `Page` | `page`：在檔案中的頁碼，從 1 起算；`width`、`height`、`rotation`；`text`；`lines`；`review`：有疑慮但指不出是哪一行，或讀取被截斷時為真 |
-| `DocumentLine` | `text`；`confidence`，引擎沒給時是 `None`；`bbox`：轉正前、原送出頁面上的像素；`review`；`alternatives`：兩個讀取器不一致時各自讀到的內容；`status`：`hybrid-ocr` 兩個讀取器的比對結果 `agreed`、`resolved` 或 `review`，只有一個讀取器或閘道還不提供時是 `None`；`words`：同 `Line.words`；`chars`：要求 `char_boxes` 時同 `Line.chars`，否則 `None` |
+| `DocumentLine` | `text`；`confidence`，引擎沒給時是 `None`；`bbox`：轉正前、原送出頁面上的像素；`review`；`alternatives`：兩個讀取器不一致時各自讀到的內容；`status`：`hybrid-ocr` 兩個讀取器的比對結果 `agreed`、`resolved` 或 `review`，只有一個讀取器或閘道還不提供時是 `None`；`words`：同 `Line.words`；`chars`：要求 `char_boxes` 時同 `Line.chars`，否則 `None`；`polygon`：同 `Line.polygon`，引擎沒給時是空的 |
 
 - 讀法由閘道決定，不用指定模型；要指定時才給 `OcrClient(model=…)`。`read()` 走的 Chat Completions 規定要有模型，沒給時送 `hybrid-ocr`。
 - `banned_chars`、`char_boxes`、`word_boxes` 與 `read()` 相同，逐行結果在 `page.lines`。

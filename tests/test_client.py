@@ -395,7 +395,7 @@ class Client(unittest.TestCase):
 
     def test_no_model_is_named_and_boxes_come_back_with_the_lines(self):
         square = [[1, 2], [3, 2], [3, 4], [1, 4]]
-        boxed = file_line("p1-l1", "23", words=[{"text": "23", "start": 0, "end": 2, "confidence": 0.9, "polygon": square}],
+        boxed = file_line("p1-l1", "23", polygon=square, words=[{"text": "23", "start": 0, "end": 2, "confidence": 0.9, "polygon": square}],
                           chars=[{"text": c, "confidence": 0.9, "polygon": square} for c in "23"])
         Gateway.script = [*read_as(file_answer(file_page(1, boxed))),
                           *read_as(file_answer(file_page(1, file_line("p1-l1", "23"))))]
@@ -403,6 +403,7 @@ class Client(unittest.TestCase):
         line = client.read_file(b"%PDF-", banned_chars="\u51c8", char_boxes=True, word_boxes=True).pages[0].lines[0]
         assert line.chars is not None
         self.assertEqual(("".join(c.text for c in line.chars), line.words[0].text), ("23", "23"))
+        self.assertEqual(line.polygon, ((1, 2), (3, 2), (3, 4), (1, 4)))
         sent = Gateway.seen[0][2]
         self.assertNotIn(b'name="model"', sent)
         self.assertIn(b'name="char_boxes"\r\n\r\ntrue\r\n', sent)

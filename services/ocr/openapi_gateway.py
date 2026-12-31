@@ -19,7 +19,7 @@ names a URL the server would fetch.
 Every error has one shape (Error), whether the gateway or a service behind it answers: a `code` that does not change
 between releases, whether the same request can work later, and after how many seconds.
 
-Guide: docs/en/integration-spec.md and docs/zh-TW/integration-spec.md."""
+Guide: docs/zh-TW/integration-spec.md."""
 
 
 def text(description: str = "", **more) -> dict:

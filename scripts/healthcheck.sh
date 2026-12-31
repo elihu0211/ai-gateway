@@ -38,9 +38,9 @@ advise() {
   [ ! -d "$DOCUMENTS_DIR" ] || no_backup "$DOCUMENTS_DIR" ||
     echo "warning: Time Machine keeps copies of deleted documents; run: tmutil addexclusion \"$DOCUMENTS_DIR\"" >&2
   [ "$(pmset -g | awk '$1 == "sleep" { print $2 }')" = 0 ] ||
-    echo "warning: this Mac may sleep, which stops the services and can write memory to the disk (docs/en/deploy-server.md, step 1)" >&2
+    echo "warning: this Mac may sleep, which stops the services and can write memory to the disk (docs/zh-TW/deploy-server.md, step 1)" >&2
   ! database_takes_anyone ||
-    echo "warning: PostgreSQL takes connections without a password, so any account on this Mac can read and change the database (docs/en/deploy-server.md, step 4)" >&2
+    echo "warning: PostgreSQL takes connections without a password, so any account on this Mac can read and change the database (docs/zh-TW/deploy-server.md, step 4)" >&2
 }
 
 for _ in $(seq "${HEALTH_TRIES:-90}"); do

@@ -3,7 +3,7 @@ softer.
 
 A character written wide apart is read as two (明 as 日明), and so on: which way it falls hangs on small things, among
 them the width of the line. So a doubtful line is read three more times, and the reading that comes up most often is
-taken. One that comes up once never replaces the first. How often that helps: docs/en/ocr-evaluation.md.
+taken. One that comes up once never replaces the first. How often that helps: docs/zh-TW/ocr-evaluation.md.
 
 Not for other lines: a narrower line can also lose a character, and only a line under a stamp is always for a person to
 check.

@@ -1,4 +1,4 @@
-"""The documents API: upload, follow, fetch and delete. See docs/en/documents-api.md."""
+"""The documents API: upload, follow, fetch and delete. See docs/zh-TW/documents-api.md."""
 from __future__ import annotations
 
 import asyncio

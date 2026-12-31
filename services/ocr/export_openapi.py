@@ -19,7 +19,7 @@ GATEWAY_TARGET = ROOT / "docs" / "openapi" / "gateway.yaml"
 SERVERS = [{"url": "http://127.0.0.1:4000", "description": "The gateway, on the server itself"}]
 DESCRIPTION = """Upload a PDF or an image, follow its progress and fetch the text. Pages are read in the background.
 Every request needs a virtual key of the gateway; a caller only ever sees their own documents.
-Guides: docs/en/documents-api.md and docs/zh-TW/documents-api.md."""
+Guides: docs/zh-TW/documents-api.md."""
 
 
 def public_spec(app) -> dict:
@@ -57,7 +57,7 @@ def public_spec(app) -> dict:
 OCR_DESCRIPTION = """Read an image or a short PDF while the caller waits. The request is that of Mistral's OCR API, or
 a file upload; the answer is a document.v1 object with the fields of that API added. Longer files go to the Documents API.
 Every request needs a virtual key of the gateway, and its models, limits and usage apply.
-Guides: docs/en/api.md and docs/zh-TW/api.md."""
+Guides: docs/zh-TW/api.md."""
 OCR_ERRORS = {400: "The request or the file has a problem, or an option is not supported", 401: "Invalid API key",
               403: "The key may not use this model, or there is no such model", 413: "Too large, or too many pages",
               415: "Not a PDF or a supported image", 422: "Invalid field",

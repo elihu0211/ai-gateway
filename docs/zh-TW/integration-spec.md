@@ -1,7 +1,5 @@
 # 第三方串接規格書
 
-[English](../en/integration-spec.md) · **繁體中文**
-
 給要從自己的系統串接這組 API 的第三方開發者。這一份就能完成串接；機器可讀的完整定義在 [`gateway.yaml`](../openapi/gateway.yaml)（OpenAPI 3.1，含 webhook），可以匯入的範例在 [Postman 集合](postman.md)。
 
 ![第三方串接的整體架構](../assets/integration.zh-TW.png)

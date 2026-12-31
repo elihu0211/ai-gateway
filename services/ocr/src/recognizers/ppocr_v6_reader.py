@@ -34,7 +34,7 @@ class PPOCRv6Reader:
         # One thread a call and several calls at once, like reader B: a line is too small to share out among its
         # threads, and this model takes several times as long for a line in a batch as for a line alone. So a call
         # is one line (`a_batch`) with one thread, and as many calls run at once as there are threads
-        # (docs/en/architecture.md, "Inference")
+        # (docs/zh-TW/architecture.md, 〈推論〉)
         self.session = cpu_session(folder / "inference.onnx", 1)
         self.lanes = ThreadPoolExecutor(self.threads, thread_name_prefix="reader-a")
         # The GPU takes `rec_batch` lines a call, at one of the widths, so that it sees a handful of shapes only. Core ML

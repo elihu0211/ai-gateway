@@ -281,10 +281,8 @@ class Lists(unittest.TestCase):
             self.assertNotRegex(path, tunnel[1])
 
     def test_the_manual_has_every_setting(self):
-        for language in ("en", "zh-TW"):
-            text = (ROOT / "docs" / language / "configuration.md").read_text(encoding="utf-8")
-            missing = [name for name in NAMES if f"`{name}`" not in text]
-            self.assertEqual(missing, [], f"docs/{language}/configuration.md")
+        text = (ROOT / "docs" / "zh-TW" / "configuration.md").read_text(encoding="utf-8")
+        self.assertEqual([name for name in NAMES if f"`{name}`" not in text], [], "docs/zh-TW/configuration.md")
 
 
 if __name__ == "__main__":

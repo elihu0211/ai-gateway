@@ -1,7 +1,5 @@
 # 各語言架構分工
 
-[English](../en/language-architecture.md) · **繁體中文**
-
 說明 `macos-ai-gateway` 在 **Mac Studio M5 Max 48 GB**（18 核心、32／40 核 GPU、48 GB 統一記憶體、無容器、launchd + Homebrew + Keychain）上，各程式語言（Go、Rust、Swift／Obj-C、C++／Obj-C++、Python）的最佳責任邊界與漸進重構路線。系統現況見[架構](architecture.md)，OCR 雙讀管線細節見[雙讀架構](../../services/ocr/docs/ARCHITECTURE.md)。
 
 <img src="../assets/language-architecture.zh-TW.png" alt="各語言在 macos-ai-gateway 的最佳位置分層架構圖" width="100%">

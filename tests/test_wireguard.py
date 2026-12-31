@@ -150,11 +150,9 @@ class WireGuard(unittest.TestCase):
             self.assertEqual(network.prefixlen, 32)
             self.assertTrue(network.subnet_of(ipaddress.IPv4Network("192.0.2.0/24")))
 
-    def test_the_manual_pins_one_release_in_both_languages(self):
-        pins = [set(re.findall(r"wireproxy/releases/download/(\S+)|\b([0-9a-f]{64})\b", (ROOT / "docs" / language / "deploy-server.md").read_text()))
-                for language in ("en", "zh-TW")]
-        self.assertEqual(len(pins[0]), 2)
-        self.assertEqual(pins[0], pins[1])
+    def test_the_manual_pins_the_release(self):
+        text = (ROOT / "docs" / "zh-TW" / "deploy-server.md").read_text(encoding="utf-8")
+        self.assertEqual(len(set(re.findall(r"wireproxy/releases/download/(\S+)|\b([0-9a-f]{64})\b", text))), 2)
 
 
 NOW = 1_800_000_000

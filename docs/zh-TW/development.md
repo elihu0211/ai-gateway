@@ -1,7 +1,5 @@
 # 開發
 
-[English](../en/development.md) · **繁體中文**
-
 給要改這個專案或新增服務的人。元件與程式檔的對應見[架構](architecture.md#元件)。在開發機做，伺服器只執行 `scripts/update.sh`。
 
 ## 前景執行
@@ -226,4 +224,4 @@ OCR 服務的引擎：
 
 GitHub 不接受直接推送到 `main`：開 PR，`ci` 通過、且 CodeQL 沒有找到錯誤與高風險以上的安全警告後合併。等 `main` 上的 `ci` 也通過，再到伺服器執行 `scripts/update.sh`；開了自動更新的伺服器則等你[發布版本](operations.md#發布版本)。`v*` 標籤推上去後不能改也不能刪。文件和它描述的程式在同一個提交裡改。
 
-索引是 `README.md` 與 `README.zh-TW.md`。文件有 `docs/en/`、`docs/zh-TW/` 兩份，一起改。架構圖由 `docs/assets/` 的 `.yml` 畫出，改規格再重畫。
+索引是 `README.md`。文件在 `docs/zh-TW/`，只寫繁體中文。架構圖由 `docs/assets/` 的 `.yml` 畫出，改規格再重畫。

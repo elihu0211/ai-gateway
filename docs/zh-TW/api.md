@@ -1,7 +1,5 @@
 # API
 
-[English](../en/api.md) · **繁體中文**
-
 給寫呼叫端程式的人：選哪個端點、送什麼、回什麼、錯誤怎麼處理。可以直接匯入的範例在 [Postman 集合](postman.md)，機器可讀的定義在 [OpenAPI](../openapi/)（整套對外 API 是 [`gateway.yaml`](../openapi/gateway.yaml)）。要交給第三方的一份文件是[串接規格書](integration-spec.md)。
 
 ## 選哪個端點

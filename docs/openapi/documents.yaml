@@ -6,7 +6,7 @@ info:
 
     Every request needs a virtual key of the gateway; a caller only ever sees their own documents.
 
-    Guides: docs/en/documents-api.md and docs/zh-TW/documents-api.md.'
+    Guides: docs/zh-TW/documents-api.md.'
   license:
     name: MIT
 servers:

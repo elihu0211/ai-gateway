@@ -1,7 +1,5 @@
 # OCR 模型怎麼選
 
-[English](../en/ocr-models.md) · **繁體中文**
-
 給要決定 `model` 填什麼的人。管線怎麼運作見[雙讀架構](../../services/ocr/docs/ARCHITECTURE.md)，錯誤率數字在[OCR 實測](ocr-evaluation.md)，呼叫方式在 [API](api.md)。
 
 | 模型 | 做法 | 適用 | 代價 |

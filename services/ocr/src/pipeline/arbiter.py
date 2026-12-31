@@ -87,7 +87,7 @@ def align(a: str, b: str) -> list[tuple[int | None, int | None]]:
 def confirms(third: str, first: str) -> bool:
     """Does the decoder's reading settle a disputed line in favour of PP-OCRv6's?
 
-    Nothing else it says counts. Measured on real pages (docs/en/ocr-evaluation.md), a line it settled with reader B,
+    Nothing else it says counts. Measured on real pages (docs/zh-TW/ocr-evaluation.md), a line it settled with reader B,
     or with a mix of the two, was wrong three times as often as one it settled with PP-OCRv6; and its own text, which is
     generated, was further from the page than what the two CTC readers had left."""
     def plain(text: str) -> str:

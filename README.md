@@ -1,14 +1,13 @@
 <p align="center">
-  <img src="docs/assets/banner.en.svg" alt="macos-ai-gateway: self-hosted AI gateway for Apple Silicon Macs" width="100%">
+  <img src="docs/assets/banner.zh-TW.svg" alt="macos-ai-gateway：在 Apple Silicon Mac 上自架 AI 閘道" width="100%">
 </p>
 
 <p align="center">
-  <b>English</b> · <a href="README.zh-TW.md">繁體中文</a>
 </p>
 
 <p align="center">
-  A self-hosted AI gateway for Apple Silicon Macs.<br>
-  One OpenAI-compatible endpoint in front of models that run on your own machine, with keys, usage logs and an Admin UI.
+  在 Apple Silicon Mac 上自架的 AI 閘道。<br>
+  一個 OpenAI 相容端點，後面接跑在自己機器上的模型，附金鑰、用量紀錄與管理介面。
 </p>
 
 <p align="center">
@@ -21,73 +20,73 @@
 </p>
 
 <p align="center">
-  <a href="#-quick-start">Quick start</a> ·
-  <a href="#-services">Services</a> ·
-  <a href="#%EF%B8%8F-architecture">Architecture</a> ·
-  <a href="#-documentation">Documentation</a> ·
-  <a href="docs/en/api.md">API</a>
+  <a href="#-快速開始">快速開始</a> ·
+  <a href="#-服務">服務</a> ·
+  <a href="#%EF%B8%8F-架構">架構</a> ·
+  <a href="#-文件">文件</a> ·
+  <a href="docs/zh-TW/api.md">API</a>
 </p>
 
-## ✨ Features
+## ✨ 特色
 
 <table>
   <tr>
-    <td width="33%" valign="top"><b>🔒 Runs on your Mac</b><br>Models run locally. Inputs and results are never logged.</td>
-    <td width="33%" valign="top"><b>🔌 OpenAI-compatible</b><br>Standard Chat Completions, plus <a href="docs/en/api.md#the-ocr-endpoint"><code>/v1/ocr</code></a> for file uploads and an asynchronous <a href="docs/en/documents-api.md">Documents API</a> for whole PDFs.</td>
-    <td width="33%" valign="top"><b>🚦 Built to queue</b><br>Bounded queues, 429 when full, and a crashed or hung worker is replaced on its own.</td>
+    <td width="33%" valign="top"><b>🔒 跑在自己的 Mac</b><br>模型在本機執行，輸入與結果不寫進紀錄。</td>
+    <td width="33%" valign="top"><b>🔌 OpenAI 相容</b><br>標準 Chat Completions，另有直接收檔案的 <a href="docs/zh-TW/api.md#ocr-端點"><code>/v1/ocr</code></a> 與給整份 PDF 的非同步<a href="docs/zh-TW/documents-api.md">文件 API</a>。</td>
+    <td width="33%" valign="top"><b>🚦 會排隊</b><br>有界佇列，滿了回 429；當掉或卡住的程序自動換掉。</td>
   </tr>
   <tr>
-    <td valign="top"><b>🔑 Keys and usage</b><br>Virtual keys, budgets and usage logs from LiteLLM, backed by PostgreSQL.</td>
-    <td valign="top"><b>⚙️ Native macOS</b><br>Homebrew, launchd and Keychain. Metal and Apple Vision, no containers.</td>
-    <td valign="top"><b>🔁 Safe updates</b><br>Backs up, applies, runs a real inference and rolls back if it fails.</td>
+    <td valign="top"><b>🔑 金鑰與用量</b><br>LiteLLM 的虛擬金鑰、預算與用量紀錄，存在 PostgreSQL。</td>
+    <td valign="top"><b>⚙️ macOS 原生</b><br>Homebrew、launchd、Keychain。用 Metal 與 Apple Vision，不用容器。</td>
+    <td valign="top"><b>🔁 安全更新</b><br>備份、套用、實際推論一次，失敗就退回。</td>
   </tr>
 </table>
 
-## 🧩 Services
+## 🧩 服務
 
-| Service | Models | What it does | More |
+| 服務 | 模型 | 做什麼 | 延伸閱讀 |
 | :--- | :--- | :--- | :--- |
-| OCR | `hybrid-ocr`, `pp-ocr`, `sikadeer-ocr`, `apple-vision`, `auto-ocr` | Reads text from images and PDF pages: print, screenshots, forms, and Traditional Chinese handwriting; returns ruled tables as Markdown, turns sideways pages upright and reports the image quality of each page. `auto-ocr` starts with `pp-ocr` and may send a hard page to `paddleocr-vl` | [Dual-read architecture](services/ocr/docs/ARCHITECTURE.md) · [Choosing a model](docs/en/ocr-models.md) · [Evaluation](docs/en/ocr-evaluation.md) |
-| MLX OCR | `paddleocr-vl`, `uzhi-ocr` | Vision-language models on Apple Silicon MLX. They generate the page text; `auto-ocr` uses `paddleocr-vl` when a page looks hard to read | [Choosing a model](docs/en/ocr-models.md) |
-| Redact | `redact` | Erases personal data from an image or a PDF, in black or as blank paper: Taiwan ID, resident certificate, passport, health card, phone, e-mail, card, address and labelled values in the text, form cells included, and names with no label and addresses with no road (Apple's on-device model); seals, pictures, faces and barcodes besides. Returns the new image and where it erased, never what it said | [De-identification API](docs/en/redact-api.md) |
+| OCR | `hybrid-ocr`、`pp-ocr`、`sikadeer-ocr`、`apple-vision`、`auto-ocr` | 讀影像與 PDF 頁面上的文字：印刷、截圖、表單、繁體中文手寫；有框線的表格輸出成 Markdown，橫向頁面自動轉正，並回報每頁的影像品質。`auto-ocr` 先走 `pp-ocr`，難讀的頁可能改送 `paddleocr-vl` | [雙讀架構](services/ocr/docs/ARCHITECTURE.md)・[模型怎麼選](docs/zh-TW/ocr-models.md)・[實測](docs/zh-TW/ocr-evaluation.md) |
+| MLX OCR | `paddleocr-vl`、`uzhi-ocr` | 在 Apple Silicon 上用 MLX 跑的視覺語言模型，會生成整頁文字；`auto-ocr` 在頁面難讀時會用到 `paddleocr-vl` | [模型怎麼選](docs/zh-TW/ocr-models.md) |
+| 去識別化 | `redact` | 把影像或 PDF 上的個資擦掉，黑色或補成空白紙張都行：文字裡的身分證字號、居留證、護照、健保卡、電話、電子郵件、卡號、地址與有標籤的值（含表單的格子）、沒有標籤的姓名與沒有路名的地址（用 Apple 裝置端模型），另有印章、圖片、人臉與條碼。回傳擦完的影像與擦的位置，不回內容 | [去識別化 API](docs/zh-TW/redact-api.md) |
 
-Each service is one folder under `services/`; see [Add a service](docs/en/development.md#add-a-service).
+一個服務就是 `services/` 下的一個資料夾，見[新增服務](docs/zh-TW/development.md#新增服務)。
 
-## 🏗️ Architecture
+## 🏗️ 架構
 
-<img src="docs/assets/architecture.en.png" alt="Applications call the LiteLLM gateway, directly or through Cloudflare Tunnel. The gateway forwards to the OCR, de-identification and MLX OCR services on loopback; the OCR service runs the quick engines, the dual read and the full model in three process pools, and auto-ocr sends hard pages on to MLX OCR" width="100%">
+<img src="docs/assets/architecture.zh-TW.png" alt="應用程式直接或經由 Cloudflare Tunnel 呼叫 LiteLLM 閘道，閘道轉給只聽本機的 OCR、去識別化與 MLX OCR；OCR 服務用三個行程池分別跑快速引擎、雙讀與完整版，auto-ocr 的難頁再送 MLX OCR" width="100%">
 
-## 👀 Demo
+## 👀 範例
 
 <table>
-  <tr><th>Input</th><th>Output of <code>apple-vision</code></th></tr>
+  <tr><th>輸入</th><th><code>apple-vision</code> 的輸出</th></tr>
   <tr>
-    <td width="60%"><img src="samples/hello.png" alt="A delivery note with two lines of English and a stamp in Chinese" width="100%"></td>
+    <td width="60%"><img src="samples/hello.png" alt="一張送貨單，兩行英文與一個中文戳記" width="100%"></td>
     <td><pre>Delivery note No.2026-1219
 Weight 230 kg, checked
 覆核完成</pre></td>
   </tr>
 </table>
 
-The built-in Admin UI manages a key for every caller:
+內建管理介面為每個呼叫端管理金鑰：
 
-<img src="docs/assets/admin-ui.jpg" alt="Virtual Keys page of the Admin UI with three keys" width="100%">
+<img src="docs/assets/admin-ui.jpg" alt="管理介面的 Virtual Keys 頁，列出三把金鑰" width="100%">
 
-## 📈 Performance
+## 📈 效能
 
-`apple-vision`, sent straight to the OCR service with four Vision processes:
+`apple-vision`，直接打 OCR 服務，4 個 Vision 程序：
 
-| Page | Concurrent requests | Pages per minute | Median latency |
+| 頁面 | 同時請求 | 每分鐘頁數 | 延遲中位數 |
 | :--- | :--- | :--- | :--- |
-| A4 scan | 1 | 170 | 0.35 s |
-| A4 scan | 8 | 590 | 0.76 s |
-| 12 MP photo | 8 | 530 | 0.88 s |
+| A4 掃描 | 1 | 170 | 0.35 秒 |
+| A4 掃描 | 8 | 590 | 0.76 秒 |
+| 1200 萬像素照片 | 8 | 530 | 0.88 秒 |
 
-Synthetic pages on an M4 Pro with 8 performance cores, checked 2026-12. The gateway adds about 45 ms to a small request. Measure your own documents with `bench.py`. `hybrid-ocr`, on the CPU only, read about 46 synthetic A4 pages a minute, with a median of 0.25 s for a small image.
+在 8 個效能核心的 M4 Pro 上用合成頁面量測，查證於 2026-12。小請求經過閘道約多 45 ms。請用 `bench.py` 量自己的文件。`hybrid-ocr`（純 CPU）讀合成 A4 整頁每分鐘約 46 頁，單張小圖中位數 0.25 秒。
 
-## 🚀 Quick start
+## 🚀 快速開始
 
-On an Apple Silicon Mac with [Homebrew](https://brew.sh/):
+需要裝有 [Homebrew](https://brew.sh/) 的 Apple Silicon Mac：
 
 ```bash
 brew install uv postgresql@18 node && brew services start postgresql@18
@@ -97,7 +96,7 @@ brew install uv postgresql@18 node && brew services start postgresql@18
 git clone https://github.com/elihu0211/macos-ai-gateway.git ~/macos-ai-gateway
 ```
 
-`setup.sh` downloads every model and stops when one is missing, so first [get access to the two SikaDeer models](docs/en/deploy-server.md#5-get-access-to-the-models):
+`setup.sh` 會下載全部模型，少一個就停下，所以先[取得兩個 SikaDeer 模型的授權](docs/zh-TW/deploy-server.md#5-取得模型授權)：
 
 ```bash
 cd ~/macos-ai-gateway && scripts/setup.sh
@@ -107,36 +106,37 @@ cd ~/macos-ai-gateway && scripts/setup.sh
 cd ~/macos-ai-gateway && scripts/service.sh install
 ```
 
-Then sign in at <http://127.0.0.1:4000/ui>. [Getting started](docs/en/getting-started.md) walks through your first request, and [Server deployment](docs/en/deploy-server.md) covers a production machine and access from other computers.
+接著到 <http://127.0.0.1:4000/ui> 登入。第一次請求照[快速上手](docs/zh-TW/getting-started.md)做；正式機器與讓其他電腦連入見[伺服器部署](docs/zh-TW/deploy-server.md)。
 
-## 📚 Documentation
+## 📚 文件
 
-| Document | Type | Read it to |
+| 文件 | 類型 | 讀它來 |
 | :--- | :--- | :--- |
-| [Getting started](docs/en/getting-started.md) | Tutorial | Send your first request |
-| [Architecture](docs/en/architecture.md) | Explanation | Understand the parts, queueing and design choices |
-| [Language architecture](docs/en/language-architecture.md) | Explanation | Optimal placement of Go, Rust, Swift, C++ and Python and the refactoring roadmap |
-| [Server deployment](docs/en/deploy-server.md) | How-to | Take a Mac from empty to serving |
-| [Administrator guide](docs/en/admin-manual.md) | How-to | Issue keys: accounts, tenants, keys, limits, usage, rotation, blocking and leaks, in the UI and through the API |
-| [Tenant guide](docs/en/tenant-guide.md) | How-to | Use a key you were given: first call, Postman, OCR, documents, de-identification, errors and limits |
-| [Security and stability answers](docs/en/security.md) | Explanation | Transport, retention, keys, memory and hostile files: what is covered and what is not |
-| [Operations](docs/en/operations.md) | How-to | Update, tune, back up, restore, manage accounts |
-| [Troubleshooting](docs/en/troubleshooting.md) | How-to | Fix what you see |
-| [Development](docs/en/development.md) | How-to | Change, test, add a service, upgrade and ship |
-| [Integration specification](docs/en/integration-spec.md) | Reference | The one document for a third party; [OpenAPI of the whole public API](docs/openapi/gateway.yaml) |
-| [API](docs/en/api.md) | Reference | Which endpoint, fields, errors and examples; [OpenAPI](docs/openapi/ocr.yaml) |
-| [Call the API from Postman](docs/en/postman.md) | How-to | Which files to import, setup, uploading an image, form fields |
-| [Documents API](docs/en/documents-api.md) | How-to | Send whole PDFs, follow and fetch; [OpenAPI](docs/openapi/documents.yaml) |
-| [De-identification API](docs/en/redact-api.md) | Reference | Erase personal data from images and PDFs: fields, kinds, results and limits |
-| [De-identification specification](docs/en/redact-spec.md) | Explanation | The scope, requirements, threat model, design trade-offs and verification of `redact` |
-| [OCR specification](docs/en/ocr-spec.md) | Explanation | What OCR must do, what its API design follows, the trade-offs against mainstream services and what is missing |
-| [Common document format](docs/en/document-format.md) | Explanation | `document.v1`, the structured answer of OCR, whole documents and de-identification |
-| [Configuration](docs/en/configuration.md) | Reference | Settings, scripts, secrets and file locations |
-| [Choosing an OCR model](docs/en/ocr-models.md) | Explanation | Decide which OCR engine to use and know its limits |
-| [OCR evaluation](docs/en/ocr-evaluation.md) | Reference | Error rates by layout |
+| [快速上手](docs/zh-TW/getting-started.md) | 教學 | 送出第一個請求 |
+| [架構](docs/zh-TW/architecture.md) | 說明 | 理解元件、排隊與設計取捨 |
+| [各語言架構分工](docs/zh-TW/language-architecture.md) | 說明 | Go、Rust、Swift、C++ 與 Python 在本專案的最佳位置與重構路線 |
+| [伺服器部署](docs/zh-TW/deploy-server.md) | 操作指南 | 把一台 Mac 從空機裝到上線 |
+| [管理員手冊](docs/zh-TW/admin-manual.md) | 操作指南 | 發金鑰的人看：帳號、租戶、金鑰、上限、用量、輪替、停用與外洩，介面與 API 都有 |
+| [租戶手冊](docs/zh-TW/tenant-guide.md) | 操作指南 | 拿到金鑰的人看：第一次呼叫、Postman、OCR、文件、去識別化、錯誤與上限 |
+| [資安與穩定性問答](docs/zh-TW/security.md) | 說明 | 傳輸加密、資料留存、金鑰、記憶體與惡意檔案：做到哪裡、沒做到哪裡 |
+| [維運](docs/zh-TW/operations.md) | 操作指南 | 更新、調校、備份、還原、管帳號 |
+| [故障排除](docs/zh-TW/troubleshooting.md) | 操作指南 | 依看到的現象排除問題 |
+| [開發](docs/zh-TW/development.md) | 操作指南 | 修改、測試、新增服務、升級與發佈 |
+| [API 使用說明](docs/zh-TW/api-quickstart.md) | 指南 | 給第三方的精簡版，`api-reference.pdf` 的內容 |
+| [第三方串接規格書](docs/zh-TW/integration-spec.md) | 參考 | 交給串接方的一份文件；[整套對外 API 的 OpenAPI](docs/openapi/gateway.yaml) |
+| [API](docs/zh-TW/api.md) | 參考 | 選端點、欄位、錯誤與範例；[OpenAPI](docs/openapi/ocr.yaml) |
+| [用 Postman 呼叫](docs/zh-TW/postman.md) | 操作指南 | 匯入哪些檔案、設定、上傳圖片、取回表單欄位 |
+| [文件 API](docs/zh-TW/documents-api.md) | 操作指南 | 送整份 PDF，追進度、取結果；[OpenAPI](docs/openapi/documents.yaml) |
+| [設定](docs/zh-TW/configuration.md) | 參考 | 設定值、腳本、密鑰與檔案位置 |
+| [去識別化 API](docs/zh-TW/redact-api.md) | 參考 | 把影像與 PDF 上的個資擦掉：欄位、種類、結果與限制 |
+| [去識別化規格書](docs/zh-TW/redact-spec.md) | 說明 | `redact` 的範圍、需求、威脅模型、設計取捨與驗證 |
+| [OCR 規格書](docs/zh-TW/ocr-spec.md) | 說明 | OCR 必須做到什麼、API 照什麼設計、和主流服務比取捨了什麼、還缺什麼 |
+| [通用文件格式](docs/zh-TW/document-format.md) | 說明 | OCR、整份文件與去識別化的結構化回應 `document.v1` |
+| [OCR 模型怎麼選](docs/zh-TW/ocr-models.md) | 說明 | 決定用哪個 OCR 引擎與它的限制 |
+| [OCR 實測](docs/zh-TW/ocr-evaluation.md) | 參考 | 各版面的錯誤率 |
 
-## 📄 License
+## 📄 授權
 
-The code is released under the [MIT License](LICENSE). Models keep their own terms: PP-OCRv6, SikaDeer-OCR, SikaDeer-Flash-OCR, PaddleOCR-VL, UVDoc and Uzhi-OCR are Apache 2.0, and using the SikaDeer weights is also subject to the [OpenFormosa acceptable use policy](https://openformosa.com/acceptable-use/).
+程式以 [MIT License](LICENSE) 釋出。模型各自沿用原授權：PP-OCRv6、SikaDeer-OCR、SikaDeer-Flash-OCR、PaddleOCR-VL、UVDoc 與 Uzhi-OCR 為 Apache 2.0；使用 SikaDeer 權重另須遵守 [OpenFormosa 使用規範](https://openformosa.com/acceptable-use/)。
 
-Built on [LiteLLM](https://github.com/BerriAI/litellm), [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR), [SikaDeer-OCR](https://github.com/OpenFormosa/sikadeer-ocr), [PaddleOCR-VL](https://huggingface.co/mlx-community/PaddleOCR-VL-1.8-bf16), [Uzhi-OCR](https://huggingface.co/Uzhi-AI/Uzhi-OCR-Luma-3.1) and Apple's Vision framework.
+建立在 [LiteLLM](https://github.com/BerriAI/litellm)、[PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)、[SikaDeer-OCR](https://github.com/OpenFormosa/sikadeer-ocr)、[PaddleOCR-VL](https://huggingface.co/mlx-community/PaddleOCR-VL-1.8-bf16)、[Uzhi-OCR](https://huggingface.co/Uzhi-AI/Uzhi-OCR-Luma-3.1) 與 Apple 的 Vision framework 之上。

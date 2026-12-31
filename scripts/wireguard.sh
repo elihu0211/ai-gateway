@@ -1,7 +1,7 @@
 #!/bin/bash
 # Calls over WireGuard. wireproxy connects from this Mac to the peers in wireproxy.conf, and what they send to the
 # gateway's port on the VPN goes to the gateway, which keeps listening on loopback. It runs in user space: no network
-# interface and no administrator rights. How to set it up: docs/en/deploy-server.md, step 10.
+# interface and no administrator rights. How to set it up: docs/zh-TW/deploy-server.md, step 10.
 # Usage: scripts/wireguard.sh [--check]    --check only reads the configuration
 source "$(dirname "$0")/env.sh"
 
@@ -12,7 +12,7 @@ esac
 
 config="$(dirname "$SETTINGS_FILE")/wireproxy.conf"
 [ -f "$config" ] || die "no $config; copy deploy/wireproxy.example.conf there and fill it in"
-command -v wireproxy >/dev/null || die "wireproxy not found, see docs/en/deploy-server.md, step 10"
+command -v wireproxy >/dev/null || die "wireproxy not found, see docs/zh-TW/deploy-server.md, step 10"
 grep -qE '^[[:space:]]*PrivateKey[[:space:]]*=[[:space:]]*[$]WIREGUARD_PRIVATE_KEY[[:space:]]*$' "$config" ||
   die "write PrivateKey = \$WIREGUARD_PRIVATE_KEY in $config; the key itself belongs in the Keychain"
 WIREGUARD_PRIVATE_KEY="$(kc_get WIREGUARD_PRIVATE_KEY)" ||

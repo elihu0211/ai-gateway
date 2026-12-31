@@ -97,6 +97,22 @@ jobs:
           scripts/healthcheck.sh 2>&1 | tee "$RUNNER_TEMP/health.txt"
           # Homebrew 的 PostgreSQL 不要求密碼，健康檢查必須指出這一點
           grep "without a password" "$RUNNER_TEMP/health.txt"
+      # 分段續傳要走完整條路：真的閘道、launchd 起的服務、記憶體磁碟與 tusd
+      - name: A resumable upload becomes a document
+        run: |
+          key="$(security find-generic-password -a "$USER" -s LITELLM_MASTER_KEY -w)"
+          png="$RUNNER_TEMP/page.png"
+          base64 -d >"$png" <<<'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+          size="$(wc -c <"$png" | tr -d ' ')"
+          url=http://127.0.0.1:4000
+          common=(-sS -i -H "Authorization: Bearer $key" -H 'Tus-Resumable: 1.0.0')
+          location="$(curl "${common[@]}" -X POST "$url/v1/documents/uploads" -H "Upload-Length: $size" \
+            -H "Upload-Metadata: model $(printf pp-ocr | base64)" | tr -d '\r' | awk 'tolower($1) == "location:" { print $2 }')"
+          head -c 20 "$png" | curl "${common[@]}" -X PATCH "$url$location" -H 'Upload-Offset: 0' \
+            -H 'Content-Type: application/offset+octet-stream' --data-binary @- | grep -i '^upload-offset: 20'
+          curl "${common[@]}" -I "$url$location" | grep -i '^upload-offset: 20'
+          tail -c +21 "$png" | curl "${common[@]}" -X PATCH "$url$location" -H 'Upload-Offset: 20' \
+            -H 'Content-Type: application/offset+octet-stream' --data-binary @- | grep -i '^document-id: doc_'
       # 只有真正的 launchd 才能證明更新 job 撐得過它自己執行的 service.sh install。這裡的版本是一個空 commit，在此簽章並
       # 從本機磁碟提供。GitHub 從沒見過它，所以用一個 curl 替身回答它的 CI 結果。
       - name: The update job deploys a signed release

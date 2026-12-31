@@ -3,6 +3,7 @@
 一切指向暫存資料夾：沒有 LaunchAgent、沒有真實文件。macOS 工具為替身。
 """
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -111,8 +112,12 @@ class Weights(Scripts):
 
     def setUp(self):
         super().setUp()
-        for name in ("scripts/env.sh", "config/defaults.env", "services/ocr/fetch.sh"):
+        for name in ("scripts/env.sh", "config/defaults.env", "services/ocr/fetch.sh", "services/ocr/tusd.sh"):
             self.write(name, (ROOT / name).read_text())
+        # tusd 已是指定版本，tusd.sh 因此不下載
+        version = re.search(r"^version=(\S+)", (ROOT / "services/ocr/tusd.sh").read_text(), re.M)
+        assert version
+        self.write("var/tusd/tusd", f'#!/bin/bash\necho "Version: {version[1]}"\n')
         self.write("services/ocr/.venv/bin/python", '#!/bin/bash\necho "$HOME/models/$2"\n')
         # 寫出要求的東西，以單一檔案清單取代 full 模型的清單；REFUSED 是沒有存取權的 repository。呼叫參數記到日誌
         self.write("gateway/.venv/bin/curl", """#!/bin/bash

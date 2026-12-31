@@ -36,6 +36,8 @@ get "$det" "$det_rev" inference.yml 7298d5ead546584af2504d03355f881ac7a7bc0eb1e2
 get "$rec" "$rec_rev" inference.onnx 9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba "$target/rec/inference.onnx"
 get "$rec" "$rec_rev" inference.yml 991b700facf5b50a7de193468207d5f4255b538dde0d312ae3b7c7a9b6873129 "$target/rec/inference.yml"
 
+services/ocr/tusd.sh
+
 orientation="$(folder_of orientation)"
 structure="$(folder_of structure)"
 dewarp="$(folder_of dewarp)"

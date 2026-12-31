@@ -32,7 +32,7 @@ https://{$LAN_ADDRESS}:{$LAN_PORT} {
 	# 整理後符合、實際轉給閘道的卻是另一條路徑
 	@api {
 		remote_ip {$LAN_ALLOW}
-		vars_regexp {http.request.uri.path} ^/(v1/chat/completions|v1/models|v1/documents(/doc_[0-9a-f]+(/(events|result|deletion-record))?)?|health/liveliness)$
+		vars_regexp {http.request.uri.path} ^/(v1/chat/completions|v1/models|v1/documents(/doc_[0-9a-f]+(/(events|result|deletion-record))?|/uploads(/[0-9a-f]+)?)?|health/liveliness)$
 	}
 	handle @api {
 		# Caddy 預設丟掉用戶端自己送的 X-Forwarded-*，換成它看到的來源位址

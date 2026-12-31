@@ -20,7 +20,7 @@ bands:
     note: 金鑰・權限・上限
     rows:
       - - {id: sync, at: [3, 19], strong: true, text: [去識別化, /v1/chat/completions, 當下回結果]}
-        - {id: docs, at: [29, 17], text: [文件 API, /v1/documents, "202 工作 ID・SSE"]}
+        - {id: docs, at: [29, 17], text: [文件 API, /v1/documents, "202 工作 ID・SSE・續傳"]}
   - color: green
     name: 處理
     note: 在提供者的主機上

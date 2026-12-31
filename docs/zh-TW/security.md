@@ -35,6 +35,10 @@
 
 **沒有由本專案加密的：** 資料庫備份（`backups/`，只有服務帳號讀得到）、用量紀錄、`webhooks.json` 的簽章密鑰、刪除紀錄裡的雜湊與大小，以及執行中的記憶體。整顆磁碟的加密是 FileVault 的工作。
 
+## 分段續傳中的檔案
+
+[分段續傳](api-quickstart.md#分段續傳)的片段由 [tusd](https://github.com/tus/tusd) 保存，它寫出的是明文，所以只放在記憶體磁碟：`services/ocr/run.sh` 掛在 `DOCUMENTS_DIR/uploads`（該資料夾只有服務帳號能進），最多 1 GiB，重開機即消失。最後一段到齊後照下節加密寫入，明文隨即刪除；超過 1 小時沒有新片段也刪除。記憶體不足時系統可能把內容換出到 swap，macOS 的 swap 是加密的。`tusd` 只聽一個只有服務帳號能開的 unix socket，呼叫端碰不到它。掛不起記憶體磁碟時不提供續傳（`503`），不會改寫到 SSD。
+
 ## 文件 API 的落地加密
 
 ```mermaid

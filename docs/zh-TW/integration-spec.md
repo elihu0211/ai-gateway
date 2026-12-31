@@ -85,6 +85,7 @@ result = json.loads(reply.choices[0].message.content)  # image 或 pdf、finding
 | 方法與路徑 | 作用 |
 | :--- | :--- |
 | `POST /v1/documents` | 上傳，回 `202` |
+| `POST /v1/documents/uploads`，之後 `HEAD`、`PATCH`、`DELETE` 同路徑加 `/{id}` | [分段續傳](api-quickstart.md#分段續傳)（tus 1.0），傳完自動建立文件 |
 | `GET /v1/documents` | 自己的文件清單 |
 | `GET /v1/documents/{id}` | 進度與各頁狀態 |
 | `GET /v1/documents/{id}/events` | SSE 進度事件 |

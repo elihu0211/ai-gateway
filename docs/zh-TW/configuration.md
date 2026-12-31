@@ -126,7 +126,7 @@ Apple Silicon 原生 MLX BF16 VLM 服務（`services/mlx-ocr/`，`paddleocr-vl` 
 | `DOCUMENTS_MAX_QUEUED_JOBS` | 100 | 全部未完成的工作數 |
 | `DOCUMENTS_TTL_HOURS` | 24 | 完成後保存幾小時 |
 | `DOCUMENTS_RECORD_DAYS` | 1825 | [刪除紀錄](documents-api.md#刪除紀錄)保存幾天 |
-| `DOCUMENTS_DIR` | `~/Library/Application Support/macos-ai-gateway/documents` | 工作資料庫與上傳檔；服務啟動時排除在 Time Machine 備份之外 |
+| `DOCUMENTS_DIR` | `~/Library/Application Support/macos-ai-gateway/documents` | 工作資料庫與上傳檔；服務啟動時排除在 Time Machine 備份之外。其下的 `uploads/` 掛記憶體磁碟，放[分段續傳](api-quickstart.md#分段續傳)中的片段 |
 | `DOCUMENTS_GATEWAY_URL` | `GATEWAY_URL` | 服務向哪個閘道查金鑰 |
 
 ## 各機器共用的檔案

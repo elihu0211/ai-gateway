@@ -122,7 +122,7 @@ cd ~/macos-ai-gateway && scripts/service.sh install
 | [維運](docs/zh-TW/operations.md) | 操作指南 | 更新、調校、備份、還原、管帳號 |
 | [故障排除](docs/zh-TW/troubleshooting.md) | 操作指南 | 依看到的現象排除問題 |
 | [開發](docs/zh-TW/development.md) | 操作指南 | 修改、測試、新增服務、升級與發佈 |
-| [API 使用說明](docs/zh-TW/api-quickstart.md) | 指南 | 給第三方的精簡版，`api-reference.pdf` 的內容 |
+| [API 介面規格](docs/zh-TW/api-quickstart.md) | 指南 | 給第三方的精簡版，`api-reference.pdf` 的內容 |
 | [第三方串接規格書](docs/zh-TW/integration-spec.md) | 參考 | 交給串接方的一份文件；[整套對外 API 的 OpenAPI](docs/openapi/gateway.yaml) |
 | [API](docs/zh-TW/api.md) | 參考 | 選端點、欄位、錯誤與範例；[OpenAPI](docs/openapi/gateway.yaml) |
 | [用 Postman 呼叫](docs/zh-TW/postman.md) | 操作指南 | 匯入哪些檔案、設定、上傳圖片、取回表單欄位 |

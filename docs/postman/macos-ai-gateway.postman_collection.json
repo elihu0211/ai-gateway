@@ -582,7 +582,7 @@
         "documents"
        ]
       },
-      "description": "立刻回 `202` 與工作 ID。`Idempotency-Key` 讓重送不會重做：同鍵同內容回原來的工作，同鍵不同內容回 `422`。",
+      "description": "立刻回 `202` 與工作 ID。`Idempotency-Key` 讓重送不會重做：同鍵同內容回原來的工作，同鍵不同內容回 `422`。只有 `file` 是必要的。",
       "body": {
        "mode": "formdata",
        "formdata": [
@@ -593,17 +593,10 @@
          "description": "PDF（不可加密碼）、PNG、JPEG、TIFF、WebP、BMP 或 HEIC"
         },
         {
-         "key": "model",
-         "type": "text",
-         "value": "{{ocr_model}}",
-         "description": "省略即可：由系統決定",
-         "disabled": true
-        },
-        {
          "key": "task",
          "type": "text",
          "value": "text",
-         "description": "省略即可；要版面、表格時給 markdown 或 json",
+         "description": "省略時是純文字；要版面、表格時給 markdown 或 json",
          "disabled": true
         },
         {
@@ -611,6 +604,13 @@
          "type": "text",
          "value": "1-3,5",
          "description": "從 1 起算；不給是全部",
+         "disabled": true
+        },
+        {
+         "key": "metadata",
+         "type": "text",
+         "value": "{\"order\":\"1001\"}",
+         "description": "字串值的 JSON 物件，隨文件與通知原樣回傳",
          "disabled": true
         },
         {
@@ -632,13 +632,6 @@
          "type": "text",
          "value": "tw_id,arc",
          "description": "同時回傳個資位置，逗號分開",
-         "disabled": true
-        },
-        {
-         "key": "dpi",
-         "type": "text",
-         "value": "200",
-         "description": "PDF 渲染解析度，72 到 300",
          "disabled": true
         }
        ]
@@ -735,7 +728,7 @@
         }
        ],
        "cookie": [],
-       "body": "{\n  \"id\": \"doc_f713174f77d042469b7107ff\",\n  \"object\": \"document\",\n  \"status\": \"queued\",\n  \"task\": \"text\",\n  \"filename\": \"form.png\",\n  \"bytes\": 20960,\n  \"pages\": {\n    \"total\": null,\n    \"completed\": 0,\n    \"failed\": 0\n  },\n  \"page_status\": [],\n  \"review_lines\": 0,\n  \"error\": null,\n  \"created_at\": 1797983336,\n  \"updated_at\": 1797983336,\n  \"expires_at\": 1798069736\n}"
+       "body": "{\n  \"id\": \"doc_f713174f77d042469b7107ff\",\n  \"object\": \"document\",\n  \"status\": \"queued\",\n  \"task\": \"text\",\n  \"filename\": \"form.png\",\n  \"bytes\": 20960,\n  \"metadata\": {},\n  \"pages\": {\n    \"total\": null,\n    \"completed\": 0,\n    \"failed\": 0\n  },\n  \"page_status\": [],\n  \"review_lines\": 0,\n  \"error\": null,\n  \"created_at\": 1797983336,\n  \"updated_at\": 1797983336,\n  \"expires_at\": 1798069736\n}"
       }
      ]
     },
@@ -774,6 +767,24 @@
          "key": "limit",
          "value": "20",
          "description": "1 到 100"
+        },
+        {
+         "key": "after",
+         "value": "{{document_id}}",
+         "description": "前一頁回應的 last_id",
+         "disabled": true
+        },
+        {
+         "key": "order",
+         "value": "desc",
+         "description": "desc 或 asc，依上傳時間",
+         "disabled": true
+        },
+        {
+         "key": "status",
+         "value": "completed",
+         "description": "queued、processing、completed 或 failed",
+         "disabled": true
         }
        ]
       },
@@ -886,7 +897,7 @@
         }
        ],
        "cookie": [],
-       "body": "{\n  \"id\": \"doc_f713174f77d042469b7107ff\",\n  \"object\": \"document\",\n  \"status\": \"completed\",\n  \"task\": \"text\",\n  \"filename\": \"form.png\",\n  \"bytes\": 20960,\n  \"pages\": {\n    \"total\": 1,\n    \"completed\": 1,\n    \"failed\": 0\n  },\n  \"page_status\": [\n    {\n      \"page\": 1,\n      \"status\": \"completed\",\n      \"review_lines\": 0,\n      \"error\": null\n    }\n  ],\n  \"review_lines\": 0,\n  \"error\": null,\n  \"created_at\": 1797983336,\n  \"updated_at\": 1797983336,\n  \"expires_at\": 1798069736\n}"
+       "body": "{\n  \"id\": \"doc_f713174f77d042469b7107ff\",\n  \"object\": \"document\",\n  \"status\": \"completed\",\n  \"task\": \"text\",\n  \"filename\": \"form.png\",\n  \"bytes\": 20960,\n  \"metadata\": {},\n  \"pages\": {\n    \"total\": 1,\n    \"completed\": 1,\n    \"failed\": 0\n  },\n  \"page_status\": [\n    {\n      \"page\": 1,\n      \"status\": \"completed\",\n      \"review_lines\": 0,\n      \"error\": null\n    }\n  ],\n  \"review_lines\": 0,\n  \"error\": null,\n  \"created_at\": 1797983336,\n  \"updated_at\": 1797983336,\n  \"expires_at\": 1798069736\n}"
       }
      ]
     },
@@ -1114,7 +1125,7 @@
         }
        ],
        "cookie": [],
-       "body": "{\n  \"id\": \"doc_f713174f77d042469b7107ff\",\n  \"object\": \"document.result\",\n  \"status\": \"completed\",\n  \"task\": \"text\",\n  \"error\": null,\n  \"pages\": [\n    {\n      \"text\": \"清運登記表（虛構資料）\\n姓名\\n王小明\\n身分證字號\\nA123456789\\n聯絡電話\\n0912-345-678\\n地址\\n臺北市信義區松仁路100號7樓\\n重量\\n230公斤\",\n      \"lines\": [\n        {\n          \"text\": \"清運登記表（虛構資料）\",\n          \"confidence\": 0.5,\n          \"bbox\": [\n            296,\n            22,\n            616,\n            60\n          ]\n        },\n        {\n          \"text\": \"姓名\",\n          \"confidence\": 1.0,\n          \"bbox\": [\n            55,\n            95,\n            118,\n            130\n          ]\n        },\n        {\n          \"text\": \"王小明\",\n          \"confidence\": 0.5,\n          \"bbox\": [\n            299,\n            95,\n            392,\n            130\n          ]\n        },\n        {\n          \"text\": \"身分證字號\",\n          \"confidence\": 1.0,\n          \"bbox\": [\n            55,\n            159,\n            210,\n            194\n          ]\n        },\n        {\n          \"text\": \"A123456789\",\n          \"confidence\": 0.5,\n          \"bbox\": [\n            297,\n            159,\n            484,\n            192\n          ]\n        },\n        {\n          \"text\": \"聯絡電話\",\n          \"confidence\": 0.3,\n          \"bbox\": [\n            55,\n            223,\n            179,\n            259\n          ]\n        },\n        {\n          \"text\": \"0912-345-678\",\n          \"confidence\": 1.0,\n          \"bbox\": [\n            297,\n            223,\n            492,\n            254\n          ]\n        },\n        {\n          \"text\": \"地址\",\n          \"confidence\": 1.0,\n          \"bbox\": [\n            55,\n            287,\n            118,\n            322\n          ]\n        },\n        {\n          \"text\": \"臺北市信義區松仁路100號7樓\",\n          \"confidence\": 1.0,\n          \"bbox\": [\n            299,\n            287,\n            700,\n            322\n          ]\n        },\n        {\n          \"text\": \"重量\",\n          \"confidence\": 1.0,\n          \"bbox\": [\n            55,\n            351,\n            118,\n            386\n          ]\n        },\n        {\n          \"text\": \"230公斤\",\n          \"confidence\": 0.5,\n          \"bbox\": [\n            295,\n            348,\n            421,\n            388\n          ]\n        }\n      ],\n      \"width\": 900,\n      \"height\": 420,\n      \"review\": 0,\n      \"page\": 1,\n      \"status\": \"completed\",\n      \"error\": null\n    }\n  ],\n  \"review\": []\n}"
+       "body": "{\n  \"id\": \"doc_f713174f77d042469b7107ff\",\n  \"object\": \"document.result\",\n  \"status\": \"completed\",\n  \"task\": \"text\",\n  \"metadata\": {},\n  \"error\": null,\n  \"pages\": [\n    {\n      \"text\": \"清運登記表（虛構資料）\\n姓名\\n王小明\\n身分證字號\\nA123456789\\n聯絡電話\\n0912-345-678\\n地址\\n臺北市信義區松仁路100號7樓\\n重量\\n230公斤\",\n      \"lines\": [\n        {\n          \"text\": \"清運登記表（虛構資料）\",\n          \"confidence\": 0.5,\n          \"bbox\": [\n            296,\n            22,\n            616,\n            60\n          ]\n        },\n        {\n          \"text\": \"姓名\",\n          \"confidence\": 1.0,\n          \"bbox\": [\n            55,\n            95,\n            118,\n            130\n          ]\n        },\n        {\n          \"text\": \"王小明\",\n          \"confidence\": 0.5,\n          \"bbox\": [\n            299,\n            95,\n            392,\n            130\n          ]\n        },\n        {\n          \"text\": \"身分證字號\",\n          \"confidence\": 1.0,\n          \"bbox\": [\n            55,\n            159,\n            210,\n            194\n          ]\n        },\n        {\n          \"text\": \"A123456789\",\n          \"confidence\": 0.5,\n          \"bbox\": [\n            297,\n            159,\n            484,\n            192\n          ]\n        },\n        {\n          \"text\": \"聯絡電話\",\n          \"confidence\": 0.3,\n          \"bbox\": [\n            55,\n            223,\n            179,\n            259\n          ]\n        },\n        {\n          \"text\": \"0912-345-678\",\n          \"confidence\": 1.0,\n          \"bbox\": [\n            297,\n            223,\n            492,\n            254\n          ]\n        },\n        {\n          \"text\": \"地址\",\n          \"confidence\": 1.0,\n          \"bbox\": [\n            55,\n            287,\n            118,\n            322\n          ]\n        },\n        {\n          \"text\": \"臺北市信義區松仁路100號7樓\",\n          \"confidence\": 1.0,\n          \"bbox\": [\n            299,\n            287,\n            700,\n            322\n          ]\n        },\n        {\n          \"text\": \"重量\",\n          \"confidence\": 1.0,\n          \"bbox\": [\n            55,\n            351,\n            118,\n            386\n          ]\n        },\n        {\n          \"text\": \"230公斤\",\n          \"confidence\": 0.5,\n          \"bbox\": [\n            295,\n            348,\n            421,\n            388\n          ]\n        }\n      ],\n      \"width\": 900,\n      \"height\": 420,\n      \"review\": 0,\n      \"page\": 1,\n      \"status\": \"completed\",\n      \"error\": null\n    }\n  ],\n  \"review\": []\n}"
       }
      ]
     },

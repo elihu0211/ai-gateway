@@ -175,7 +175,7 @@ flowchart LR
 | `full` 行程 | 爭議行第三讀、`kv` 與 `sikadeer-ocr` | HTTP | `services/ocr/src/recognizers/sikadeer_full_reader.py`、`barbet_speed.py` |
 | 去識別化服務 | 在辨識結果中找出個資並塗掉；用 Apple Vision 找人臉與條碼 | 讀頁面：它向本機的 OCR 服務要辨識結果。同一套規則也由 OCR 服務直接使用（`redact_entities`） | `services/redact/` |
 | MLX OCR 服務 | `paddleocr-vl` 與 `uzhi-ocr` 生成整頁文字；`auto-ocr` 升級時呼叫 `paddleocr-vl` | 行框、雙讀、文件 API | `services/mlx-ocr/` |
-| 文件工作 | 整份 PDF 的拆頁、排程、重試、續跑與到期刪除，完成時送 webhook；狀態存服務自己的 SQLite | 把內容寫進閘道資料庫 | `services/ocr/documents/` |
+| 文件工作 | 整份 PDF 的拆頁、排程、重試、續跑與到期刪除，完成時送 webhook；狀態存服務自己的 SQLite；內容以每份文件的金鑰加密 | 把內容寫進閘道資料庫 | `services/ocr/documents/` |
 | PostgreSQL | 閘道的狀態 | 輸入與結果（從不寫入） | `scripts/setup.sh`、`scripts/backup.sh` |
 
 ```text
@@ -197,6 +197,7 @@ deploy/           入口的設定與範本
 | LiteLLM Proxy（`litellm[proxy,extra-proxy]`） | 閘道 | 金鑰、路由、用量、管理介面 | MIT；`enterprise/` 部分另有授權 |
 | Prisma Client Python | 閘道 | LiteLLM 的 PostgreSQL 用戶端 | Apache-2.0 |
 | FastAPI、Uvicorn、Pydantic | OCR、去識別化、MLX OCR | HTTP 介面與參數驗證 | MIT、BSD-3-Clause、MIT |
+| cryptography | OCR | 文件的 AES-256-GCM 加密 | Apache-2.0 或 BSD-3-Clause |
 | NumPy、OpenCV（`opencv-python-headless`） | OCR、去識別化 | 張量、影像前處理、輪廓、擦除 | BSD-3-Clause 等、Apache-2.0 |
 | Pillow | OCR、去識別化、MLX OCR | 影像解碼與編碼 | MIT-CMU |
 | mlx-vlm | MLX OCR | 在 Apple Silicon 上跑 PaddleOCR-VL 與 Uzhi-OCR | MIT |
@@ -239,7 +240,7 @@ flowchart TB
       U["update，選用<br/>每天 04:30"]
     end
     DB[("PostgreSQL<br/>brew services")]
-    K["登入 Keychain<br/>四筆密鑰"]
+    K["登入 Keychain<br/>五筆密鑰"]
     F["models/、logs/、backups/"]
     H["GPU（Metal）<br/>Neural Engine"]
   end
@@ -524,6 +525,7 @@ launchd 只在程式結束時重啟它，而 wireproxy 在通道斷死時仍在�
 | :--- | :--- |
 | 網路 | 閘道與服務只聽 `127.0.0.1`；對外的加密由 Cloudflare 的 TLS 或 WireGuard 提供，`cloudflared` 與 `wireproxy` 都只往外連；內部網路的加密由 Caddy 提供，只有它在內部網路介面監聽 |
 | 誰看得到明文 | 在伺服器上、經 SSH tunnel、WireGuard 或內部 HTTPS 呼叫時只有兩端；經 Cloudflare Tunnel 時還有 Cloudflare。傳輸以外沒有另一層內容加密，OCR 必須讀到影像 |
+| 落地 | 文件 API 寫進硬碟的內容以每份文件的金鑰加密，見[落地加密](security.md#文件-api-的落地加密) |
 | 管理面 | Tunnel 與內部 HTTPS 的設定只公開呼叫路徑，管理介面與管理路由走 SSH tunnel；WireGuard 的對端連得到管理介面，由登入與對端的網路限制擋；API 文件預設關閉（`API_DOCS=true` 才開）；模型只能在 `gateway/config.yaml` 增減，管理介面不行 |
 | 身分 | 呼叫端用虛擬金鑰；主金鑰只做管理 |
 | 文件 API | 閘道轉送到服務；閘道只免驗 `POST /v1/documents`，服務對每個請求向閘道確認金鑰、授權與模型，工作依使用者隔離；這條轉送路由到不了服務的其他端點 |

@@ -106,7 +106,8 @@ class Pools(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as folder:
             settings = dataclasses.replace(worker.settings, documents_dir=pathlib.Path(folder))
-            with mock.patch.object(worker, "WorkerPool", Pool), mock.patch.object(worker, "settings", settings):
+            with mock.patch.object(worker, "WorkerPool", Pool), mock.patch.object(worker, "settings", settings), \
+                    mock.patch.dict(os.environ, {"DOCUMENTS_KEY": "0" * 64}):
                 async with worker.lifespan(worker.app):
                     await asyncio.sleep(0)
         self.assertEqual(limits, [worker.MEMORY[name] * MB for name in ("fast", "dual", "full")])

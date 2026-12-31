@@ -23,6 +23,7 @@ from aigw.images import DOCUMENT_TYPES, media_type
 from aigw.options import listed
 from aigw.queueing import Rejected
 from annotation import Annotation
+from documents.encryption import SealedWriter, new_key
 from documents.identity import Caller, Gateway
 from documents.records import Signer, SigningError
 from documents.render import MAX_SELECTION, parse_pages
@@ -199,20 +200,22 @@ def signed(documents: Documents, statement: str) -> dict:
             "key_id": documents.signer.key_id}
 
 
-def save(source: BinaryIO, folder: Path, limit: int) -> tuple[Path, int, str, str]:
-    """把上傳檔複製到儲存區旁；回傳 (path, bytes, sha256, media type)。"""
+def save(source: BinaryIO, folder: Path, limit: int) -> tuple[Path, int, str, str, bytes]:
+    """把上傳檔加密寫到儲存區旁；回傳 (path, bytes, sha256, media type, 文件金鑰)。"""
     digest, size, head = hashlib.sha256(), 0, b""
     handle, name = tempfile.mkstemp(dir=folder)
-    path = Path(name)
+    path, key = Path(name), new_key()
     try:
         with os.fdopen(handle, "wb") as target:
+            sealed = SealedWriter(key, target)
             while chunk := source.read(1 << 20):
                 size += len(chunk)
                 if size > limit:
                     raise HTTPException(413, f"file larger than {limit // 1024 // 1024} MB")
                 head = head or chunk[:16]
                 digest.update(chunk)
-                target.write(chunk)
+                sealed.write(chunk)
+            sealed.finish()
         if not size:
             raise HTTPException(400, "the file is empty")
         kind = media_type(head)
@@ -221,7 +224,7 @@ def save(source: BinaryIO, folder: Path, limit: int) -> tuple[Path, int, str, st
     except BaseException:
         path.unlink(missing_ok=True)
         raise
-    return path, size, digest.hexdigest(), kind
+    return path, size, digest.hexdigest(), kind, key
 
 
 def parse_metadata(given: str | None) -> str | None:
@@ -296,7 +299,7 @@ async def create_document(
     if reason:
         raise HTTPException(503, reason)
     store = documents.store
-    upload, size, sha, kind = await asyncio.to_thread(save, file.file, store.incoming, documents.max_bytes)
+    upload, size, sha, kind, key = await asyncio.to_thread(save, file.file, store.incoming, documents.max_bytes)
     asked = f"{sha}:{model}:{reading}:{dpi}" + ("" if pages is None else f":{pages}")
     asked += "" if labels is None else f"\nmetadata={labels}"
     kept = json.dumps(asked_options, ensure_ascii=False, sort_keys=True) if asked_options else None
@@ -314,7 +317,7 @@ async def create_document(
             job, created = store.create(caller.owner, upload, lane=lane, model=model, task=reading, dpi=dpi,
                                         filename=name, media_type=kind, size=size, sha256=sha,
                                         fingerprint=fingerprint, metadata=labels, options=kept,
-                                        idempotency_key=idempotency_key, page_selection=pages)
+                                        idempotency_key=idempotency_key, page_selection=pages, key=key)
     except IdempotencyConflict:
         raise HTTPException(422, "this Idempotency-Key was used for a different request") from None
     finally:

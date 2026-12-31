@@ -1,6 +1,7 @@
-"""工作儲存區、排程器、結果格式與背景接納。僅用標準函式庫。"""
+"""工作儲存區、排程器、結果格式與背景接納。需要 OCR 服務的環境（cryptography）。"""
 import asyncio
 import hashlib
+import io
 import json
 import pathlib
 import sqlite3
@@ -8,13 +9,16 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from typing import Any
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "services" / "ocr")]
+sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "services" / "ocr"), str(ROOT / "services" / "ocr" / "src")]
 
 from aigw.queueing import JobFailed, Lane, Overloaded, Rejected, WorkerFailed  # noqa: E402
+from documents.encryption import SOURCE, SealedWriter, new_key, unseal  # noqa: E402
 from documents.records import NAMESPACE, Signer, SigningError  # noqa: E402
+from documents import api  # noqa: E402
 from documents.results import as_json, as_markdown, as_text, document, to_check  # noqa: E402
 from documents.scheduler import Scheduler  # noqa: E402
 from documents.store import MAX_ATTEMPTS, IdempotencyConflict, NotDeleted, Store  # noqa: E402
@@ -36,13 +40,13 @@ class Stored(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder, self.clock = pathlib.Path(folder.name), Clock()
-        self.store = Store(self.folder, ttl=100, clock=self.clock)
+        self.store = Store(self.folder, ttl=100, key=bytes(32), clock=self.clock)
         self.addCleanup(lambda: self.store.close())
 
     def create(self, owner="alice", key=None, fingerprint="f", lane="dual", task="text"):
         upload = self.folder / "incoming" / f"upload-{len(list(self.folder.rglob('*')))}"
         upload.write_bytes(b"%PDF-")
-        return self.store.create(owner, upload, lane=lane, model="hybrid-ocr", task=task, dpi=200,
+        return self.store.create(owner, upload, lane=lane, model="hybrid-ocr", task=task, dpi=200, key=bytes(32),
                                  filename="王小明.pdf", media_type="application/pdf", size=5, sha256=SHA,
                                  fingerprint=fingerprint, idempotency_key=key)
 
@@ -139,7 +143,7 @@ class Progress(Stored):
         self.claimed("dual")  # 服務死掉時正在進行中
         (self.folder / "files" / "stray").mkdir()
         self.store.close()
-        self.store = Store(self.folder, ttl=100, clock=self.clock)
+        self.store = Store(self.folder, ttl=100, key=bytes(32), clock=self.clock)
         self.store.recover()
         self.assertFalse((self.folder / "files" / "stray").exists())
         self.assertTrue(self.store.source(job_id).exists())
@@ -212,7 +216,7 @@ class Records(Stored):
 
     def test_records_are_dropped_after_their_own_time(self):
         self.store.close()
-        self.store = Store(self.folder, ttl=100, clock=self.clock, record_ttl=1000)
+        self.store = Store(self.folder, ttl=100, key=bytes(32), clock=self.clock, record_ttl=1000)
         job_id = self.create()[0]["id"]
         self.store.delete(job_id, "alice")
         self.clock.now += 1000
@@ -231,9 +235,77 @@ class Records(Stored):
         db.execute("drop table deletions")
         db.commit()
         db.close()
-        self.store = Store(self.folder, ttl=100, clock=self.clock)
+        self.store = Store(self.folder, ttl=100, key=bytes(32), clock=self.clock)
         self.store.delete(job_id, "alice")
         self.assertIsNone(self.record(job_id)["sha256"])  # 當時沒有保留
+
+
+class Encryption(Stored):
+    KEY = bytes(range(32))
+
+    def disk(self) -> bytes:
+        return b"".join(path.read_bytes() for path in self.folder.rglob("*") if path.is_file())
+
+    def upload(self, key: bytes) -> pathlib.Path:
+        path = self.folder / "incoming" / "sealed"
+        with path.open("wb") as file:
+            sealed = SealedWriter(key, file)
+            sealed.write("身分證 A123456789 ".encode())
+            sealed.write(b"page two")
+            sealed.finish()
+        return path
+
+    def stored_job(self):
+        job, _ = self.store.create("alice", self.upload(self.KEY), lane="dual", model="hybrid-ocr", task="text",
+                                   dpi=200, key=self.KEY, filename="王小明.pdf", media_type="application/pdf", size=5,
+                                   sha256=SHA, fingerprint="f", idempotency_key=None,
+                                   metadata='{"case": "secret-case"}', options='{"banned_chars": "祕"}')
+        return job
+
+    def test_nothing_of_the_document_is_on_disk_in_the_clear(self):
+        job = self.stored_job()
+        self.split(1)
+        self.claimed("dual")
+        self.assertEqual(unseal(self.KEY, self.store.source(job["id"]).read_bytes(), SOURCE),
+                         "身分證 A123456789 page two".encode())
+        for secret in ("A123456789", "王小明", "secret-case", "祕"):
+            self.assertNotIn(secret.encode(), self.disk(), secret)
+        self.store.page_done(job["id"], 1, {"text": "地址在台中市"})
+        self.assertNotIn("地址在台中市".encode(), self.disk())
+        self.assertEqual(json.loads(self.store.pages(job["id"])[0]["result"])["text"], "地址在台中市")
+        got = self.got(job["id"], "alice")
+        self.assertEqual((got["filename"], got["metadata"], got["key"]),
+                         ("王小明.pdf", '{"case": "secret-case"}', self.KEY))
+        self.assertEqual(self.store.list("alice", 5)[0][0]["filename"], "王小明.pdf")
+
+    def test_deleting_destroys_the_key_even_when_the_file_stays(self):
+        job = self.stored_job()
+        with mock.patch("documents.store.shutil.rmtree", side_effect=OSError(1, "no")):
+            with self.assertRaises(NotDeleted):
+                self.store.delete(job["id"], "alice")
+        row = self.store.db.execute("select wrapped_key from jobs where id = ?", (job["id"],)).fetchone()
+        self.assertIsNone(row["wrapped_key"])
+
+    def test_a_document_stored_under_another_key_is_removed_at_start(self):
+        job = self.stored_job()
+        self.store.close()
+        self.store = Store(self.folder, ttl=100, key=new_key(), clock=self.clock)
+        self.store.recover()
+        self.assertIsNone(self.store.get(job["id"], "alice"))
+        self.assertFalse(self.store.source(job["id"]).exists())
+
+    def test_a_job_from_before_encryption_is_still_read(self):
+        job = self.stored_job()
+        self.store.db.execute("update jobs set wrapped_key = null, filename = 'old.pdf', metadata = null,"
+                              " options = null where id = ?", (job["id"],))
+        self.store.db.commit()
+        got = self.got(job["id"], "alice")
+        self.assertEqual((got["filename"], got["key"]), ("old.pdf", b""))
+
+    def test_the_upload_is_written_encrypted(self):
+        upload, size, _, _, key = api.save(io.BytesIO(b"%PDF-plain words"), self.folder / "incoming", 1000)
+        self.assertNotIn(b"plain words", upload.read_bytes())
+        self.assertEqual((size, unseal(key, upload.read_bytes(), SOURCE)), (16, b"%PDF-plain words"))
 
 
 class Signing(unittest.TestCase):

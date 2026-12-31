@@ -1,7 +1,6 @@
-"""SQLite 中的工作與其頁面，讓工作能撐過重新啟動。僅用標準函式庫。
-
+"""SQLite 中的工作與其頁面，讓工作能撐過重新啟動。
 資料庫由一個行程擁有。代呼叫端做的每個查詢都帶擁有者，因此呼叫端永遠碰不到別人的工作。上傳的檔案在工作結束時立即移除；結
-果保留到工作過期。磁碟拒絕刪除的檔案會回報，並在每次清掃時重試。工作消失後，對它所做的事會以刪除紀錄（records.py）保留一
+果保留到工作過期。內容以每份文件自己的金鑰加密（encryption.py），移除工作時先清掉那把金鑰。磁碟拒絕刪除的檔案會回報，並在每次清掃時重試。工作消失後，對它所做的事會以刪除紀錄（records.py）保留一
 段自己的期限。
 """
 from __future__ import annotations
@@ -16,6 +15,9 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from cryptography.exceptions import InvalidTag
+
+from documents import encryption
 from documents.records import statement
 
 QUEUED, PROCESSING, COMPLETED, FAILED = "queued", "processing", "completed", "failed"
@@ -57,7 +59,8 @@ create table if not exists events (
 """
 # 較早版本建立的資料庫缺少的欄位；較早版本會忽略它們，因此可以退回舊版
 ADDED = {"sha256": "text", "file_deleted": "real", "results_deleted": "real", "delete_reason": "text",
-         "page_selection": "text", "metadata": "text", "options": "text"}
+         "page_selection": "text", "metadata": "text", "options": "text", "wrapped_key": "blob"}
+SEALED = ("filename", "metadata", "options")  # jobs 中以文件金鑰加密的欄位
 
 
 class IdempotencyConflict(Exception):
@@ -70,8 +73,9 @@ class NotDeleted(Exception):
 
 class Store:
     def __init__(self, folder: Path, ttl: float, clock: Callable[[], float] = time.time,
-                 record_ttl: float = float("inf")):
+                 record_ttl: float = float("inf"), *, key: bytes):
         self.folder, self.ttl, self.clock = Path(folder), ttl, clock
+        self.key = key  # 只用來包各文件的金鑰
         self.record_ttl = record_ttl
         self.notifies: Callable[[str], bool] = lambda owner: False  # 是否通知此擁有者文件完成
         self.files, self.incoming = self.folder / "files", self.folder / "incoming"
@@ -109,10 +113,32 @@ class Store:
             raise RuntimeError("an aggregate query gave no row")
         return row
 
+    # 加解密。沒有 wrapped_key 的列是升級前建立的明文列
+
+    def _key_of(self, job_id: str) -> bytes:
+        row = self._one("select wrapped_key from jobs where id = ?", job_id)
+        return self._unwrap(job_id, row["wrapped_key"]) if row and row["wrapped_key"] else b""
+
+    def _unwrap(self, job_id: str, wrapped: bytes) -> bytes:
+        return encryption.unseal(self.key, wrapped, f"key:{job_id}")
+
+    def _found(self, job: dict | None) -> dict | None:
+        return self._opened(job) if job else None
+
+    def _opened(self, job: dict) -> dict:
+        """解密後的工作列；`key` 是它的文件金鑰，交給讀上傳檔的行程。"""
+        wrapped = job.pop("wrapped_key", None)
+        job["key"] = self._unwrap(job["id"], wrapped) if wrapped else b""
+        for name in SEALED:
+            if isinstance(job[name], bytes):
+                job[name] = encryption.unseal(job["key"], job[name], name).decode()
+        return job
+
     # 呼叫端看到的
 
     def get(self, job_id: str, owner: str) -> dict | None:
-        return self._one("select * from jobs where id = ? and owner = ? and expires > ?", job_id, owner, self.clock())
+        return self._found(self._one("select * from jobs where id = ? and owner = ? and expires > ?",
+                                      job_id, owner, self.clock()))
 
     def list(self, owner: str, limit: int, after: str | None = None, order: str = "desc",
              status: str | None = None) -> tuple[list[dict], bool]:
@@ -126,7 +152,7 @@ class Store:
             values.append(after)
         sql += " order by id desc limit ?" if order == "desc" else " order by id limit ?"
         rows = self._all(sql, *values, limit + 1)
-        return rows[:limit], len(rows) > limit
+        return [self._opened(row) for row in rows[:limit]], len(rows) > limit
 
     def page_counts(self, job_ids: Sequence[str]) -> dict[str, tuple[int, int, int]]:
         """每個有頁面的工作的 (completed, failed, 待複核行數)，整份清單只用一次查詢。"""
@@ -138,7 +164,13 @@ class Store:
         return {row["job_id"]: (row["completed"], row["failed"], row["review"]) for row in rows}
 
     def pages(self, job_id: str) -> list[dict]:
-        return self._all("select * from pages where job_id = ? order by number", job_id)
+        with self.lock:
+            rows = self._all("select * from pages where job_id = ? order by number", job_id)
+            key = self._key_of(job_id)
+        for row in rows:
+            if isinstance(row["result"], bytes):
+                row["result"] = encryption.unseal(key, row["result"], f"result:{row['number']}").decode()
+        return rows
 
     def page_states(self, job_id: str) -> list[dict]:
         """不含結果的 pages()，供頻繁的進度詢問使用。"""
@@ -166,13 +198,13 @@ class Store:
                         owner, key, self.clock())
         if job and job["fingerprint"] != fingerprint:
             raise IdempotencyConflict
-        return job
+        return self._found(job)
 
     def create(self, owner: str, upload: Path, *, lane: str, model: str, task: str, dpi: int, filename: str,
                media_type: str, size: int, sha256: str, fingerprint: str,
-               idempotency_key: str | None, page_selection: str | None = None,
+               idempotency_key: str | None, key: bytes, page_selection: str | None = None,
                metadata: str | None = None, options: str | None = None) -> tuple[dict, bool]:
-        """接手上傳的檔案。回傳 (job, created)；重播時 created 為 False。"""
+        """接手以 `key` 加密的上傳檔。回傳 (job, created)；重播時 created 為 False。"""
         with self.lock:
             if idempotency_key:
                 existing = self.replay(owner, idempotency_key, fingerprint)
@@ -189,13 +221,17 @@ class Store:
             target = self.source(job_id)
             target.parent.mkdir(mode=0o700)
             upload.replace(target)
+            sealed = {name: None if value is None else encryption.seal(key, value.encode(), name)
+                      for name, value in zip(SEALED, (filename, metadata, options), strict=True)}
+            wrapped = encryption.seal(self.key, key, f"key:{job_id}")
             with self.db:
                 self.db.execute(
                     "insert into jobs (id, owner, status, lane, model, task, dpi, filename, media_type, bytes,"
-                    " sha256, fingerprint, idempotency_key, created, updated, expires, page_selection, metadata, options)"
-                    " values (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (job_id, owner, lane, model, task, dpi, filename, media_type, size, sha256, fingerprint,
-                     idempotency_key, now, now, now + self.ttl, page_selection, metadata, options))
+                    " sha256, fingerprint, idempotency_key, created, updated, expires, page_selection, metadata, options,"
+                    " wrapped_key) values (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (job_id, owner, lane, model, task, dpi, sealed["filename"], media_type, size, sha256, fingerprint,
+                     idempotency_key, now, now, now + self.ttl, page_selection, sealed["metadata"], sealed["options"],
+                     wrapped))
             created = self.get(job_id, owner)
             if created is None:
                 raise RuntimeError("the job that was just inserted is gone")
@@ -212,13 +248,13 @@ class Store:
             return True
 
     def _remove(self, job_id: str, reason: str) -> bool:
-        """先處理結果，再處理檔案，只有檔案消失後才刪列：expire() 找的就是它。紀錄取代該列。其原因為第一次嘗試時的原
+        """先清掉文件金鑰與結果，再處理檔案，只有檔案消失後才刪列：expire() 找的就是它。紀錄取代該列。其原因為第一次嘗試時的原
         因。"""
         with self.lock:
             with self.db:
                 self.db.execute("delete from pages where job_id = ?", (job_id,))
                 self.db.execute("delete from events where job_id = ?", (job_id,))
-                self.db.execute("update jobs set expires = 0, idempotency_key = null,"
+                self.db.execute("update jobs set expires = 0, idempotency_key = null, wrapped_key = null,"
                                 " results_deleted = coalesce(results_deleted, ?),"
                                 " delete_reason = coalesce(delete_reason, ?) where id = ?",
                                 (self.clock(), reason, job_id))
@@ -283,7 +319,7 @@ class Store:
                     self.db.execute("update jobs set status = 'processing', splits = splits + 1, updated = ?"
                                     " where id = ?", (now, job["id"]))
                     job.update(status=PROCESSING, splits=job["splits"] + 1)
-                    return "split", job, None
+                    return "split", self._opened(job), None
             row = self._one(
                 "select p.number, j.* from pages p join jobs j on j.id = p.job_id"
                 " where p.status = 'pending' and j.status = 'processing' and j.lane = ? and j.expires > ?"
@@ -295,7 +331,7 @@ class Store:
             number = row.pop("number")
             self.db.execute("update pages set status = 'processing', attempts = attempts + 1, updated = ?"
                             " where job_id = ? and number = ?", (now, row["id"], number))
-            return "page", row, number
+            return "page", self._opened(row), number
 
     def set_pages(self, job_id: str, pages: int | Sequence[int]) -> None:
         """`pages`：頁數（從 1 起），或呼叫端選定的頁碼。"""
@@ -310,10 +346,12 @@ class Store:
 
     def page_done(self, job_id: str, number: int, result: dict) -> None:
         with self.lock, self.db:
+            written = json.dumps(result, ensure_ascii=False)
+            key = self._key_of(job_id)
             self.db.execute(
                 "update pages set status = 'completed', result = ?, review = ?, error = null, updated = ?"
                 " where job_id = ? and number = ?",
-                (json.dumps(result, ensure_ascii=False), int(result.get("review", 0)), self.clock(), job_id, number))
+                (encryption.seal(key, written.encode(), f"result:{number}") if key else written, int(result.get("review", 0)), self.clock(), job_id, number))
             self._settle(job_id)
 
     def page_failed(self, job_id: str, number: int, error: str, retry: bool) -> bool:
@@ -398,9 +436,19 @@ class Store:
         with self.lock, self.db:
             self.db.execute("update pages set status = 'pending' where status = 'processing'")
             self.db.execute("update jobs set status = 'queued' where status = 'processing' and pages is null")
+        self._remove_unreadable()
         self._discard_unneeded()
         self.leftovers = list(self.incoming.iterdir())
         self._discard_leftovers()
+
+    def _remove_unreadable(self) -> None:
+        """主金鑰換過或遺失時，舊文件解不開：移除它們，而不是讓每次查詢都出錯。"""
+        for row in self._all("select id, wrapped_key from jobs where wrapped_key is not null"):
+            try:
+                self._unwrap(row["id"], row["wrapped_key"])
+            except InvalidTag:
+                log.error("document %s was stored under another DOCUMENTS_KEY and is removed", row["id"])
+                self._remove(row["id"], "expired")
 
     def expire(self) -> list[str]:
         expired = [row["id"] for row in self._all("select id from jobs where expires <= ?", self.clock())]

@@ -102,7 +102,7 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(folder.cleanup)
         folder = pathlib.Path(folder.name)
         self.now = 1_000_000.0
-        self.store = Store(folder, ttl=3600, clock=lambda: self.now)
+        self.store = Store(folder, ttl=3600, key=bytes(32), clock=lambda: self.now)
         self.addCleanup(self.store.close)
         self.endpoints = webhooks.Endpoints(folder / webhooks.FILE)
         self.received: list[tuple[dict[str, str], bytes]] = []
@@ -139,7 +139,7 @@ class Delivery(unittest.IsolatedAsyncioTestCase):
         upload.write_bytes(b"x")
         job, _ = self.store.create(owner, upload, lane="fast", model="pp-ocr", task="text", dpi=200,
                                    filename="secret name.pdf", media_type="application/pdf", size=1, sha256="0" * 64,
-                                   fingerprint="f", idempotency_key=None, **more)
+                                   fingerprint="f", idempotency_key=None, key=bytes(32), **more)
         self.store.claim("fast")
         self.store.set_pages(job["id"], 1)
         self.store.claim("fast")

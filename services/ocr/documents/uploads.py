@@ -10,6 +10,7 @@ import base64
 import binascii
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -89,6 +90,14 @@ class Uploads:
             self.process.kill()
         shutil.rmtree(self.run, ignore_errors=True)
 
+    def path(self, folder: Path, name: str) -> Path:
+        """`folder` 底下以上傳編號命名的檔案。編號來自呼叫端，所以正規化後還要在資料夾內。"""
+        root = os.path.normpath(folder)
+        full = os.path.normpath(os.path.join(root, name))
+        if not full.startswith(root + os.sep):
+            raise HTTPException(404, "no such upload")
+        return Path(full)
+
     def lock(self, upload_id: str) -> asyncio.Lock:
         return self.locks.setdefault(upload_id, asyncio.Lock())
 
@@ -96,14 +105,14 @@ class Uploads:
         if not ID.fullmatch(upload_id):
             return None
         try:
-            return Record(**json.loads((self.records / upload_id).read_text(encoding="utf-8")))
+            return Record(**json.loads(self.path(self.records, upload_id).read_text(encoding="utf-8")))
         except FileNotFoundError:
             return None
 
     def save(self, upload_id: str, record: Record) -> None:
-        part = self.records / f"{upload_id}.part"
+        part = self.path(self.records, f"{upload_id}.part")
         part.write_text(json.dumps(asdict(record), ensure_ascii=False), encoding="utf-8")
-        part.replace(self.records / upload_id)
+        part.replace(self.path(self.records, upload_id))
 
     def all(self) -> dict[str, Record]:
         found = {path.name: self.load(path.name) for path in self.records.iterdir()}
@@ -119,7 +128,7 @@ class Uploads:
 
     async def remove(self, upload_id: str) -> None:
         await self.discard_data(upload_id)
-        (self.records / upload_id).unlink(missing_ok=True)
+        self.path(self.records, upload_id).unlink(missing_ok=True)
         self.locks.pop(upload_id, None)
 
     async def sweep(self) -> None:
@@ -206,7 +215,7 @@ async def finish(request: Request, uploads: Uploads, documents: api.Documents, c
         return record.document
     try:
         plan = await planned(request, documents, caller, record.fields)
-        with (uploads.data / upload_id).open("rb") as source:
+        with uploads.path(uploads.data, upload_id).open("rb") as source:
             job, _ = await api.accept(documents, caller, plan, source, record.fields.get("filename"),
                                       f"upload:{upload_id}")
     except HTTPException as error:

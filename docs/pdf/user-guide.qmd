@@ -1,6 +1,6 @@
 ---
 title: macOS AI Gateway 操作與使用手冊
-subtitle: 快速上手、租戶呼叫指南與常見故障排除
+subtitle: 本機快速上手與常見故障排除（外部租戶串接請見《API 串接與參考文件》）
 type: manual
 version: "1.0.0"
 updated: "2026-12-31"
@@ -12,10 +12,6 @@ status: active
 ```
 
 {{< include ../zh-TW/getting-started.md >}}
-
-\clearpage
-
-{{< include ../zh-TW/tenant-guide.md >}}
 
 \clearpage
 

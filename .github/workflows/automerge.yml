@@ -1,0 +1,58 @@
+# Merges a Dependabot pull request once `ci` passed for it, which for those includes the macOS jobs (ci.yml).
+# The ruleset of main still has the last word: `ci` and CodeQL. No code of the pull request runs here.
+name: automerge
+
+on:
+  workflow_run: # GitHub reads this file from the default branch only
+    workflows: [ci]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  merge:
+    # the actor is who pushed: a commit somebody else added to the branch is left for them to merge
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write # start `ci` on main
+    steps:
+      - name: Merge, and check main
+        env:
+          # AUTOMERGE_TOKEN is optional: the token of a workflow may not merge a change to a workflow, which is what
+          # an update of an action is. A fine-grained token with Contents, Pull requests and Workflows can.
+          OWN_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN || github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          number="$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            --jq ".[] | select(.user.login == \"dependabot[bot]\" and .head.sha == \"$HEAD_SHA\") | .number")"
+          if [ -z "$number" ]; then
+            echo "No open pull request of Dependabot is at $HEAD_SHA: nothing to do."
+            exit 0
+          fi
+          # CodeQL may still be running, and the ruleset refuses until it has a result
+          for _ in $(seq 50); do
+            if gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$HEAD_SHA"; then
+              # What this token merges starts no workflow by itself, and a release needs `ci` on the newest commit
+              [ -n "$OWN_TOKEN" ] || GH_TOKEN="${{ github.token }}" gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main
+              exit 0
+            fi
+            state="$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" --json state,mergeable,headRefOid \
+              --jq '"\(.state) \(.mergeable) \(.headRefOid)"')"
+            case "$state" in
+            "OPEN CONFLICTING "*) echo "Dependabot rebases it, and ci runs again."; exit 0 ;;
+            "OPEN "*" $HEAD_SHA") sleep 30 ;;
+            *) echo "Merged, closed or pushed to meanwhile: $state"; exit 0 ;;
+            esac
+          done
+          echo "Not merged within 25 minutes, see the pull request." >&2
+          exit 1

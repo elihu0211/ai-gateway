@@ -78,14 +78,14 @@ More than 3 simultaneous `sikadeer-ocr` requests should produce 429s. The `full`
 
 ## What CI does
 
-[`ci.yml`](../../.github/workflows/ci.yml) runs on GitHub-hosted runners. A **pull request runs only `lint`**, on Linux. A push to `main`, a weekly schedule (which catches changes in Homebrew, the runner image and the model host) and a manual run run all of it:
+[`ci.yml`](../../.github/workflows/ci.yml) runs on GitHub-hosted runners. A **pull request runs only `lint`**, on Linux, except one of Dependabot, which runs all three. A push to `main`, a weekly schedule (which catches changes in Homebrew, the runner image and the model host) and a manual run run all of it:
 
 | Job | What it runs |
 | :--- | :--- |
 | `lint` | Every event: shellcheck, ruff (syntax and pyflakes), actionlint |
-| `test` | Not on a pull request, on macOS: `scripts/test.sh`, the four `unittest` suites: queues, arbiter and the deploy script; the Documents API over HTTP; de-identification; MLX OCR |
-| `install` | Not on a pull request, on macOS: the deployment steps on a clean Mac, launchd services, smoke tests, a signed test release deployed by the `update` job, chat and Documents calls with a virtual key, the gateway letting go when a caller disconnects (`tests/test_gateway_disconnect.py`), a backup, one run of `monitor.sh`, uninstall |
-| `ci` | Succeeds only when the jobs that should have run did: all three, or `lint` alone on a pull request. This is the one `update.sh` reads, and it reads it on a `main` commit, where all three ran |
+| `test` | Not on a person's pull request, on macOS: `scripts/test.sh`, the four `unittest` suites: queues, arbiter and the deploy script; the Documents API over HTTP; de-identification; MLX OCR |
+| `install` | Not on a person's pull request, on macOS: the deployment steps on a clean Mac, launchd services, smoke tests, a signed test release deployed by the `update` job, chat and Documents calls with a virtual key, the gateway letting go when a caller disconnects (`tests/test_gateway_disconnect.py`), a backup, one run of `monitor.sh`, uninstall |
+| `ci` | Succeeds only when the jobs that should have run did: all three, or `lint` alone on a person's pull request. This is the one `update.sh` reads, and it reads it on a `main` commit, where all three ran |
 
 ### Test on your own Mac
 
@@ -131,7 +131,9 @@ When GitHub is short of macOS machines, a job that got none within 15 minutes is
 gh run rerun <run-id> --failed
 ```
 
-CI holds no secret, so it leaves out the two gated SikaDeer models and the MLX OCR weights with `SKIP_GATED_MODELS=1` (a switch for CI only): verify `hybrid-ocr`, `sikadeer-ocr`, `paddleocr-vl`, `uzhi-ocr` and `auto-ocr` (which may call `paddleocr-vl`) on your own machine. CodeQL also scans the code and the workflows, and Dependabot opens weekly pull requests for dependencies and Actions (a release has to be a week old).
+A Dependabot pull request that passes `ci` and CodeQL is squash merged by [`automerge.yml`](../../.github/workflows/automerge.yml), which then runs `ci` on `main`. One with a commit somebody else pushed is left alone. Updates of GitHub Actions are the exception: the built-in token of a workflow may not merge a change to a workflow, so they need the Actions secret `AUTOMERGE_TOKEN` (fine-grained, Contents, Pull requests and Workflows read and write on this repository only) and otherwise wait for a person. After a service `uv.lock` was merged, the next release has to be measured by the [quality gate](operations.md#quality-gate).
+
+CI itself needs no secret, so it leaves out the two gated SikaDeer models and the MLX OCR weights with `SKIP_GATED_MODELS=1` (a switch for CI only): verify `hybrid-ocr`, `sikadeer-ocr`, `paddleocr-vl`, `uzhi-ocr` and `auto-ocr` (which may call `paddleocr-vl`) on your own machine. CodeQL also scans the code and the workflows, and Dependabot opens weekly pull requests for dependencies and Actions (a release has to be a week old).
 
 The server runs no self-hosted runner: on a public repository a pull request could run arbitrary code on it ([GitHub's security guidance](https://docs.github.com/en/actions/reference/security/secure-use)). The server pulls instead.
 

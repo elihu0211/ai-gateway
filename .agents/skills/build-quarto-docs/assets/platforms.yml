@@ -1,0 +1,66 @@
+# doctor.py 與 PDF 層檢查在各作業系統找工具的位置（PATH 找不到時再找的目錄），以及缺工具或字型時怎麼裝。
+# 程式碼不寫死任何路徑，要加位置改這裡。路徑一律用 /（Windows 也認得）；~ 是使用者家目錄，${VAR} 是環境變數
+# （Windows 不分大小寫），變數沒有設定的那一條略過；含 * 的是 glob。平台鍵：darwin、windows、linux（其他類 Unix 系統同 linux）。
+# Windows 的執行檔另照 PATHEXT 試副檔名（xelatex.exe、quarto.cmd）。掃描的系統字型目錄各技能共用，寫在 scripts/_machine.toml。
+
+tools:
+  quarto:
+    role: 編譯文件（quarto render）
+    required: true
+    homes:
+      darwin:
+        - /Applications/quarto/bin
+      windows:
+        - ${ProgramFiles}/Quarto/bin
+        - ${LOCALAPPDATA}/Programs/Quarto/bin
+      linux:
+        - /opt/quarto/bin
+        - /usr/local/bin
+    install:
+      darwin: brew install --cask quarto
+      windows: winget install --id Posit.Quarto
+      linux: 從 https://quarto.org/docs/download/ 下載 .deb 或 .tar.gz 安裝
+  xelatex:
+    role: PDF 引擎（XeLaTeX，中文排版）
+    required: true
+    homes:
+      darwin:
+        - ~/Library/TinyTeX/bin/*
+        - /Library/TeX/texbin
+        - /usr/local/texlive/*/bin/*
+      windows:
+        - ${APPDATA}/TinyTeX/bin/*
+        - C:/texlive/*/bin/*
+        - ${LOCALAPPDATA}/Programs/MiKTeX/miktex/bin/*
+        - ${ProgramFiles}/MiKTeX/miktex/bin/*
+      linux:
+        - ~/.TinyTeX/bin/*
+        - /usr/local/texlive/*/bin/*
+    install:
+      darwin: quarto install tinytex
+      windows: quarto install tinytex
+      linux: quarto install tinytex
+  pdftotext:
+    role: PDF 層的檢查（layout、float-adjacency）讀出 PDF 文字與位置
+    required: false
+    homes:
+      darwin:
+        - /opt/homebrew/bin
+        - /usr/local/bin
+      windows:
+        - ${LOCALAPPDATA}/Microsoft/WinGet/Links
+        - ${ProgramFiles}/WinGet/Links
+        - ${ProgramFiles}/poppler/*/Library/bin
+      linux:
+        - /usr/bin
+    install:
+      darwin: brew install poppler
+      windows: winget install --id oschwartz10612.Poppler
+      linux: 以套件管理員安裝 poppler-utils
+
+# 缺品牌字型時怎麼裝。Windows 建議為所有使用者安裝：TeX Live 的 XeTeX 讀不讀「只為目前使用者安裝」的位置
+# 未在 Windows 實測（見 scripts/_machine.toml 的字型目錄）
+font_install:
+  darwin: 在字型檔上按兩下用「字體簿」安裝，或放進 ~/Library/Fonts；Homebrew 有的字型可用 brew install --cask font-<名稱>
+  windows: 在字型檔上按右鍵選「為所有使用者安裝」（裝進 %WINDIR%\Fonts，TeX Live 的 XeLaTeX 讀得到）
+  linux: 把字型檔放進 ~/.local/share/fonts 後執行 fc-cache -f

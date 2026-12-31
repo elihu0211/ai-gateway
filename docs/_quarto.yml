@@ -1,0 +1,39 @@
+project:
+  type: default
+  output-dir: _output
+  render:
+    - "pdf/**/*.qmd"
+  post-render:
+    - "uv run --quiet --no-project ../.agents/skills/build-quarto-docs/scripts/doclint.py --stage pdf ."
+
+filters:
+  - ../.agents/skills/build-quarto-docs/assets/filters/brand-latex.lua
+
+format:
+  pdf:
+    documentclass: scrartcl
+    classoption:
+      - pagesize
+    pdf-engine: xelatex
+    latex-auto-install: false
+    pdf-engine-opts:
+      - "--halt-on-error"
+    papersize: a4
+    geometry:
+      - top=2.5cm
+      - bottom=2.5cm
+      - left=2.5cm
+      - right=2.5cm
+    fontsize: 11pt
+    linestretch: 1.4
+    colorlinks: true
+    toc: false
+    number-sections: false
+    code-block-bg: true
+    code-overflow: wrap
+    highlight-style: github
+    include-in-header:
+      - file: ../.agents/skills/build-quarto-docs/assets/latex/tikz-styles.tex
+      - file: ../.agents/skills/build-quarto-docs/assets/latex/tikz-layout.tex
+      - file: ../.agents/skills/build-quarto-docs/assets/latex/doc-preamble.tex
+      - file: ../.agents/skills/build-quarto-docs/assets/latex/doc-packages.tex

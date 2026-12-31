@@ -1,4 +1,4 @@
-"""gateway/hide_internals.py 的測試。僅用標準函式庫：python3 -m unittest discover -s tests"""
+"""gateway/hide_internals.py 的測試。僅用標準函式庫。"""
 import asyncio
 import enum
 import gzip

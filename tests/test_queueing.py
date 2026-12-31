@@ -1,4 +1,4 @@
-"""lib/aigw/queueing.py 的測試。僅用標準函式庫：python3 -m unittest discover -s tests"""
+"""lib/aigw/queueing.py 的測試。僅用標準函式庫。"""
 import asyncio
 import functools
 import os

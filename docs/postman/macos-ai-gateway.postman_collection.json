@@ -3,7 +3,7 @@
   "_postman_id": "6a0f2c52-6a1f-4b0e-9c0c-3f6f2d8f6a11",
   "name": "macos-ai-gateway",
   "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-  "description": "在自己的 Mac 上執行的 OCR 與去識別化。範例資料都是虛構的。\n\n## 開始之前\n\n1. 匯入這份集合與同一個資料夾的環境檔：`local`（伺服器本機）或 `server`（從其他機器連入）。右上角選用該環境；用 `server` 時把 `gateway` 改成你的位址，不加 `/v1`。\n2. 在伺服器上建金鑰：`scripts/documents-key.sh new my-app alice`，填進環境的 `api_key`。不要按 **Share**，按了會同步到 Postman 的雲端；想加密保存就按 **Secure** 放進 Local Vault。\n3. 先送「0. 確認連線」。上傳檔案的請求要先在 **Body** 的 `file` 選檔。`ocr_model` 要是伺服器上有權重的模型；`apple-vision` 不需要權重。\n\n## 選哪個端點\n\n| 要做什麼 | 資料夾 |\n| :--- | :--- |\n| 一張影像或 5 頁內的 PDF，要座標、版面或 Markdown | 1. OCR |\n| 上傳表單，取回欄位與值 | 1. OCR 的「上傳表單…」 |\n| 已經在用 OpenAI SDK，一次一張影像 | 2. OCR：Chat Completions |\n| 長文件，不想掛著連線 | 3. 文件 API |\n| 把個資塗掉 | 4. 去識別化 |\n\n完整說明：[API](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/api.md)、[文件 API](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/documents-api.md)、[去識別化 API](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/redact-api.md)、[document.v1](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/document-format.md)。"
+  "description": "在自己的 Mac 上執行的 OCR 與去識別化。範例資料都是虛構的。\n\n## 開始之前\n\n1. 匯入這份集合與同一個資料夾的環境檔：`local`（伺服器本機）或 `server`（從其他機器連入）。右上角選用該環境；用 `server` 時把 `gateway` 改成你的位址，不加 `/v1`。\n2. 在管理介面建一把虛擬金鑰，填進環境的 `api_key`。不要按 **Share**，按了會同步到 Postman 的雲端；想加密保存就按 **Secure** 放進 Local Vault。\n3. 先送「0. 確認連線」。上傳檔案的請求要先在 **Body** 的 `file` 選檔。`ocr_model` 要是伺服器上有權重的模型；`apple-vision` 不需要權重。\n\n## 選哪個端點\n\n| 要做什麼 | 資料夾 |\n| :--- | :--- |\n| 一張影像或 5 頁內的 PDF，要座標、版面或 Markdown | 1. OCR |\n| 上傳表單，取回欄位與值 | 1. OCR 的「上傳表單…」 |\n| 已經在用 OpenAI SDK，一次一張影像 | 2. OCR：Chat Completions |\n| 長文件，不想掛著連線 | 3. 文件 API |\n| 把個資塗掉 | 4. 去識別化 |\n\n完整說明：[API](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/api.md)、[文件 API](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/documents-api.md)、[去識別化 API](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/redact-api.md)、[document.v1](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/document-format.md)。"
  },
  "auth": {
   "type": "bearer",
@@ -1473,7 +1473,7 @@
   },
   {
    "name": "3. 文件 API",
-   "description": "整份 PDF 的非同步辨識。依序送出，或用 Run folder 一次跑完：上傳後 `document_id` 會自動填入，「看進度」會自己重問到做完。\n\n金鑰要有 `/v1/documents` 權限（`scripts/documents-key.sh`）。這裡的 `pages` **從 1 起算**，和 `/v1/ocr` 不同。\n\n[說明](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/documents-api.md)",
+   "description": "整份 PDF 的非同步辨識。依序送出，或用 Run folder 一次跑完：上傳後 `document_id` 會自動填入，「看進度」會自己重問到做完。\n\n任何能呼叫 API 的金鑰都能用。這裡的 `pages` **從 1 起算**，和 `/v1/ocr` 不同。\n\n[說明](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/documents-api.md)",
    "item": [
     {
      "name": "1. 上傳",

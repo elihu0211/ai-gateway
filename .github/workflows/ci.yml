@@ -148,9 +148,14 @@ jobs:
           grep -q '^ok .* v1\.0\.0: updated to ' var/release-result
           [ "$(git rev-parse HEAD)" = "$(git -C "$RUNNER_TEMP/author" rev-parse HEAD)" ]
           launchctl print "$job" >/dev/null # 仍然載入中，等下一個晚上
-      - name: A virtual key calls chat, OCR and documents through the gateway
+      - name: A plain virtual key calls chat, OCR and documents through the gateway
         run: |
-          OCR_API_KEY="$(scripts/documents-key.sh new ci)"
+          new_key() { # 沒有任何權限設定的虛擬金鑰
+            curl -sS --fail-with-body http://127.0.0.1:4000/key/generate -H "Content-Type: application/json" \
+              -H "Authorization: Bearer $(security find-generic-password -a "$USER" -s LITELLM_MASTER_KEY -w)" \
+              -d "{\"key_alias\": \"$1\"}" | jq -r .key
+          }
+          OCR_API_KEY="$(new_key ci)"
           echo "::add-mask::$OCR_API_KEY"
           export OCR_API_KEY
           uv run --project services/ocr --group client python services/ocr/client.py apple-vision samples/hello.png
@@ -181,7 +186,12 @@ jobs:
       # 使用真實資料庫，因為哪些內容留在資料列裡是 LiteLLM 在 insert 時決定的
       - name: A new key is limited, and a failed request leaves no error text in the database
         run: |
-          key="$(scripts/documents-key.sh new ci-limits)"
+          new_key() { # 沒有任何權限設定的虛擬金鑰
+            curl -sS --fail-with-body http://127.0.0.1:4000/key/generate -H "Content-Type: application/json" \
+              -H "Authorization: Bearer $(security find-generic-password -a "$USER" -s LITELLM_MASTER_KEY -w)" \
+              -d "{\"key_alias\": \"$1\"}" | jq -r .key
+          }
+          key="$(new_key ci-limits)"
           echo "::add-mask::$key"
           db() { "$(brew --prefix postgresql@18)/bin/psql" -d litellm -Atc "$1"; }
           [ "$(db "select max_parallel_requests, rpm_limit from \"LiteLLM_VerificationToken\" where key_alias = 'ci-limits'")" = "16|600" ]

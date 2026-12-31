@@ -6,8 +6,7 @@
 
 | 功能 | 方法 | 路徑 |
 | :--- | :--- | :--- |
-| 讀取影像或短文件 | `POST` | `/v1/ocr` |
-| 上傳長文件 | `POST` | `/v1/documents` |
+| 上傳文件 | `POST` | `/v1/documents` |
 | 查進度 | `GET` | `/v1/documents/{文件編號}` |
 | 取結果 | `GET` | `/v1/documents/{文件編號}/result` |
 | 塗掉個資 | `POST` | `/v1/chat/completions` |
@@ -21,35 +20,44 @@
 | 服務位址 | `https://ai.example.com` |
 | 金鑰 | 向管理者取得，遺失重新申請 |
 
-每個請求都要帶上金鑰：`Authorization: Bearer <金鑰>`。下面的指令用 `$API_KEY` 代表你的金鑰。金鑰只放在你的伺服器，不要放進網頁或手機 App。
+## 認證
 
-## 讀取影像或短文件
+採用 Bearer Token：每個請求都在 `Authorization` 標頭帶上金鑰。
 
-適用 5 頁以內，送出後直接拿到結果。
-
-```bash
-curl https://ai.example.com/v1/ocr -H "Authorization: Bearer $API_KEY" -F model=hybrid-ocr -F file=@form.png
+```http
+Authorization: Bearer <金鑰>
 ```
 
-回應裡每一頁的文字在 `markdown`：
+下面的指令用 `$API_KEY` 代表你的金鑰。金鑰只放在你的伺服器，不要放進網頁或手機 App。
 
-```json
-{"pages": [{"index": 0, "markdown": "讀到的文字"}]}
-```
+### 請求標頭
 
-可上傳 PNG、JPEG、TIFF、WebP、BMP、HEIC 或 PDF。
+| 標頭 | 必填 | 值 |
+| :--- | :--- | :--- |
+| `Authorization` | 是 | `Bearer <金鑰>` |
+| `Content-Type` | 有內容時 | 見下方 |
+| `Idempotency-Key` | 建議 | 上傳文件時自訂的唯一字串，重送時沿用 |
 
-## 讀取長文件
+`Content-Type` 在上傳檔案時用 `multipart/form-data`（`curl -F` 會自動帶上），送 JSON 時用 `application/json`。
 
-超過 5 頁時分三步：上傳、查進度、取結果。最多 200 頁、50 MB。這項功能要先請管理者開通。
+### 回應標頭
+
+| 標頭 | 說明 |
+| :--- | :--- |
+| `x-request-id` | 請求編號，回報問題時附上（被拒絕的請求可能沒有） |
+| `Retry-After` | 幾秒後再試，出現在 429 等回應 |
+
+## 讀取文件
+
+影像與 PDF 都用同一個流程：上傳、查進度、取結果。最多 200 頁、50 MB，可上傳 PDF、PNG、JPEG、TIFF、WebP、BMP。
 
 **1. 上傳**，回應裡的 `id` 是這份文件的編號：
 
 ```bash
-curl https://ai.example.com/v1/documents -H "Authorization: Bearer $API_KEY" -F model=hybrid-ocr -F file=@scan.pdf
+curl https://ai.example.com/v1/documents -H "Authorization: Bearer $API_KEY" -H "Idempotency-Key: order-1001" -F model=hybrid-ocr -F file=@scan.pdf
 ```
 
-**2. 查進度**，`status` 變成 `completed` 就是讀完了，`failed` 表示失敗：
+**2. 查進度**，依回應標頭 `Retry-After` 的秒數再查一次，直到 `status` 變成 `completed`（`failed` 表示失敗）：
 
 ```bash
 curl https://ai.example.com/v1/documents/文件編號 -H "Authorization: Bearer $API_KEY"
@@ -63,12 +71,22 @@ curl "https://ai.example.com/v1/documents/文件編號/result?format=text" -H "A
 
 結果只保留 24 小時，需要的話請自行存檔。
 
+### 斷線後接續
+
+文件上傳成功後，就算連線中斷也會繼續讀。
+
+- **有拿到文件編號**：重新查進度、取結果即可。
+- **不確定有沒有上傳成功**：用同一個 `Idempotency-Key`、同樣的檔案重送。已經收到的話會回原來那份文件，不會重讀。
+
 ## 塗掉個資
 
 把影像或 PDF（最多 20 頁）轉成 base64 後送出：
 
-```text
-POST https://ai.example.com/v1/chat/completions
+```http
+POST /v1/chat/completions HTTP/1.1
+Host: ai.example.com
+Authorization: Bearer <金鑰>
+Content-Type: application/json
 ```
 
 ```json
@@ -100,9 +118,8 @@ PDF 把開頭換成 `data:application/pdf;base64,`。塗好的檔案在回應的
 
 | 項目 | 上限 |
 | :--- | :--- |
-| 單次上傳檔案 | 約 24 MB（長文件 50 MB） |
-| 短文件頁數 | 5 頁 |
-| 長文件頁數 | 200 頁 |
+| 單次上傳檔案 | 50 MB（塗個資約 24 MB） |
+| 文件頁數 | 200 頁 |
 | 塗個資的 PDF | 20 頁 |
 | 等待時間 | 建議設 10 分鐘 |
 

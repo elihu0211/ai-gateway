@@ -152,7 +152,6 @@ Apple Silicon 原生 MLX BF16 VLM 服務（`services/mlx-ocr/`，`paddleocr-vl` 
 | `scripts/release.sh v1.2.3 [帳號@伺服器]` | 在開發機簽章並[發布 `main` 最新的提交](operations.md#發布版本)；指定伺服器就立刻部署並回報結果 |
 | `services/<name>/run.sh`、`gateway/run.sh` | 前景執行，除錯用 |
 | `scripts/wireguard.sh` | 前景執行 WireGuard；加 `--check` 只檢查設定檔 |
-| `scripts/documents-key.sh` | 發一把或授權一把能用文件 API 的金鑰 |
 | `scripts/webhook.sh` | 登記、列出、移除與測試文件完成的 [webhook](documents-api.md#webhook) |
 | `services/<name>/smoke.py <埠>` | 每個引擎實際推論一次 |
 | `services/redact/evaluate.py` | 量去識別化的[召回率](redact-spec.md#召回率)：`generate` 產生虛構個資的頁面，`score` 逐類計分 |

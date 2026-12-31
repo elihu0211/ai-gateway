@@ -28,11 +28,7 @@ services/ocr/run.sh
 gateway/run.sh
 ```
 
-**2. 開第三個終端機，建一把金鑰**（要做什麼見[下一節](#1-讓金鑰可以用文件-api)），把印出的值放進環境變數。以下指令都在同一個終端機執行：
-
-```bash
-scripts/documents-key.sh new my-app alice
-```
+**2. 開第三個終端機**，在[管理介面](admin-manual.md#4-發金鑰)建一把虛擬金鑰，放進環境變數。以下指令都在同一個終端機執行：
 
 ```bash
 export OCR_API_KEY=sk-換成剛印出的金鑰
@@ -68,26 +64,13 @@ curl -sS "http://127.0.0.1:4000/v1/documents/$ID/result?format=document.v1" -H "
 curl -sS -X DELETE http://127.0.0.1:4000/v1/documents/$ID -H "Authorization: Bearer $OCR_API_KEY"
 ```
 
-## 1. 讓金鑰可以用文件 API
+## 1. 金鑰
 
-一般的虛擬金鑰不能用文件 API，要在金鑰的 `allowed_routes` 列出文件路徑。在伺服器上建一把新的（金鑰只印一次）：
+不用開通：能呼叫 API 的虛擬金鑰就能用文件 API，主金鑰也可以。
 
-```bash
-scripts/documents-key.sh new my-app alice
-```
-
-或為既有金鑰加上權限（執行後貼上金鑰，輸入不顯示）：
-
-```bash
-scripts/documents-key.sh grant
-```
-
-- 給租戶的金鑰不要用 `new`，它建的金鑰不屬於任何 Team；做法見[管理員手冊](admin-manual.md#5-開通文件-api)。
-- 腳本設定的清單是 `llm_api_routes`、`info_routes`、`/v1/documents`、`/v1/documents/*`。自己用 `/key/generate` 建金鑰時給同樣的值。
-- 原本沒有路由清單的金鑰，授權後會**只能**用清單內的路徑。
-- 主金鑰一律可用。
 - 工作歸屬於金鑰的 `user_id`：同一使用者的金鑰互相看得到，沒有使用者的金鑰只看得到自己的工作。別人的工作回 `404`。
-- 金鑰可用的模型限制照樣生效。
+- 發給不同客戶的金鑰要分屬不同使用者。
+- 金鑰可用的模型限制照樣生效。刻意限定成只能呼叫特定路徑的金鑰不能用。
 
 ## 2. 上傳
 
@@ -257,7 +240,7 @@ cat "$HOME/Library/Application Support/macos-ai-gateway/documents/record-key.pub
 
 文件做完（`completed` 或 `failed`）時，伺服器 `POST` 一則事件到呼叫者登記的網址，依 [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks) 簽章，OpenAI SDK 的 `client.webhooks.verify_signature` 可以直接驗。事件只說哪份文件、結果如何與你的 `metadata`，**不含檔名與辨識文字**；格式與驗章範例見[串接規格書](integration-spec.md#webhooks)。
 
-網址由管理員在伺服器上登記，請求裡不能指定。一個 `user_id` 一個網址，所以金鑰要帶 `user_id`（`scripts/documents-key.sh new 名稱 USER_ID`）：
+網址由管理員在伺服器上登記，請求裡不能指定。一個 `user_id` 一個網址，所以金鑰要帶 `user_id`（建法見[管理員手冊](admin-manual.md#5-文件共用與通知)）：
 
 ```bash
 scripts/webhook.sh set alice https://hooks.example.com/ocr

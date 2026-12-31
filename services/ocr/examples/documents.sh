@@ -1,7 +1,7 @@
 #!/bin/bash
 # 上傳 PDF 或圖片、等待、印出文字並刪除，只用 curl 與 plutil（兩者都內附於 macOS）。
 #
-#   export OCR_API_KEY=sk-...    可使用文件功能的金鑰：scripts/documents-key.sh
+#   export OCR_API_KEY=sk-...    虛擬金鑰
 #   services/ocr/examples/documents.sh scan.pdf [text|markdown|json]
 # OCR_MODEL 選擇引擎（預設 hybrid-ocr），OCR_BASE_URL 指定閘道。若只要信任單一根憑證，請用 documents.py --ca-file：
 # macOS 的 curl 不論 --cacert 怎麼寫，也接受系統信任的憑證。

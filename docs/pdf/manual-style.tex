@@ -8,3 +8,5 @@
     citecolor=cBlue,
   }%
 }
+% 小節標題不和它的表格分頁
+\AddToHook{cmd/subsubsection/before}{\Needspace{10\baselineskip}}

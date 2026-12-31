@@ -1,8 +1,8 @@
 """呼叫者是誰，以及可使用哪些模型。
 
 Documents 請求經由閘道的 pass-through 路由抵達。閘道會檢查 /v1/documents/... 的金鑰，但 POST /v1/documents 不檢查就轉發，
-因此服務在讀取其他任何內容之前，先向閘道查驗每一把金鑰。金鑰的 `allowed_routes` 涵蓋文件路由時才可使用（閘道套用同一份清
-單），master key 一律可以。金鑰有使用者時，工作屬於該使用者，否則屬於金鑰本身。
+因此服務在讀取其他任何內容之前，先向閘道查驗每一把金鑰。能呼叫 API 的金鑰都可使用（閘道端的規則在
+gateway/documents_access.py）。金鑰有使用者時，工作屬於該使用者，否則屬於金鑰本身。
 """
 from __future__ import annotations
 
@@ -24,12 +24,7 @@ KEY_HEADERS = ("x-litellm-api-key", "authorization", "api-key", "x-api-key")
 NO_USER = (None, "", "default_user_id")
 # loopback 呼叫絕不可經由環境變數取得的 proxy
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-NOT_GRANTED = ("this key may not use documents: its allowed_routes need llm_api_routes, info_routes, "
-               "/v1/documents and /v1/documents/* (scripts/documents-key.sh)")
-
-
-def covers_documents(allowed_routes: list[str] | None) -> bool:
-    return any(route.endswith("*") and "/v1/documents/x".startswith(route[:-1]) for route in allowed_routes or [])
+NOT_GRANTED = "this key is limited to other routes and cannot use documents"
 
 
 @dataclass(frozen=True)
@@ -75,8 +70,6 @@ class Gateway:
             owner = "key:" + hashlib.sha256(key.encode()).hexdigest()
         elif status == 200:
             info = body.get("info", {})
-            if not covers_documents(info.get("allowed_routes")):
-                raise HTTPException(403, NOT_GRANTED)
             user = info.get("user_id")
             owner = (f"user:{user}" if user not in NO_USER
                      else "key:" + hashlib.sha256(str(body.get("key")).encode()).hexdigest())

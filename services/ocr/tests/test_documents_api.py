@@ -35,13 +35,10 @@ from documents.store import Store  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
 EVERY = ["hybrid-ocr", "pp-ocr", "sikadeer-ocr", "apple-vision"]
-GRANT = ["llm_api_routes", "info_routes", "/v1/documents", "/v1/documents/*"]
 KEYS = {"sk-alice": ("alice", EVERY), "sk-alice-2": ("alice", EVERY), "sk-bob": (None, EVERY),
         "sk-limited": ("carol", ["apple-vision"])}
 # 閘道未列出任何模型的金鑰：(user, does the user have a record)
 NO_LIST = {"sk-ui-admin": ("default_user_id", False), "sk-ghost": ("ghost", False), "sk-barred": ("dave", True)}
-# 有效但不可使用 documents 的金鑰：一把不受限的，一把讀不到自己紀錄的
-UNGRANTED = {"sk-plain": [], "sk-llm-only": None}
 
 
 def gateway_answers(path, headers):
@@ -49,23 +46,21 @@ def gateway_answers(path, headers):
     key = headers.get("authorization", "").removeprefix("Bearer ")
     if key == "sk-master":  # 被接受，但不是資料庫中的金鑰
         return (200, {"data": [{"id": m} for m in EVERY]}) if path == "/v1/models" else (404, {})
-    if key in UNGRANTED:
-        if path == "/v1/models":
-            return 200, {"data": [{"id": m} for m in EVERY]}
-        return (403, {}) if UNGRANTED[key] is None else (200, {"key": "h", "info": {"allowed_routes": []}})
+    if key == "sk-closed":  # 收緊到讀不到自己紀錄的金鑰
+        return (200, {"data": [{"id": m} for m in EVERY]}) if path == "/v1/models" else (403, {})
     if key in NO_LIST:
         user, registered = NO_LIST[key]
         if path == "/v1/models":
             return 200, {"data": []}
         if path.startswith("/user/info"):
             return (200, {}) if registered else (404, {})
-        return 200, {"key": f"hashed-{key}", "info": {"user_id": user, "models": [], "allowed_routes": GRANT}}
+        return 200, {"key": f"hashed-{key}", "info": {"user_id": user, "models": [], "allowed_routes": []}}
     if key not in KEYS:
         return 401, {}
     user, models = KEYS[key]
     if path == "/v1/models":
         return 200, {"data": [{"id": m} for m in models]}
-    return 200, {"key": f"hashed-{key}", "info": {"user_id": user or "default_user_id", "allowed_routes": GRANT}}
+    return 200, {"key": f"hashed-{key}", "info": {"user_id": user or "default_user_id", "allowed_routes": []}}
 
 
 class Reader:
@@ -388,11 +383,9 @@ class Api(unittest.IsolatedAsyncioTestCase):
         status, _, _ = await self.upload()
         self.assertEqual(status, 503)
 
-    async def test_a_key_needs_the_documents_routes(self):
-        for key in UNGRANTED:
-            status, _, body = await self.upload(key=key)
-            self.assertEqual(status, 403, key)
-            self.assertIn("allowed_routes", body["error"]["message"])
+    async def test_a_key_that_cannot_read_itself_is_refused(self):
+        status, _, _ = await self.upload(key="sk-closed")
+        self.assertEqual(status, 403)
         self.assertEqual(self.store.active(), 0)
 
     async def test_an_empty_model_list_means_all_only_without_a_user_record(self):

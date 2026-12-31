@@ -156,10 +156,10 @@ security find-generic-password -a "$USER" -s LITELLM_UI_PASSWORD -w
 
 ## 9. 試打四種呼叫
 
-另發一把測試用的金鑰，它能用所有模型與[文件 API](documents-api.md)。別名不能重複，重跑前先在管理介面刪掉舊的：
+在管理介面另發一把測試用的虛擬金鑰（能用所有模型與[文件 API](documents-api.md)），放進環境變數：
 
 ```bash
-cd ~/macos-ai-gateway && OCR_API_KEY="$(scripts/documents-key.sh new acceptance)" && export OCR_API_KEY
+cd ~/macos-ai-gateway && read -rs OCR_API_KEY && export OCR_API_KEY
 ```
 
 辨識一張影像，印出範例上的文字：

@@ -20,7 +20,7 @@
 | | |
 | :--- | :--- |
 | 位址 | 伺服器本機是 `http://127.0.0.1:4000`；其他機器用[對外公開](deploy-server.md#10-讓其他機器連入)的 `https://` 位址。OpenAI SDK 的 `base_url` 要加 `/v1` |
-| 金鑰 | `Authorization: Bearer <虛擬金鑰>`。在管理介面的 **Virtual Keys** 建立，可限定模型、預算、速率與到期日；要用文件 API 時以 [`scripts/documents-key.sh`](documents-api.md#1-讓金鑰可以用文件-api) 建立 |
+| 金鑰 | `Authorization: Bearer <虛擬金鑰>`。在管理介面的 **Virtual Keys** 建立，可限定模型、預算、速率與到期日；文件 API 不用另外開通 |
 | 可用的模型 | `GET /v1/models`。金鑰綁了還沒在管理介面建立的使用者時，清單是空的，但模型照樣能用 |
 | 逾時 | 含排隊可能要數分鐘，呼叫端的逾時請設 600 秒 |
 

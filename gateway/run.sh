@@ -45,9 +45,10 @@ grep -qs LITELLM_WORKER_STARTUP_HOOKS gateway/.venv/lib/python*/site-packages/li
   die "this LiteLLM version runs no startup hooks, which gateway/hide_internals.py needs"
 # 第二個 hook 把呼叫端位址寫進每筆用量紀錄：見 gateway/record_caller.py
 # 第三個讓所有公開路由回相同的錯誤，並讓 /v1/ocr 收得到它的選項：見 gateway/api_contract.py。
-# 它排最後，回應的是前兩者處理後的內容。它和各服務共用 lib/aigw/errors.py。
+# 它回應的是前兩者處理後的內容。它和各服務共用 lib/aigw/errors.py。
+# 第四個讓能呼叫 API 的金鑰都能使用文件 API：見 gateway/documents_access.py。
 export PYTHONPATH="$ROOT/gateway:$ROOT/lib"
-export LITELLM_WORKER_STARTUP_HOOKS=hide_internals:install,record_caller:install,api_contract:install
+export LITELLM_WORKER_STARTUP_HOOKS=hide_internals:install,record_caller:install,api_contract:install,documents_access:install
 # API 參考與 OpenAPI schema 不需登入，所以除非要求否則保持關閉
 [ "${API_DOCS:-}" = true ] || export NO_DOCS=True NO_OPENAPI=True
 

@@ -6,7 +6,7 @@
 | :--- | :--- |
 | 登入，準備好指令視窗 | [1. 開始之前](#1-開始之前) |
 | 不再共用 `admin` | [2. 換成個人管理員帳號](#2-換成個人管理員帳號) |
-| 開通一個租戶 | [3. 建立租戶](#3-建立租戶) → [4. 發金鑰](#4-發金鑰) → [5. 開通文件 API](#5-開通文件-api) → [6. 驗收與交付](#6-驗收與交付) |
+| 開通一個租戶 | [3. 建立租戶](#3-建立租戶) → [4. 發金鑰](#4-發金鑰) → [5. 文件共用與通知](#5-文件共用與通知)（需要時） → [6. 驗收與交付](#6-驗收與交付) |
 | 看誰用了多少 | [7. 查用量與紀錄](#7-查用量與紀錄) |
 | 改上限、換金鑰 | [8. 調整與輪替](#8-調整與輪替) |
 | 暫停、撤銷、結束合作 | [9. 停用與刪除](#9-停用與刪除) |
@@ -205,7 +205,7 @@ TEAM_ID=$(api /team/list | jq -r '.[] | select(.team_alias == "initech") | .team
 ![金鑰清單](../assets/admin/12-keys.png)
 
 > [!WARNING]
-> 給租戶的金鑰不要選 **Owned By: You**。金鑰會掛在你自己的使用者底下，開通文件 API 後，不同租戶會看得到彼此的文件。
+> 給租戶的金鑰不要選 **Owned By: You**。金鑰會掛在你自己的使用者底下，不同租戶會看得到彼此的文件。
 
 ### API
 
@@ -232,33 +232,14 @@ api /key/generate -d "{\"team_id\": \"$TEAM_ID\", \"key_alias\": \"initech-app\"
 | 沒填上限的金鑰 | 套用[預設值](configuration.md#閘道與存取)：每分鐘 600 件、同時 16 件 |
 | 到期 | 到期後回 401 |
 
-## 5. 開通文件 API
+## 5. 文件共用與通知
 
-租戶要送整份長文件（[`/v1/documents`](documents-api.md)）時才需要。金鑰預設沒有這個權限。
-
-### 介面
-
-1. **Virtual Keys** → 點金鑰 → **Settings**（1）→ **Edit Settings**。
-2. **Allowed Routes**（2）改成下面這一行：
-
-   ```text
-   llm_api_routes, info_routes, /v1/documents, /v1/documents/*
-   ```
-
-3. 捲到最下面按 **Save Changes**。
-
-![在金鑰設定裡開通文件 API](../assets/admin/16-key-routes.png)
-
-### API
+[`/v1/documents`](documents-api.md) 不用開通：能呼叫 API 的金鑰就能用。這一節只在租戶需要多把金鑰互看文件或完成通知時做。
 
 先用金鑰名稱找出 **Key ID**。它是金鑰的雜湊，不是金鑰本身，後面的章節也用它：
 
 ```bash
 KEY_ID=$(api "/key/list?key_alias=initech-app&return_full_object=true" | jq -r '.keys[0].token') && echo "$KEY_ID"
-```
-
-```bash
-api /key/update -d "{\"key\": \"$KEY_ID\", \"allowed_routes\": [\"llm_api_routes\", \"info_routes\", \"/v1/documents\", \"/v1/documents/*\"]}" | jq '{key_alias, allowed_routes}'
 ```
 
 ### 多把金鑰共用文件，或要完成通知
@@ -308,7 +289,7 @@ curl -sS -H @- http://127.0.0.1:4000/v1/models <<<"Authorization: Bearer $TENANT
 curl -sS -o /dev/null -w '%{http_code}\n' -H @- http://127.0.0.1:4000/v1/ocr -F model=apple-vision -F file=@samples/hello.png <<<"Authorization: Bearer $TENANT_KEY"
 ```
 
-有開通文件 API 的，這行應回 200：
+文件 API 這行應回 200：
 
 ```bash
 curl -sS -o /dev/null -w '%{http_code}\n' -H @- http://127.0.0.1:4000/v1/documents <<<"Authorization: Bearer $TENANT_KEY"
@@ -433,10 +414,7 @@ api "/spend/logs/v2?request_id=貼上編號&start_date=2026-12-01%2000:00:00&end
 3. **看它被用來做了什麼。** 在 **Logs** 用 **Filters** 選這把金鑰，找不是租戶送的時間、模型、數量與來源 IP。2.0.0 版（含）以前，成功的 OCR 與文件請求沒有記下來源 IP，那段期間不能靠它判斷。
 4. **判斷影響範圍。**
 
-   | 金鑰的權限 | 拿到的人能做什麼 |
-   | :--- | :--- |
-   | 只有模型 | 送自己的檔案、用掉額度。看不到租戶送過的內容 |
-   | 有文件 API | 另外能列出、讀取與刪除它看得到、還沒到期的文件與結果。要通知租戶 |
+   拿到金鑰的人能送自己的檔案、用掉額度，也能列出、讀取與刪除這把金鑰（有 `user_id` 時是同一使用者）還沒到期的文件與結果。用過文件 API 的租戶要通知。
 
 5. **刪除舊金鑰**，並請租戶找出外洩的原因：版本庫、前端程式、日誌或聊天室。
 

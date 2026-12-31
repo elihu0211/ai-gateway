@@ -169,9 +169,8 @@ general_settings:
   # 用戶端直接連線，所以登入速率限制用它們的位址
   # （設定 TRUST_LOCAL_PROXY 時，gateway/run.sh 會取代這一行）
   trusted_proxy_ranges: []
-  # OCR 服務的文件 API。金鑰的 `allowed_routes` 涵蓋 /v1/documents 時才能使用它
-  # （scripts/documents-key.sh）。`auth: false` 不代表「開放」：閘道仍會檢查每個 /v1/documents/... 路徑的金鑰
-  # （只豁免完全相符的路徑 POST），服務也檢查每個請求。
+  # OCR 服務的文件 API。能呼叫 API 的金鑰都能使用（gateway/documents_access.py）。`auth: false` 不代表「開放」：閘道仍會
+  # 檢查每個 /v1/documents/... 路徑的金鑰（只豁免完全相符的路徑 POST），服務也檢查每個請求。
   # `auth: true` 則需要 `allowed_passthrough_routes`，那是 LiteLLM Enterprise 功能。
   # 加上的標頭讓服務能拒絕經此路由進來、但不是文件 API 的請求。
   pass_through_endpoints:

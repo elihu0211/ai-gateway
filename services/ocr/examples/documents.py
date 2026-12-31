@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """上傳 PDF 或圖片、追蹤進度、印出結果並刪除。僅用標準函式庫。
 
-export OCR_API_KEY=sk-...   # 可使用文件功能的金鑰：scripts/documents-key.sh
+export OCR_API_KEY=sk-...   # 虛擬金鑰
 python3 services/ocr/examples/documents.py scan.pdf --format markdown
 
 中斷後再次執行會接續同一份文件（Idempotency-Key）。閘道憑證由你自有的憑證機構簽發時，用 --ca-file 提供根憑證：屆時它是唯

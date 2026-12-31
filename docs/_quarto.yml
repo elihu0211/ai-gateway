@@ -9,6 +9,9 @@ project:
 filters:
   - ../.agents/skills/build-quarto-docs/assets/filters/brand-latex.lua
 
+doc-template:
+  org: macOS AI Gateway
+
 format:
   pdf:
     documentclass: scrartcl

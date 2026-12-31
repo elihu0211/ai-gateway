@@ -1,8 +1,8 @@
 {
   "skills": {
     "build-quarto-docs": {
-      "commit": "c28ab8aca8d4ba1639ba53168a999272e89a935f",
-      "computedHash": "f458615370f9944888e7e1dbe830491062d54e04b9e6d86344bb7e568dcbbf5b",
+      "commit": "9cf3d685084d683e902ee860aaabc140a368ca50",
+      "computedHash": "13f8453b6ad3e5eda69beea772922f48d2039db15a6a221fa86d7629aa0735ab",
       "skillPath": "skills/build-quarto-docs/SKILL.md",
       "source": "elihu0211/agent-skills",
       "sourceType": "github"

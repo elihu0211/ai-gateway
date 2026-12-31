@@ -1,6 +1,6 @@
 ---
 title: macOS AI Gateway 系統部署與維運手冊
-subtitle: 伺服器部署、系統設定、日常維運、租戶管理與故障排除
+subtitle: 伺服器部署、設定與日常維運
 type: runbook
 version: "1.0.0"
 updated: "2026-12-31"

@@ -1,6 +1,6 @@
 ---
 title: macOS AI Gateway API 串接與參考文件
-subtitle: 外部租戶快速上手、端點選擇、認證、OCR／文件／去識別化 API、資料格式與錯誤處理
+subtitle: API 串接、端點規格與資料格式
 type: reference
 version: "1.0.0"
 updated: "2026-12-31"

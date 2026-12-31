@@ -276,7 +276,7 @@ OCR_API_KEY=sk-... python3 services/ocr/examples/documents.py scan.pdf --format 
 - **續跑**：服務重啟後接著做，已完成的頁不重讀。
 - **保存**：原始檔在工作結束時刪除；結果保存 24 小時（自完成起算）後自動刪除，未完成超過時限也刪除。服務沒在跑時不會刪，下次啟動才補做。
 - **紀錄**：刪除紀錄留在同一個資料庫，超過 `DOCUMENTS_RECORD_DAYS` 才清掉。
-- **隱私**：檔案與結果只存在 OCR 服務自己的資料夾（[位置](configuration.md)），不寫進閘道資料庫與日誌。`scripts/backup.sh` 不備份它們，服務啟動時也把這個資料夾排除在 Time Machine 備份之外。上傳超過 1 MB 時，閘道與 OCR 服務在接收期間各有一份系統暫存檔。磁碟加密交給 FileVault。刪除是刪掉檔案，不是抹除 SSD 上的區塊。
+- **隱私**：檔案與結果只存在 OCR 服務自己的資料夾（[位置](configuration.md)），不寫進閘道資料庫與日誌。`scripts/backup.sh` 不備份它們，服務啟動時也把這個資料夾排除在 Time Machine 備份之外。寫進硬碟的內容以每份文件自己的金鑰加密，接收中的檔案只在記憶體，見[落地加密](security.md#文件-api-的落地加密)。刪除是清掉金鑰與檔案，不是抹除 SSD 上的區塊。
 
 ## 限制
 

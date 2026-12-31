@@ -40,7 +40,7 @@
 ## 上傳一份檔案
 
 1. 打開「2. 文件 API」的「1. 上傳」。
-2. 在 **Body** 的 `file` 選檔：圖片或 PDF，格式見[文件 API](documents-api.md#2-上傳)。其他欄位不用填。
+2. 在 **Body** 的 `file` 選檔：圖片或 PDF，格式見[文件 API](documents-api.md#2-上傳)。其他欄位不用填，辨識方式由服務決定。要表格與版面時勾選 `task`，填 `markdown`。
 3. 按 **Send**，再送「2. 看進度」直到 `status` 是 `completed`（用 **Run folder** 會自動重問）。
 4. 送「4. 取結果：document.v1」。文字在 `pages[].lines`，每行有 `text`、`bbox`（位置）、`confidence`（信心值）與 `review`（要不要人工核對）。
 
@@ -74,7 +74,7 @@ Schema 的寫法與限制見[取回表單欄位](api.md#取回表單欄位)。
 | 網址裡還有 `{{gateway}}` | 沒有選用環境或集合不完整 | 在右上角選用環境 |
 | 找不到 `ai.example.com` | `gateway` 還是範例位址 | 改成你的位址 |
 | 401 | 金鑰沒填或不對 | 檢查目前環境的 `api_key` |
-| 403 | 這把金鑰不能用這個模型 | 換模型，或請管理員調整金鑰 |
+| 403 | 這把金鑰不能用這個模型，或只能走其他路徑 | Chat 請求改 `ocr_model`；上傳請管理員調整金鑰 |
 | 404 | `gateway` 多加了 `/v1`，或該路徑沒有對外公開 | 去掉 `/v1` |
 | 400，`document_annotation_format is not supported` | 伺服器版本比集合舊 | 請管理員[更新伺服器](operations.md#更新) |
 | 找不到檔案 | `file` 還是範例路徑 | 在 **Body** 重新選檔 |

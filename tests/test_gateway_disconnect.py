@@ -74,7 +74,7 @@ class Disconnect(unittest.TestCase):
             "LITELLM_MASTER_KEY": KEY, "GATEWAY_MAX_REQUESTS": "8", "LITELLM_LOCAL_MODEL_COST_MAP": "True",
             "LITELLM_TELEMETRY_DISABLED": "true", "OCR_DOCUMENTS_URL": f"{base}/documents",
             "PYTHONPATH": f"{ROOT / 'gateway'}:{ROOT / 'lib'}",
-            "LITELLM_WORKER_STARTUP_HOOKS": "hide_internals:install,record_caller:install,api_contract:install,documents_access:install",
+            "LITELLM_WORKER_STARTUP_HOOKS": "hide_internals:install,record_caller:install,api_contract:install,documents_access:install,uploads_in_memory:install",
         }
         for service in ("OCR", "REDACT", "MLX_OCR"):
             env[f"{service}_API_BASE"], env[f"{service}_REQUEST_TIMEOUT"] = base, "60"

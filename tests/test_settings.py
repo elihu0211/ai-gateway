@@ -206,7 +206,7 @@ class Scripts(unittest.TestCase):
         self.stub("litellm")
         code, output, env = self.script("gateway/run.sh")
         self.assertEqual((code, env["LITELLM_WORKER_STARTUP_HOOKS"], env["PYTHONPATH"]),
-                         (0, "hide_internals:install,record_caller:install,api_contract:install,documents_access:install",
+                         (0, "hide_internals:install,record_caller:install,api_contract:install,documents_access:install,uploads_in_memory:install",
                           f"{self.checkout / 'gateway'}:{self.checkout / 'lib'}"), output)
         # 不讀該 hook 的 LiteLLM 會照常回應，所以不啟動它
         self.write(self.proxy, "")
@@ -271,6 +271,12 @@ class Lists(unittest.TestCase):
         for path in ("/v1/documents/../ui", "/v1/documents/x/../../key/info", "/v1/documents/doc_1/../../ui", "/ui",
                      "/key/generate", "/health/readiness"):  # readiness 回報資料庫狀態
             self.assertNotRegex(path, tunnel[1])
+
+    def test_the_internal_entry_publishes_what_the_tunnel_publishes(self):
+        tunnel = re.search(r"path: (\^.+)", (ROOT / "deploy/cloudflared.example.yml").read_text())
+        internal = re.search(r"vars_regexp \S+ (\^.+)", (ROOT / "deploy/Caddyfile").read_text())
+        assert tunnel and internal
+        self.assertEqual(internal[1], tunnel[1])
 
     def test_the_manual_has_every_setting(self):
         text = (ROOT / "docs" / "zh-TW" / "configuration.md").read_text(encoding="utf-8")

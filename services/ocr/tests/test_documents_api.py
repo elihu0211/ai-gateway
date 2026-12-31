@@ -94,7 +94,7 @@ class Api(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.store = Store(pathlib.Path(folder.name), ttl=3600)
+        self.store = Store(pathlib.Path(folder.name), ttl=3600, key=bytes(32))
         self.addCleanup(self.store.close)
         self.reader = Reader()
         self.signer = Signer(pathlib.Path(folder.name) / "record-key")
@@ -608,10 +608,10 @@ class Heic(unittest.TestCase):
             subprocess.run(["sips", "-s", "format", "heic", str(source), "--out", str(heic)], check=True,
                            capture_output=True)
             with heic.open("rb") as file:
-                stored, _, _, kind = api.save(file, pathlib.Path(folder), 1_000_000)
+                stored, _, _, kind, key = api.save(file, pathlib.Path(folder), 1_000_000)
             self.assertEqual(kind, "image/heic")
-            self.assertEqual(render.count_pages(str(stored), kind), 1)
-            self.assertEqual(render.render(render.PageRef(str(stored), kind, 1, 200), 1_000_000).size, (64, 32))
+            self.assertEqual(render.count_pages(str(stored), kind, key), 1)
+            self.assertEqual(render.render(render.PageRef(str(stored), kind, 1, 200, key), 1_000_000).size, (64, 32))
 
 
 class Description(unittest.TestCase):

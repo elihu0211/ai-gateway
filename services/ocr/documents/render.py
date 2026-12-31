@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import atexit
+import io
 import math
 import os
 import threading
@@ -16,6 +17,7 @@ from PIL import Image, UnidentifiedImageError
 from aigw import pdf
 from aigw.images import FORMATS
 from aigw.queueing import Rejected
+from documents.encryption import stored
 from pipeline.pixels import to_rgb
 
 # 頁碼清單的字元數或其中數字的個數上限：拆解一份和請求上限一樣長的清單要耗掉數 GB
@@ -29,6 +31,7 @@ class PageRef(NamedTuple):
     media_type: str
     number: int
     dpi: int
+    key: bytes = b""  # 文件金鑰；空的表示檔案是明文
 
 
 def parse_pages(spec: str) -> list[tuple[int, int]]:
@@ -55,14 +58,14 @@ def select_pages(spec: str | None, count: int) -> list[int]:
     return sorted(chosen)
 
 
-def count_pages(path: str, kind: str) -> int:
+def count_pages(path: str, kind: str, key: bytes = b"") -> int:
     if kind == "application/pdf":
-        with _open_pdf(path) as document:
+        with _open_pdf(stored(path, key)) as document:
             return document.count
     if kind != "image/tiff":
         return 1
     try:
-        with Image.open(path, formats=FORMATS) as image:
+        with _open_image(stored(path, key)) as image:
             return getattr(image, "n_frames", 1)
     except (UnidentifiedImageError, OSError) as error:
         raise Rejected(400, "cannot decode the image") from error
@@ -74,9 +77,10 @@ def render(page: PageRef, max_pixels: int) -> Image.Image:
     if page.media_type == "image/heic":
         # HEIC 由 macOS ImageIO 解碼，只在讀取用的行程載入
         from vision import decode_image
-        return decode_image(Path(page.path).read_bytes())
+        source = stored(page.path, page.key)
+        return decode_image(source if isinstance(source, bytes) else Path(source).read_bytes())
     try:
-        with Image.open(page.path, formats=FORMATS) as image:
+        with _open_image(stored(page.path, page.key)) as image:
             image.seek(page.number - 1)
             if image.width * image.height > max_pixels:
                 raise Rejected(413, f"image larger than {max_pixels // 1_000_000} megapixels")
@@ -85,9 +89,13 @@ def render(page: PageRef, max_pixels: int) -> Image.Image:
         raise Rejected(400, "cannot decode the image") from error
 
 
-def _open_pdf(path: str, max_pixels: int = 0) -> pdf.Document:
+def _open_image(source: str | bytes) -> Image.Image:
+    return Image.open(io.BytesIO(source) if isinstance(source, bytes) else source, formats=FORMATS)
+
+
+def _open_pdf(source: str | bytes, max_pixels: int = 0) -> pdf.Document:
     try:
-        return pdf.Document(path, max_pixels=max_pixels)
+        return pdf.Document(source, max_pixels=max_pixels)
     except pdf.Unreadable as error:
         raise Rejected(400, "cannot open the PDF: it is damaged or needs a password") from error
 
@@ -115,7 +123,7 @@ class _PdfCache:
             self._doc = None
             self._key = None
 
-    def get(self, path: str, max_pixels: int) -> pdf.Document:
+    def get(self, path: str, max_pixels: int, file_key: bytes = b"") -> pdf.Document:
         stat = os.stat(path)
         key = (path, stat.st_mtime_ns, stat.st_size, max_pixels)
         now = time.monotonic()
@@ -123,7 +131,7 @@ class _PdfCache:
             if self._doc is not None and (self._key != key or now - self._used_at > self.ttl):
                 self._close_locked()
             if self._doc is None:
-                self._doc = _open_pdf(path, max_pixels)
+                self._doc = _open_pdf(stored(path, file_key), max_pixels)
                 self._key = key
             self._used_at = now
             return self._doc
@@ -146,7 +154,7 @@ def close_pdf_cache() -> None:
 def _render_pdf(page: PageRef, max_pixels: int) -> Image.Image:
     with _pdf_turn:
         try:
-            document = _pdf_cache.get(page.path, max_pixels)
+            document = _pdf_cache.get(page.path, max_pixels, page.key)
             width, height = document.size(page.number - 1)  # 單位為點，72 點 = 1 英吋
             # 超大紙張縮小算繪，而非拒絕
             scale = min(page.dpi / 72, math.sqrt(max_pixels / (width * height)))

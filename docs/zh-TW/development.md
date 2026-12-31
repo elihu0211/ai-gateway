@@ -36,10 +36,10 @@ OCR_API_KEY=unused OCR_URL=http://127.0.0.1:8002 python3 services/redact/example
 
 ## 不用真權重測併發與排隊
 
-先跑排隊元件的測試（只用標準函式庫）：
+先跑共用元件與文件工作的測試：
 
 ```bash
-python3 -m unittest discover -s tests
+uv run --locked --project services/ocr python -m unittest discover -s tests
 ```
 
 文件 API 的測試用假的讀取器與假的閘道跑真的 HTTP 服務，不需要權重：
@@ -148,7 +148,7 @@ CI 本身不需要任何密鑰，因此用 `SKIP_GATED_MODELS=1` 略過需要授
 | `documents/` | 上面兩組 `unittest`，再經閘道跑一次 `services/ocr/examples/documents.py` |
 | `worker.py`、`jobs.py`、`src/`、`vision.py` | 每個模型各打一張（`smoke.py 8001` 會打有權重的每一個）；併發改動另照上一節 |
 | 偵測、裁切、仲裁門檻、前處理 | 用有標準答案的影像跑 `src/evaluate.py`，重量[OCR 實測](ocr-evaluation.md)的數字 |
-| `gateway/`、`deploy/` | `gateway/run.sh` 起得來、虛擬金鑰打得通、`/ui` 能登入、經 Cloudflare Tunnel 呼叫得通；改到 WireGuard 時，經它呼叫得通 |
+| `gateway/`、`deploy/` | `gateway/run.sh` 起得來、虛擬金鑰打得通、`/ui` 能登入、經 Cloudflare Tunnel 呼叫得通；改到 `deploy/Caddyfile` 或 `scripts/lan.sh` 時，`tests/test_lan.py` 要在裝了 Caddy 的機器上跑過；改到 WireGuard 時，經它呼叫得通 |
 | `scripts/`、各服務的 `*.sh`、`gateway/run.sh` | `uvx --from shellcheck-py==0.11.0.1 shellcheck -S warning scripts/*.sh services/ocr/*.sh services/ocr/examples/*.sh services/redact/*.sh services/mlx-ocr/*.sh gateway/run.sh`，改到 `update.sh` 加跑 `tests/`，再實際跑該腳本 |
 
 ## 升級 LiteLLM

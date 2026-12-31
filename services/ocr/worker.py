@@ -28,6 +28,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from PIL import Image
 from pydantic import BaseModel, Field, ValidationError
+from starlette.formparsers import MultiPartParser
 
 import jobs
 from aigw import completions, document, errors, options, upload
@@ -54,6 +55,7 @@ from documents import api as documents_api
 from documents import webhooks
 from documents.identity import Gateway
 from documents.records import Signer
+from documents.encryption import master_key
 from documents.render import PageRef
 from documents.results import to_check, veiled
 from documents.scheduler import Scheduler
@@ -440,14 +442,14 @@ class PoolReader:
 
     async def count_pages(self, job):
         tenant = f"doc:{job['id']}"
-        return await self.run("fast", jobs.count_pages, (str(self.store.source(job["id"])), job["media_type"]), tenant=tenant)
+        return await self.run("fast", jobs.count_pages, (str(self.store.source(job["id"])), job["media_type"], job.get("key", b"")), tenant=tenant)
 
     async def read_page(self, job, number):
         reason = unavailable(job["model"], job["task"])
         if reason:
             raise Rejected(503, reason)
         tenant = f"doc:{job['id']}"
-        source = PageRef(str(self.store.source(job["id"])), job["media_type"], number, job["dpi"])
+        source = PageRef(str(self.store.source(job["id"])), job["media_type"], number, job["dpi"], job.get("key", b""))
         asked = json.loads(job["options"]) if job.get("options") else {}
         stamp_fields, entities = asked.get("stamp_fields", []), asked.get("redact_entities", [])
         options = ReadOptions(asked.get("banned_chars", ""), asked.get("char_boxes", False) or bool(entities),
@@ -585,6 +587,8 @@ async def read_request[Body: BaseModel](request: Request, place: Place, kind: ty
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     native()  # 沒有其函式庫則任何頁面都讀不了，否則每個 worker 會各自發現
+    # 在啟動任何子行程之前從環境拿掉：解析上傳檔的行程不需要主金鑰
+    documents_key = master_key(os.environ.pop("DOCUMENTS_KEY", ""))
     state["lanes"] = {name: Lane(WORKERS[name], QUEUES[name]) for name in WORKERS}
     # 由一個行程持有 GPU session，只建一次而非每個 worker 建；下面啟動的 worker 經環境變數找到它
     state["inference"] = InferenceProcess(config) if config.coreml.enabled and jobs.present("ppocr") else None
@@ -598,7 +602,7 @@ async def lifespan(application: FastAPI):
         for name in WORKERS
     }
     store = Store(settings.documents_dir, ttl=settings.documents_ttl_hours * 3600,
-                  record_ttl=settings.documents_record_days * 86400)
+                  record_ttl=settings.documents_record_days * 86400, key=documents_key)
     notifier = webhooks.Notifier(store, webhooks.Endpoints(settings.documents_dir / webhooks.FILE))
     signer = Signer(settings.documents_dir / "record-key")  # 在 Time Machine 排除的資料夾中
     signer.prepare()
@@ -624,6 +628,8 @@ async def lifespan(application: FastAPI):
 
 
 app = FastAPI(title="ocr-service", version="1.0.0", lifespan=lifespan)
+# 上傳檔留在記憶體：Starlette 超過 1 MiB 就把明文寫到系統暫存區
+MultiPartParser.spool_max_size = MAX_DOCUMENT + 256 * 1024
 # multipart 框架與其他欄位在檔案本身之上
 app.add_middleware(documents_api.GuardUpload, limit=MAX_DOCUMENT + 256 * 1024)
 app.add_middleware(documents_api.DocumentsRouteOnly)

@@ -11,6 +11,9 @@ filters:
 
 doc-template:
   org: 智慧文件辨識與去識別化平台
+  labels:
+    types:
+      reference: API 參考文件
   layout:
     parindent: 0pt
     parskip: 6pt

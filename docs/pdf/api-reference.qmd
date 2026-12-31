@@ -8,7 +8,7 @@ status: active
 ---
 
 ```{=latex}
-\makecover[1]{智慧文件辨識與去識別化平台\\API 串接與參考文件}
+\makecover[1]{API 串接與參考文件}
 ```
 
 {{< include ../zh-TW/integration-spec.md >}}

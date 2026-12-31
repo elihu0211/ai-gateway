@@ -8,7 +8,7 @@ status: active
 ---
 
 ```{=latex}
-\makecover[1]{智慧文件辨識與去識別化平台\\系統部署與維運手冊}
+\makecover[1]{系統部署與維運手冊}
 ```
 
 {{< include ../zh-TW/deploy-server.md >}}

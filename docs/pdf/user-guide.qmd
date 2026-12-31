@@ -8,7 +8,7 @@ status: active
 ---
 
 ```{=latex}
-\makecover[1]{智慧文件辨識與去識別化平台\\操作與使用手冊}
+\makecover[1]{操作與使用手冊}
 ```
 
 {{< include ../zh-TW/getting-started.md >}}

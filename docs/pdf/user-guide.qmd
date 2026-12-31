@@ -1,0 +1,18 @@
+---
+title: macOS AI Gateway 操作與使用手冊
+subtitle: 本機安裝、啟動與故障排除
+type: manual
+version: "1.0.0"
+updated: "2026-12-31"
+status: active
+---
+
+```{=latex}
+\makecover[1]{macOS AI Gateway\\操作與使用手冊}
+```
+
+{{< include ../zh-TW/getting-started.md >}}
+
+\clearpage
+
+{{< include ../zh-TW/troubleshooting.md >}}

@@ -2,7 +2,7 @@
 
 [English](../en/deploy-server.md) · **繁體中文**
 
-把一台 Apple Silicon Mac 從空機裝到可以收請求。需要系統管理員帳號、網路、Hugging Face 帳號，磁碟建議留 20 GB 以上（權重約 7.6 GB：OCR 服務約 2.7 GB，兩個 MLX 倉庫合計約 4.9 GB；另有 Python 環境與資料庫備份）。原理見[架構](architecture.md)（[記憶體用量](architecture.md#記憶體按峰值配)也在那裡），出錯看[故障排除](troubleshooting.md)。
+把一台 Apple Silicon Mac 從空機裝到可以收請求。需要系統管理員帳號、網路與 Hugging Face 帳號；磁碟建議留 20 GB 以上，用來放權重（OCR 服務約 2.7 GB、兩個 MLX 倉庫合計約 4.9 GB）、Python 環境與資料庫備份。原理與[記憶體用量](architecture.md#記憶體按峰值配)見[架構](architecture.md)，出錯看[故障排除](troubleshooting.md)。
 
 指令在 zsh（macOS 預設）執行。除了步驟 1、2，都能透過 SSH 做。
 
@@ -77,7 +77,12 @@ sed -i '' -E 's/trust$/scram-sha-256/' /opt/homebrew/var/postgresql@18/pg_hba.co
 
 ## 5. 取得模型授權
 
-兩個 SikaDeer 模型都是必裝的，要先登入 Hugging Face，在模型頁同意條款（自動核准）：[sikadeer-flash-ocr](https://huggingface.co/OpenFormosa/sikadeer-flash-ocr)（`hybrid-ocr` 的第二個讀取器）與 [sikadeer-ocr](https://huggingface.co/OpenFormosa/sikadeer-ocr)（爭議行第三讀、`sikadeer-ocr` 與結構化任務）。建一把只勾「Read contents of gated repos you can access」的 fine-grained token，存進 Keychain（貼上後按 Enter，畫面不顯示）：
+兩個 SikaDeer 模型都是必裝的，須先登入 Hugging Face 並同意條款（自動核准）：
+
+- [sikadeer-flash-ocr](https://huggingface.co/OpenFormosa/sikadeer-flash-ocr)：`hybrid-ocr` 的第二個讀取器。
+- [sikadeer-ocr](https://huggingface.co/OpenFormosa/sikadeer-ocr)：爭議行第三讀、`sikadeer-ocr` 與結構化任務。
+
+接著建一把只勾「Read contents of gated repos you can access」的 fine-grained token，並存進 Keychain。貼上後按 Enter，畫面不會顯示：
 
 ```bash
 read -rs "KEY?HF_TOKEN: " && echo && printf 'add-generic-password -a "%s" -s HF_TOKEN -U -w "%s"\n' "$USER" "$KEY" | security -i; unset KEY
@@ -95,7 +100,7 @@ git clone https://github.com/elihu0211/macos-ai-gateway.git ~/macos-ai-gateway
 cd ~/macos-ai-gateway && scripts/setup.sh
 ```
 
-它依 lockfile 安裝、下載全部模型（OCR 服務約 2.7 GB，兩個 MLX 倉庫合計約 4.9 GB）並核對 OCR 服務模型的雜湊、建立四筆 Keychain 項目與 `litellm` 資料庫，結束時印出 `Done.` 可重跑，既有金鑰與資料不會被換掉，已有的模型不會重抓。
+腳本會依 lockfile 安裝相依套件、下載全部模型（OCR 服務約 2.7 GB，兩個 MLX 倉庫合計約 4.9 GB）並核對 OCR 服務模型的雜湊。接著建立四筆 Keychain 項目與 `litellm` 資料庫，結束時印出 `Done.`。此腳本可重跑：既有金鑰與資料不會被換掉，已有的模型也不會重抓。
 
 **少任何一個模型就會停下**，並印出要到哪一頁同意條款；處理好再跑一次。另一台已下載過的機器可以先把 `models/` 複製過來。執行期不需要 token，下載完可以到 Hugging Face 撤銷。
 

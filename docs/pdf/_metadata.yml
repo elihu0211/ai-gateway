@@ -1,3 +1,12 @@
+filters:
+  - strip-web-nav.lua
+  - render-mermaid.lua
+
+format:
+  pdf:
+    include-in-header:
+      - file: manual-style.tex
+
 doc-lint:
   types: [manual, runbook, guide, spec, reference]
   skip: []

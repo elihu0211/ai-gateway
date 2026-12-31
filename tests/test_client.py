@@ -1,4 +1,3 @@
-import base64
 import errno
 import http.client
 import http.server

@@ -12,7 +12,6 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "services" / "ocr" / "src"), str(ROOT / "services" / "ocr")]
 
-import worker  # noqa: E402
 
 FOLDER = ROOT / "docs" / "postman"
 COLLECTION = json.loads((FOLDER / "macos-ai-gateway.postman_collection.json").read_text())

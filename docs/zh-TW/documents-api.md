@@ -106,6 +106,50 @@ curl -s http://127.0.0.1:4000/v1/documents -H "Authorization: Bearer $OCR_API_KE
 
 **重送不重做**：帶 `Idempotency-Key`（最長 255 字元）時，同一個鍵配同一份檔案與欄位會回原來那個工作，標頭多 `Idempotent-Replayed: true`；配不同內容回 `422`。鍵只在工作存在期間有效，各呼叫者互不影響。
 
+### 分段續傳
+
+大檔或不穩的網路改用 `/v1/documents/uploads`（[tus 1.0](https://tus.io/protocols/resumable-upload)）。最後一段到齊就自動建立工作，回應標頭 `Document-Id` 是文件編號。標頭與行為見 [API 介面規格](api-quickstart.md#分段續傳)。
+
+```python
+from tusclient import client  # pip install tuspy
+
+tus = client.TusClient("http://127.0.0.1:4000/v1/documents/uploads", headers={"Authorization": f"Bearer {key}"})
+uploader = tus.uploader("scan.pdf", chunk_size=4 << 20, retries=5, metadata={"filename": "scan.pdf"})
+uploader.upload()
+print(uploader.request.response_headers["document-id"])
+```
+
+```js
+import * as tus from "tus-js-client"; // npm install tus-js-client
+
+new tus.Upload(file, {
+  endpoint: "/v1/documents/uploads",
+  headers: { Authorization: `Bearer ${key}` },
+  metadata: { filename: file.name },
+  chunkSize: 4 * 1024 * 1024,
+  onAfterResponse: (req, res) => res.getHeader("Document-Id") && console.log(res.getHeader("Document-Id")),
+}).start();
+```
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as 呼叫端
+    participant G as 閘道
+    participant O as OCR 服務
+    participant T as tusd（記憶體磁碟）
+    C->>G: POST /v1/documents/uploads
+    G->>O: 原樣串流
+    O->>G: 驗金鑰
+    O->>T: 建立
+    O-->>C: 201 Location
+    C->>O: PATCH（經閘道，可分多次）
+    O->>T: 寫入片段
+    O->>O: 到齊後加密建立文件
+    O->>T: 刪除明文
+    O-->>C: 204 Document-Id
+```
+
 ### 列出自己的文件
 
 ```bash

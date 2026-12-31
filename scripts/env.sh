@@ -53,6 +53,16 @@ kc_set() {
   printf 'add-generic-password -a "%s" -s "%s" -U -w "%s"\n' "$USER" "$(kc_name "$1")" "$2" | security -i
 }
 
+# 資料夾上是否掛著另一個磁碟區
+mounted() { [ -d "$1" ] && mount | grep -qF " on $(cd "$1" && pwd -P) ("; }
+# 卸載並釋放分段續傳的記憶體磁碟
+eject_uploads() {
+  local folder="$DOCUMENTS_DIR/uploads" device
+  mounted "$folder" || return 0
+  device="$(df "$folder" | awk 'NR == 2 { print $1 }')"
+  diskutil unmount force "$folder" >/dev/null && hdiutil detach "$device" >/dev/null 2>&1
+}
+
 # Time Machine 是否排除此檔案或資料夾？
 no_backup() { tmutil isexcluded "$1" 2>/dev/null | grep -q '^\[Excluded\]'; }
 

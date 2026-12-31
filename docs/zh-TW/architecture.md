@@ -175,6 +175,7 @@ flowchart LR
 | `full` 行程 | 爭議行第三讀、`kv` 與 `sikadeer-ocr` | HTTP | `services/ocr/src/recognizers/sikadeer_full_reader.py`、`barbet_speed.py` |
 | 去識別化服務 | 在辨識結果中找出個資並塗掉；用 Apple Vision 找人臉與條碼 | 讀頁面：它向本機的 OCR 服務要辨識結果。同一套規則也由 OCR 服務直接使用（`redact_entities`） | `services/redact/` |
 | MLX OCR 服務 | `paddleocr-vl` 與 `uzhi-ocr` 生成整頁文字；`auto-ocr` 升級時呼叫 `paddleocr-vl` | 行框、雙讀、文件 API | `services/mlx-ocr/` |
+| 分段續傳 | tus 1.0：驗金鑰與擁有者，片段交給 `tusd` 存在記憶體磁碟，到齊後建立文件工作 | 驗 tus 以外的協定、把明文寫到 SSD | `gateway/uploads_route.py`、`services/ocr/documents/uploads.py` |
 | 文件工作 | 整份 PDF 的拆頁、排程、重試、續跑與到期刪除，完成時送 webhook；狀態存服務自己的 SQLite；內容以每份文件的金鑰加密 | 把內容寫進閘道資料庫 | `services/ocr/documents/` |
 | PostgreSQL | 閘道的狀態 | 輸入與結果（從不寫入） | `scripts/setup.sh`、`scripts/backup.sh` |
 
@@ -528,7 +529,7 @@ launchd 只在程式結束時重啟它，而 wireproxy 在通道斷死時仍在�
 | 落地 | 文件 API 寫進硬碟的內容以每份文件的金鑰加密，見[落地加密](security.md#文件-api-的落地加密) |
 | 管理面 | Tunnel 與內部 HTTPS 的設定只公開呼叫路徑，管理介面與管理路由走 SSH tunnel；WireGuard 的對端連得到管理介面，由登入與對端的網路限制擋；API 文件預設關閉（`API_DOCS=true` 才開）；模型只能在 `gateway/config.yaml` 增減，管理介面不行 |
 | 身分 | 呼叫端用虛擬金鑰；主金鑰只做管理 |
-| 文件 API | 閘道轉送到服務；閘道只免驗 `POST /v1/documents`，服務對每個請求向閘道確認金鑰、授權與模型，工作依使用者隔離；這條轉送路由到不了服務的其他端點 |
+| 文件 API | 閘道轉送到服務；閘道只免驗 `POST /v1/documents` 與分段續傳（原樣串流），服務對每個請求向閘道確認金鑰、授權與模型，工作依使用者隔離；這條轉送路由到不了服務的其他端點 |
 | 密鑰 | 存 Keychain，不寫進檔案或行程參數 |
 | 資料庫 | 專用的非超級使用者角色；存進去的憑證以 salt key 加密 |
 | 內容 | 輸入與結果不寫紀錄；用量紀錄留 90 天 |

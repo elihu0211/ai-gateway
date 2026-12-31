@@ -84,6 +84,8 @@ remove_all() { # [job to leave alone]
 
 # 依名稱刪，不刪整個資料夾：DOCUMENTS_DIR 是設定值，可能指向放有其他東西的資料夾
 remove_documents() {
+  eject_uploads
+  rm -rf -- "$DOCUMENTS_DIR/uploads"
   rm -rf -- "$DOCUMENTS_DIR/files" "$DOCUMENTS_DIR/incoming" "$DOCUMENTS_DIR"/documents.db{,-wal,-shm} \
     "$DOCUMENTS_DIR"/record-key{,.pub} "$DOCUMENTS_DIR"/webhooks.json
   rmdir -- "$DOCUMENTS_DIR" 2>/dev/null || true
@@ -126,6 +128,7 @@ uninstall)
   # 更新 job 先處理：正在進行中的更新會把其他 job 又裝回去
   [ ! -f "$(plist update)" ] || unload update
   remove_all
+  eject_uploads || echo "warning: the memory disk of unfinished uploads is still mounted; a restart removes it" >&2
   echo "Services removed; the database, secrets and backups stay."
   if [ "${2:-}" = --documents ]; then
     remove_documents

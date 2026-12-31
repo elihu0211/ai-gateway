@@ -127,6 +127,7 @@ cd ~/macos-ai-gateway && scripts/service.sh install
 | [API](docs/zh-TW/api.md) | 參考 | 選端點、欄位、錯誤與範例；[OpenAPI](docs/openapi/gateway.yaml) |
 | [用 Postman 呼叫](docs/zh-TW/postman.md) | 操作指南 | 匯入哪些檔案、設定、上傳圖片、取回表單欄位 |
 | [文件 API](docs/zh-TW/documents-api.md) | 操作指南 | 送整份 PDF，追進度、取結果；[OpenAPI](docs/openapi/documents.yaml) |
+| [發票與收據擷取](docs/zh-TW/invoice-receipt.md) | 說明 | 接會計系統：現在能做什麼、還缺什麼與規劃 |
 | [設定](docs/zh-TW/configuration.md) | 參考 | 設定值、腳本、密鑰與檔案位置 |
 | [去識別化 API](docs/zh-TW/redact-api.md) | 參考 | 把影像與 PDF 上的個資擦掉：欄位、種類、結果與限制 |
 | [去識別化規格書](docs/zh-TW/redact-spec.md) | 說明 | `redact` 的範圍、需求、威脅模型、設計取捨與驗證 |

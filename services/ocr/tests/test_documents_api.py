@@ -90,7 +90,9 @@ def multipart(file: bytes | None, fields: dict) -> tuple[bytes, str]:
     return out.getvalue(), f"multipart/form-data; boundary={boundary}"
 
 
-class Api(unittest.IsolatedAsyncioTestCase):
+class Served(unittest.IsolatedAsyncioTestCase):
+    """真的服務在真的 HTTP 上，閘道與讀頁是替身。"""
+
     async def asyncSetUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -140,8 +142,10 @@ class Api(unittest.IsolatedAsyncioTestCase):
 
         status, reply_headers, raw = await asyncio.to_thread(send)
         text = raw.decode()
-        return status, reply_headers, json.loads(text) if "json" in reply_headers.get("content-type", "") else text
+        return status, reply_headers, json.loads(text) if text and "json" in reply_headers.get("content-type", "") else text
 
+
+class Api(Served):
     async def upload(self, file: bytes | None = PNG, key: str | None = "sk-alice", headers: dict[str, str] | None = None,
                      base: str | None = None, **fields: Any) -> tuple[int, "Message[str, str]", Any]:
         body, content_type = multipart(file, fields)

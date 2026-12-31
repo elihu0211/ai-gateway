@@ -206,7 +206,7 @@ class Scripts(unittest.TestCase):
         self.stub("litellm")
         code, output, env = self.script("gateway/run.sh")
         self.assertEqual((code, env["LITELLM_WORKER_STARTUP_HOOKS"], env["PYTHONPATH"]),
-                         (0, "hide_internals:install,record_caller:install,api_contract:install,documents_access:install,uploads_in_memory:install",
+                         (0, "hide_internals:install,record_caller:install,api_contract:install,documents_access:install,uploads_in_memory:install,uploads_route:install",
                           f"{self.checkout / 'gateway'}:{self.checkout / 'lib'}"), output)
         # 不讀該 hook 的 LiteLLM 會照常回應，所以不啟動它
         self.write(self.proxy, "")

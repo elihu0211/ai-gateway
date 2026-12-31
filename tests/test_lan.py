@@ -34,6 +34,13 @@ class Gateway(http.server.BaseHTTPRequestHandler):
         pass
 
 
+def trusting(ca=None):
+    """驗憑證的用戶端。ca 為 None 時只信任系統的 CA。"""
+    context = ssl.create_default_context(cafile=None if ca is None else str(ca))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
+
+
 def free_port():
     with socket.socket() as found:
         found.bind(("127.0.0.1", 0))
@@ -118,7 +125,7 @@ class Entry(Tree):
         # 埠一開就連得上，但憑證可能還在簽發：等到握手成功
         for _ in range(200):
             try:
-                context = ssl.create_default_context(cafile=str(self.ca))
+                context = trusting(self.ca)
                 with socket.create_connection(("127.0.0.1", self.port), 1) as plain:
                     context.wrap_socket(plain, server_hostname="127.0.0.1").close()
                 return
@@ -127,7 +134,7 @@ class Entry(Tree):
         self.fail((self.tmp / "caddy.log").read_text())
 
     def get(self, path, context=None, headers={}):
-        context = context or ssl.create_default_context(cafile=str(self.ca))
+        context = context or trusting(self.ca)
         request = urllib.request.Request(f"https://127.0.0.1:{self.port}{path}", headers=headers)
         try:
             with urllib.request.urlopen(request, context=context, timeout=10) as answer:
@@ -147,7 +154,7 @@ class Entry(Tree):
     def test_the_certificate_is_checked_against_the_internal_ca(self):
         self.start()
         with self.assertRaises(urllib.error.URLError) as caught:
-            self.get("/v1/models", context=ssl.create_default_context())
+            self.get("/v1/models", context=trusting())
         self.assertIsInstance(caught.exception.reason, ssl.SSLCertVerificationError)
 
     def test_the_gateway_is_told_the_real_source_only(self):
@@ -174,7 +181,7 @@ class Entry(Tree):
         self.start(LAN_CLIENT_CA=str(self.tmp / "ca.crt"))
         with self.assertRaises((urllib.error.URLError, ssl.SSLError, ConnectionError)):
             self.get("/v1/models")
-        context = ssl.create_default_context(cafile=str(self.ca))
+        context = trusting(self.ca)
         context.load_cert_chain(self.tmp / "client.crt", self.tmp / "client.key")
         self.assertEqual(self.get("/v1/models", context=context)[0], 200)
 

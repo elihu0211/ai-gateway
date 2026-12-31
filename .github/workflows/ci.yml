@@ -106,6 +106,10 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           ssh-keygen -q -t ed25519 -N "" -f release
+          # update.sh works on a branch with an upstream; a pull request is checked out as a detached commit
+          git -C "$GITHUB_WORKSPACE" checkout -q -B main
+          git -C "$GITHUB_WORKSPACE" config branch.main.remote origin
+          git -C "$GITHUB_WORKSPACE" config branch.main.merge refs/heads/main
           git clone -q --bare "$GITHUB_WORKSPACE" origin.git
           git clone -q origin.git author
           cd author

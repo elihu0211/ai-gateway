@@ -11,6 +11,9 @@ filters:
 
 doc-template:
   org: macOS AI Gateway
+  layout:
+    parindent: 0pt
+    parskip: 6pt
 
 format:
   pdf:

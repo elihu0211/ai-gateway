@@ -221,7 +221,7 @@ def _run_mlx(image: Image.Image, model_name: str, prompt_text: str, max_tokens: 
         if _looping(text):
             raise Rejected(422, "the model could not read this page: its answer kept repeating")
         clean = getattr(processor, "clean_output", None)
-        return clean(text) if callable(clean) else text, cut
+        return cast(str, clean(text)) if callable(clean) else text, cut
     finally:
         try:
             os.unlink(tmp_path)

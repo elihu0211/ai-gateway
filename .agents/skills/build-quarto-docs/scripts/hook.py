@@ -1,0 +1,96 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""跨宿主 Hook：編輯或收尾時對修改的 Quarto 文件庫執行 `doclint.py --stage source --json`。
+
+宿主見 `--adapter`。產物層（`--stage pdf`）不在這裡跑，掛在 Quarto 的 `project.post-render`。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _hook_runtime as hr
+
+DOCLINT = Path(__file__).resolve().parent / "doclint.py"
+WATCH_SUFFIXES = frozenset({".qmd", ".md", ".bib"})
+WATCH_NAMES = frozenset({"_quarto.yml", "_quarto.yaml", "_metadata.yml", "_metadata.yaml", "_brand.yml", "_brand.yaml"})
+LIMIT = 30
+
+
+def _is_doc_target(path: Path) -> bool:
+    return path.is_file() and (path.suffix.lower() in WATCH_SUFFIXES or path.name in WATCH_NAMES)
+
+
+def _run_doclint(targets: list[Path], cwd: Path, timeout: float) -> tuple[int, list[dict], str]:
+    r = hr.run_uv([DOCLINT, "--stage", "source", "--json", *targets], cwd=cwd, timeout=timeout)
+    if r.problem:
+        return 2, [], f"doclint 沒有執行：{r.problem}"
+
+    try:
+        data = json.loads(r.stdout.strip() or "[]")
+        results = data if isinstance(data, list) else []
+    except ValueError:
+        results = []
+    return r.returncode, results, r.stderr.strip()
+
+
+def _format_issues(results: list[dict]) -> str:
+    lines: list[str] = []
+    for res in sorted(results, key=lambda r: bool(r.get("blocked"))):  # 違規在前，截斷時留下要修的
+        if res.get("blocked"):
+            lines.append(f"■ [{res.get('check')}] {res.get('blocked')}")
+            continue
+        for f in res.get("findings", []):
+            loc = f"{f['file']}:{f['line']}" if f.get("file") and f.get("line") else (f.get("file") or "")
+            lines.append(f"- [{res.get('check')}] {loc} {f.get('message', '')}".strip())
+    if len(lines) > LIMIT:
+        lines = [*lines[:LIMIT], f"…另有 {len(lines) - LIMIT} 筆"]
+    return "\n".join(lines)
+
+
+def _handle(ctx: hr.HookContext, targets: list[Path], timeout: float) -> int:
+    if not targets:
+        return hr.emit_pass(ctx)
+    code, results, stderr = _run_doclint(targets, ctx.project_root, timeout)
+    if code == 0:  # 沒有任何結果就是什麼都沒查（如只改到專案外的文件），不報通過
+        return hr.emit_pass(ctx, f"doclint 來源層檢查通過（{len(targets)} 份目標）。" if results else None)
+    # doclint 的結束碼取最糟的：有一支跑不起來就是 2，別支查到的違規照樣要擋
+    if code == 1 or any(res.get("findings") for res in results):
+        msg = _format_issues(results) or stderr or "doclint 回報違規"
+        return hr.emit_fail(ctx, f"Quarto 文件來源層檢查未通過：\n{msg}")
+    # exit 2（例如不在任何 Quarto 專案內、找不到 _quarto.yml）不擋一般編輯
+    msg = _format_issues(results) or stderr or "doclint 無法執行"
+    return hr.emit_env(ctx, msg)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="跨宿主 Quarto 文件來源層 Hook（編輯後／收尾）")
+    ap.add_argument("--stop", action="store_true", help="收尾事件：檢查工作樹改動過的庫")
+    ap.add_argument("--timeout", type=float, help=f"doclint 上限秒數（預設照宣告的時限；直接執行時 {hr.DIRECT_LIMIT}）")
+    hr.add_host_args(ap)
+    args = ap.parse_args(argv)
+
+    event = "stop" if args.stop else "post_tool"
+    ctx = hr.read_context(adapter=args.adapter, event=event, cli_files=args.files)
+    if ctx.stdin_error:
+        return hr.emit_env(ctx, ctx.stdin_error)
+    timeout = hr.budget(args.timeout)
+
+    if args.stop:
+        changed = hr.git_changed_files(ctx.project_root)
+        if changed is None:
+            return hr.emit_env(ctx, "build-quarto-docs hook 無法執行 git status，略過收尾檢查")
+        targets = [p for p in changed if _is_doc_target(p)]
+        return _handle(ctx, targets, timeout)
+
+    return _handle(ctx, [t for t in ctx.files if t.is_dir() or _is_doc_target(t)], timeout)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

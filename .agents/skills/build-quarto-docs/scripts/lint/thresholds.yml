@@ -1,0 +1,62 @@
+# 文件檢查的判定門檻與比對窗格（預設值）：判定用的數字寫在這裡，程式碼不寫死；語法格式（如 arXiv 編號的位數）
+# 與訊息摘錄的長度不算門檻。要調整就在專案 `_quarto.yml` 或文件庫 `_metadata.yml`
+# 的 `doc-lint.thresholds` 覆寫同名的鍵，近者優先（文件庫 > 專案 > 這份預設）。只能覆寫這裡列出的鍵，
+# 型別要相同；寫錯鍵名或型別，檢查以結束碼 2 停下，不猜。
+# 預設值以 13pt 字級、A4 公文版心（左 3 cm、右 2.5 cm）的文件校準；字級或版心不同的庫在自己的
+# _metadata.yml 覆寫。
+
+table-columns:
+  # 純 tabular 的儲存格顯示寬上限（全形字算 2）：l／c／r 欄不換行，超過版心就印到紙外
+  plain-cell-max: 30
+  # tabularx／xltabular 裡 l／c／r 欄各欄最寬儲存格的顯示寬合計上限。這些欄依內容撐寬、不換行，合計太寬
+  # 就把 X 欄擠到每行只剩幾個字。校準：X 欄尚可的表最高 38，逐字直排的表 50 以上
+  bare-columns-max: 44
+  # hsize 係數和與 X 欄數的容差：浮點相加本來就對不齊
+  hsize-tolerance: 0.01
+  # 表格前的字級命令 → 相對正文的字寬比例：字小，同樣的字數佔的版面就窄
+  font-size-ratio:
+    scriptsize: 0.7
+    footnotesize: 0.8
+    small: 0.9
+
+table-template:
+  # 超過這個列數的表一定會跨頁，tabularx 撐不住，要用 xltabular
+  max-tabularx-rows: 8
+  # 表格前後各看這麼多字元，找它所在的 table 浮動體與其中的 caption、label
+  float-scope-chars: 800
+  # 不在浮動體裡的表格只看表前、表後這麼多字元確認 caption 沒寫在表外；看太遠會借到別張表的 caption
+  loose-scope-chars: 300
+
+citations:
+  # 手寫引用「（作者, 年）」括號裡作者部分的長度上限（字元）：放太寬會把一般的括號說明當成引用
+  handwritten-author-chars: 80
+
+section-numbering:
+  # 連結或短代號與其後 §N 之間最多隔幾個字元（不跨句讀），§N 才算指那份文件
+  prose-gap: 12
+  # 本檔的 §N.M 往前看幾個字元，判斷它指本檔還是前面提到的別份文件（主篇、正文、連結、短代號）
+  self-context: 24
+
+doc-type:
+  # 宣稱為 paper-type 的文件至少要有幾處文獻引用
+  min-citations: 3
+
+layout:
+  # 連續這麼多行、每行不超過 crush-width 顯示寬且全是中文，就判定欄被壓扁（只看中文是為了排開演算法
+  # 環境的行號與數學式的單符號行，那些本來就一行一個字元）
+  crush-run: 4
+  crush-width: 4
+
+float-adjacency:
+  # caption 與導入段落各取幾個字當指紋：要短到落在同一個排版行內，指紋一跨行，pdftotext 就會把頁首頁尾
+  # 插進中間而比不到
+  fingerprint: 12
+  # 指紋短於此就判定不了。可以很短，是因為導入段落的比對以 caption 所在頁為上界，前面偶然撞到的同樣字串
+  # 不影響結果；太長會讓「資料流向」這類短標題整批無法判定
+  min-fingerprint: 4
+  # 圖表與導入段落的頁差達此數才報：恰好差一頁多半只是導入段落收在頁底、圖表被推到次頁，讀者翻頁即見
+  min-page-gap: 2
+  # 從 \begin{figure} 這類開頭往下找它的 \end 最多幾行；找不到就以此為界，不把後面的浮動體算進來
+  float-span-lines: 120
+  # 從浮動體往上找導入段落最多幾行；再往上就不是在介紹這個浮動體了
+  lead-lookback-lines: 29

@@ -214,6 +214,8 @@ curl https://ai.example.com/v1/documents -H "Authorization: Bearer $API_KEY" -H 
 
 ### 完成通知（Webhooks）
 
+本功能為選用。不使用通知時，用戶端得以 `GET /v1/documents/{id}` 查詢，或以 `GET /v1/documents/{id}/events` 訂閱進度，即可完成整合。通知的接收端必須使用公開信任憑證的 `https://` 位址。
+
 通知位址由服務提供者依使用者登記，請求中不得指定。文件完成或失敗時，服務依 [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks) 以 `POST` 傳送：
 
 ```json

@@ -13,7 +13,7 @@ Get these from the service provider. The administrator fills the table in before
 | Item | Note | Filled in by the provider |
 | :--- | :--- | :--- |
 | Service address | Replaces `https://ai.example.com` below | |
-| Virtual key | Shown once, handed over through a secure channel | |
+| Virtual key | Get it from the administrator; if lost, request a new one | |
 | Models you may use | `GET /v1/models` lists them too | |
 | Requests a minute and at a time | Per team and per key | |
 | Documents API access | A key has none until it is granted | |

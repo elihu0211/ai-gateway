@@ -94,13 +94,22 @@ def whole(text: str, confidence: float, polygon: list) -> list[dict]:
     return words(text, [(start, end)], [{"confidence": confidence, "polygon": polygon}]) if start < end else []
 
 
+def unplaced(text: str, confidence: float, bbox: list) -> list[dict]:
+    """位置未知的行的 `chars`：每個字元都給整行的框。均分出來的框看似可信，依它塗黑個資可能漏掉一部分。"""
+    x0, y0, x1, y1 = bbox
+    return [{"text": character, "confidence": confidence, "polygon": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]}
+            for character in text]
+
+
 def attach(result: dict) -> dict:
     """在每個讀取器都對文字表過態之後，把 first_pass() 記下的位置轉為 `words`，呼叫端要求時另加 `chars`。"""
     for line in result["lines"]:
         place = line.pop("_place", None)
-        if place is None:  # 讀取器沒給位置
+        if place is None or not place[2]:  # 讀取器沒給位置
             if "polygon" in line:
                 line["words"] = whole(line["text"], line["confidence"], line["polygon"])
+            if place is not None and place[3]:
+                line["chars"] = unplaced(line["text"], line["confidence"], line["bbox"])
             continue
         reading, confidences, places, wanted, frame, vertical, size, *back = place  # back：frame 不是影像座標時使用
         text = line["text"]

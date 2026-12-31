@@ -19,7 +19,7 @@ from PIL import Image
 from redaction.color import red_boxes
 from redaction.cells import has_open_label, open_cells
 from redaction.detect import ENTITIES, Hit, find, is_label, label_kinds, normalise, value_span, Span
-from redaction.layout import in_one_line, next_line, runs_up_or_down, same_row, size_of
+from redaction.layout import in_one_line, next_line, runs_up_or_down, same_row, size_of, without_unplaced
 from redaction.rulings import Rulings, fence, rulings
 from redaction.shapes import Box, Detector, Gray, Mask
 
@@ -453,7 +453,7 @@ def plan(image: Image.Image, reading: Reading, options: Options = Options(), det
          lines: Rulings | None = None, told: Mapping[str, Sequence[str]] = NOTHING) -> list[Finding]:
     """本圖上要塗的所有框，來自讀取文字與非文字內容。`told` 依種類存放以規則以外方式（redaction.names）在該
     文字中找到的姓名與地址。`lines` 是圖片的表格線，未給時在此尋找。"""
-    reading = replace(reading, lines=in_one_line(reading.lines))
+    reading = replace(reading, lines=in_one_line(without_unplaced(reading.lines)))
     found = text_findings(reading, options, told=told)
     if found or has_open_label(reading, options.entities):
         lines = rulings(image) if lines is None else lines

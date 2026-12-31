@@ -226,7 +226,7 @@ reply = client.chat.completions.create(
 | `lines[].text`、`confidence`、`bbox` | 單行文字、信心值、像素框 `[x0, y0, x1, y1]`（左上原點） | `apple-vision`、`pp-ocr`、`hybrid-ocr` |
 | `lines[].polygon`、`vertical` | 四點多邊形、是否直書。[攤平過的頁面](ocr-models.md#翻拍的頁面)上行在原圖是彎的：`polygon` 是它的四個角，`bbox` 包住整條 | `pp-ocr`、`hybrid-ocr` |
 | `lines[].words` | 行中的詞，依閱讀順序：`{text, start, end, polygon, confidence}`，一定回報，見[詞框](#詞框) | `apple-vision`、`pp-ocr`、`hybrid-ocr` |
-| `lines[].chars` | 有 `char_boxes` 時：該行每個字一筆 `{text, confidence, polygon}`，依閱讀順序，座標是原圖的。`chars` 與該行最終的 `text` 逐字對應，不論文字來自哪個讀取器。位置由 PP-OCRv6 讀法中各字的位置沿行的多邊形切出：仲裁換掉的字取被換掉那個字的位置，PP-OCRv6 漏掉的字與相鄰的字平分那一段（其 `confidence` 是該行的） | `pp-ocr`、`hybrid-ocr` |
+| `lines[].chars` | 有 `char_boxes` 時：該行每個字一筆 `{text, confidence, polygon}`，依閱讀順序，座標是原圖的。`chars` 與該行最終的 `text` 逐字對應，不論文字來自哪個讀取器。位置由 PP-OCRv6 讀法中各字的位置沿行的多邊形切出：仲裁換掉的字取被換掉那個字的位置，PP-OCRv6 漏掉的字與相鄰的字平分那一段（其 `confidence` 是該行的）。PP-OCRv6 整行沒讀到時位置未知：每個字的 `polygon` 都是整行的 `bbox`，不均分，`confidence` 是該行的 | `pp-ocr`、`hybrid-ocr` |
 | `lines[].marked`、`status`、`agreement` | 覆核標記、`agreed`／`resolved`／`review`、兩讀一致度 | `hybrid-ocr`；`pp-ocr` 只有被印章壓到、或被另一張紙蓋住的行有 `marked` 與 `status: review` |
 | `lines[].stamp` | `over`：[印章壓在這行上](ocr-models.md#印章壓到的字)，`status` 一律是 `review`；`text`：這行是那個章自己的字。其他行沒有這個欄位 | `pp-ocr`、`hybrid-ocr` |
 | `lines[].sheet`、`cut_off`、`note`、`upward` | [疊在一起的單據](ocr-models.md#疊在一起的單據與便利貼)中的第幾張（1 是最下面）、`true` 表示另一張紙蓋住這行的一部分（`status` 一律是 `review`）、第幾張便利貼、`true` 表示[由下往上的行](ocr-models.md#側躺的行)。不適用的行沒有這些欄位 | `pp-ocr`、`hybrid-ocr` |

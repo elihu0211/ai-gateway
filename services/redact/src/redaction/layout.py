@@ -60,6 +60,12 @@ def in_one_line(lines: Sequence[Line]) -> tuple[Line, ...]:
     return tuple(whole.get(id(line), line) for line in lines if id(line) not in gone)
 
 
+def without_unplaced(lines: Sequence[Line]) -> tuple[Line, ...]:
+    """閘道不知道字元位置的行，每個字元給的都是整行的框。那不是量到的字元框：拿掉，讓這一行照沒有字元框處理。"""
+    return tuple(replace(line, chars=None) if line.chars and len(line.chars) > 1
+                 and len({char.polygon for char in line.chars}) == 1 else line for line in lines)
+
+
 def next_line(line: Line, lines: Sequence[Line]) -> Line | None:
     """本行文字接續到的那一行：緊在下方、起點相同或往前兩字（首行縮排），且不比它長，因為只有滿行才換行。"""
     x0, y0, x1, y1 = line.bbox

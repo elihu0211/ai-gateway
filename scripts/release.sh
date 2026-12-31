@@ -50,7 +50,7 @@ engines_of() {
 
 # The suites of the bank a group is measured on: those with questions that are not held back (`test`), de-identification
 # its own, the models without boxes those scored as a whole text. Prints them, or with a version what it lacks of them:
-# a comparison by itself passes over what was never read.
+# a comparison by itself passes over what was never read, and a page that failed lowers the bar of the release before.
 bank() { # <folder> <group> [version]
   python3 -I - "$@" "$(engines_of "$2")" <<'PY'
 import json
@@ -68,8 +68,15 @@ for about in sorted(root.glob("bank/*/suite.json")):
 if len(sys.argv) == 4:
     print(",".join(suites))
 else:
+    def unread(path):
+        if not path.is_file():
+            return True
+        with path.open(encoding="utf-8") as rows:  # the last answer for a picture counts
+            last = {row["image"]: row for row in map(json.loads, filter(str.strip, rows))}
+        return any("error" in row for row in last.values())
+
     print(" ".join(f"{suite}/{engine}" for suite in suites for engine in engines
-                   if not (root / "runs" / sys.argv[3] / suite / f"{engine}.jsonl").is_file()))
+                   if unread(root / "runs" / sys.argv[3] / suite / f"{engine}.jsonl")))
 PY
 }
 

@@ -209,7 +209,7 @@ scripts/release.sh v1.0.0 <帳號>@<伺服器>
 | `services/redact/`、`services/ocr/`、`lib/` | `pp-ocr` 讀頁面的去識別化 | `redact` |
 | `services/mlx-ocr/`、`lib/aigw/images.py` | `paddleocr-vl`、`uzhi-ocr` | 整頁計分的（`cjk`、`mdpbench`） |
 
-需要旁邊的題庫倉庫 `ocr-golden`（私有；別的位置用 `GOLDEN_DIR` 指定）。上一版與新版都要有該組題組的全部讀法，缺一個或有一項變差就停。讀法的版本名稱是提交編號；該組程式相同的提交可以互相代用，所以 squash 合併前在分支上量的、或沒改到讀法的版本，都不用重量。
+需要旁邊的題庫倉庫 `ocr-golden`（私有；別的位置用 `GOLDEN_DIR` 指定）。上一版與新版都要有該組題組的全部讀法，缺一個、有一頁沒讀成（同一條 `golden run` 再跑一次只補那幾頁）或有一項變差就停。讀法的版本名稱是提交編號；該組程式相同的提交可以互相代用，所以 squash 合併前在分支上量的、或沒改到讀法的版本，都不用重量。
 
 量一個提交（上一版沒量過時，用同樣方式量它的標籤）。先建一份那個提交的 checkout：
 

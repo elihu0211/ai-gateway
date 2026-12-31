@@ -209,7 +209,7 @@ When code or dependencies that can change a reading differ from the release befo
 | `services/redact/`, `services/ocr/`, `lib/` | De-identification reading with `pp-ocr` | `redact` |
 | `services/mlx-ocr/`, `lib/aigw/images.py` | `paddleocr-vl`, `uzhi-ocr` | Those scored as a whole page (`cjk`, `mdpbench`) |
 
-It needs the question bank repository `ocr-golden` (private) beside this one, or wherever `GOLDEN_DIR` says. Both versions need readings of every suite of the group; one missing, or one that got worse, stops the release. A reading is named by its commit, and commits with the same code for the group stand in for each other, so what was measured on a branch before a squash merge, or on a release that changed no reading, is not measured again.
+It needs the question bank repository `ocr-golden` (private) beside this one, or wherever `GOLDEN_DIR` says. Both versions need readings of every suite of the group; one missing, one with a page that failed (the same `golden run` again reads only those), or one that got worse stops the release. A reading is named by its commit, and commits with the same code for the group stand in for each other, so what was measured on a branch before a squash merge, or on a release that changed no reading, is not measured again.
 
 To measure a commit (the tag of the release before is measured the same way if it never was), first make a checkout of it:
 

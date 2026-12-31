@@ -121,7 +121,7 @@ class ReleaseScript(Checkout):
         for group, commits in read_by.items():
             for commit in commits:
                 for name in names[group]:
-                    self.write(golden / "runs" / commit[:7] / f"{name}.jsonl", "{}\n")
+                    self.write(golden / "runs" / commit[:7] / f"{name}.jsonl", '{"image": "a.png"}\n')
         self.write(self.author / "gateway/.venv/bin/uv", '#!/bin/bash\necho "$*" >>"$UV_LOG"\nexit "${WORSE:-0}"\n')
         self.env.update(GOLDEN_DIR=str(golden), UV_LOG=str(self.tmp / "uv.log"))
 
@@ -153,6 +153,12 @@ class ReleaseScript(Checkout):
         self.assertNotIn("v1.1.0", self.tags())
 
         self.bank(redact=[self.main])
+        reading = self.tmp / "golden/runs" / first[:7] / "forms/pp-ocr.jsonl"
+        reading.write_text('{"image": "a.png", "error": "503"}\n')
+        code, output = self.run_it("v1.1.0")
+        self.assertIn("forms/pp-ocr", output)  # a page that failed is a page not read
+        self.assertEqual(code, 1, output)
+        reading.write_text(reading.read_text() + '{"image": "a.png"}\n')  # read again
         self.released("v1.1.0")
         # v1.0.0 stands for v1.0.1, which changed nothing that reads; `held` has only questions that are kept back
         said = (self.tmp / "uv.log").read_text()

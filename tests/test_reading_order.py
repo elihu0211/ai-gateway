@@ -139,6 +139,12 @@ def whole(lines, tables=()):
     return [line["name"] for line in page_order(lines, tables)]
 
 
+class NothingRead(unittest.TestCase):
+    def test_a_ruled_page_with_no_line_read_is_empty(self):
+        table = [[0, 0, 100, 40], [100, 0, 200, 40]]
+        self.assertEqual(page_order([], [table]), [])
+
+
 class SideBySide(unittest.TestCase):
     """一張影像上的兩份文件，各自照單獨時的讀法，一份接一份。"""
 

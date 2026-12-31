@@ -536,6 +536,20 @@ class Place(unittest.TestCase):
         self.assertEqual(counts(found), {"phone": 1})
         self.assertEqual(boxes(found), [tuple(item["bbox"])])
 
+    def test_a_line_whose_character_places_are_unknown_goes_whole(self):
+        # 閘道不知道字元位置時，每個字元給的都是整行的框
+        for item in (line("電話 0912-345-678"), line("電話 0912-345-678", step=1, height=80)):  # 橫行與直欄
+            x0, y0, x1, y1 = item["bbox"]
+            for char in item["chars"]:
+                char["polygon"] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+            without = {key: value for key, value in item.items() if key != "chars"}
+            image = Image.new("RGB", (400, 200), "white")
+            found, plain = (redaction.analyze(image, reading(one, height=200, char_boxes=one is item), Options())
+                            for one in (item, without))
+            self.assertEqual(found, plain)  # 和沒有字元框的行塗得一樣
+            (box,) = boxes(found)
+            self.assertTrue(box[0] <= x0 and box[1] <= y0 and box[2] >= x1 and box[3] >= y1)
+
     def test_a_line_without_a_hit_is_not_painted(self):
         self.assertEqual(text_findings(reading(line("Weight 230 kg")), Options()), [])
 

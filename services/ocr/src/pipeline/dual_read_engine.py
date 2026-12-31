@@ -360,9 +360,8 @@ class DualReadEngine:
 
     @staticmethod
     def _boxes(line: dict, reading: LineRead, chars: bool) -> None:
-        """記下此行詞框與字元框的來源：PP-OCRv6 讀到了什麼、在哪裡。chars：呼叫端另外要字元框。"""
-        if reading.spans:
-            line["_chars"] = (reading.text, reading.confidences, reading.spans, chars)
+        """記下此行詞框與字元框的來源：PP-OCRv6 讀到了什麼、在哪裡（它沒讀到時兩者皆空）。chars：呼叫端另外要字元框。"""
+        line["_chars"] = (reading.text, reading.confidences, reading.spans, chars)
 
     @staticmethod
     def _finish(segmented: Segmented, lines: list[dict], shape: tuple[int, ...]) -> list[dict]:

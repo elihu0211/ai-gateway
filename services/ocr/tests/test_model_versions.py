@@ -5,6 +5,7 @@
     uv run --project services/ocr python -m unittest discover -s services/ocr/tests
 """
 import base64
+import contextlib
 import dataclasses
 import hashlib
 import io
@@ -18,9 +19,10 @@ from typing import Any
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "services" / "ocr" / "src"), str(ROOT / "services" / "ocr")]
+sys.path[:0] = [str(ROOT / "clients" / "python" / "src"), str(ROOT / "lib"), str(ROOT / "services" / "ocr" / "src"), str(ROOT / "services" / "ocr")]
 
 import numpy as np  # noqa: E402
+from aigw_client.ocr import parse  # noqa: E402
 from PIL import Image  # noqa: E402
 
 import jobs  # noqa: E402
@@ -175,8 +177,8 @@ class Models(unittest.IsolatedAsyncioTestCase):
             content = await answer(response_format={"type": "json_object"})
         self.assertEqual(json.loads(content)["model_versions"], PPOCR)
 
-    def disputed_line(self) -> None:
-        """兩個讀取器意見不一的一行中文，因而送給解碼器。"""
+    def disputed_line(self, first: LineRead = LineRead("中文甲", (0.5,) * 3)) -> None:
+        """兩個讀取器意見不一的一行中文，因而送給解碼器。first：PP-OCRv6 讀到的內容。"""
         box = np.array([[4, 4], [60, 4], [60, 20], [4, 20]], np.float32)
         page = Image.new("RGB", (128, 128), "white")
         page.paste("black", (10, 8, 50, 16))  # 沒有任何東西的框不讀即丟棄
@@ -184,12 +186,36 @@ class Models(unittest.IsolatedAsyncioTestCase):
         for target, name, stub in (
                 (detector.TextDetector, "__call__", lambda detect, image: [box]),
                 (ppocr_v6_reader.PPOCRv6Reader, "read",
-                 lambda reader, lines, banned="": [LineRead("中文甲", (0.5,) * 3)] * len(lines)),
+                 lambda reader, lines, banned="": [first] * len(lines)),
                 (sikadeer_flash_reader.SikaDeerFlashReader, "read",
                  lambda reader, lines, vertical, banned="": [LineRead("中文乙", (0.5,) * 3)] * len(lines))):
             patcher = mock.patch.object(target, name, stub)
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    async def test_a_line_pp_ocrv6_read_as_nothing_still_has_a_box_for_every_character(self):
+        self.full_model()  # PP-OCRv6 什麼都沒讀到，這一行也就有爭議
+        self.disputed_line(first=LineRead())
+
+        async def submit(pool, function, payload, request, batch=False):
+            return function(payload)
+
+        url = "data:image/png;base64," + base64.b64encode((self.folder / "page.png").read_bytes()).decode()
+        body = worker.ChatRequest.model_validate({
+            "model": "hybrid-ocr", "char_boxes": True, "response_format": {"type": "json_object"},
+            "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": url}}]}]})
+        request: Any = None
+        admits: Any = types.SimpleNamespace(admit=contextlib.nullcontext)
+        with mock.patch.object(worker, "submit", submit), \
+                mock.patch.dict(worker.state, {"lanes": {"dual": admits, "full": admits}}), \
+                mock.patch.object(worker, "unavailable", lambda model, task: None):
+            reply = await worker.answer(body, request)
+        (read,) = parse(reply, char_boxes=True).lines
+        x0, y0, x1, y1 = read.bbox
+        self.assertEqual((read.text, [c.text for c in read.chars or ()]), ("中文乙", list("中文乙")))
+        # 位置未知：每個字元都是整行的框，依它塗黑不會比整行少
+        self.assertEqual({c.polygon for c in read.chars or ()}, {((x0, y0), (x1, y0), (x1, y1), (x0, y1))})
+        self.assertEqual([word.text for word in read.words], ["中文乙"])
 
     async def test_a_page_of_a_document_carries_them(self):
         self.full_model()

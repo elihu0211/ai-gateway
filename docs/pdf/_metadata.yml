@@ -1,0 +1,3 @@
+doc-lint:
+  types: [manual, runbook, guide, spec, reference]
+  skip: []

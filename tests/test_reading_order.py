@@ -141,7 +141,7 @@ def whole(lines, tables=()):
 
 class NothingRead(unittest.TestCase):
     def test_a_ruled_page_with_no_line_read_is_empty(self):
-        table = [[0, 0, 100, 40], [100, 0, 200, 40]]
+        table = [(0, 0, 100, 40), (100, 0, 200, 40)]
         self.assertEqual(page_order([], [table]), [])
 
 

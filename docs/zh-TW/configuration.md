@@ -157,6 +157,7 @@ Apple Silicon 原生 MLX BF16 VLM 服務（`services/mlx-ocr/`，`paddleocr-vl` 
 | `services/<name>/run.sh`、`gateway/run.sh` | 前景執行，除錯用 |
 | `scripts/wireguard.sh` | 前景執行 WireGuard；加 `--check` 只檢查設定檔 |
 | `scripts/lan.sh` | 前景執行內部 HTTPS；加 `--check` 只檢查設定 |
+| `scripts/api-pdf.sh` | 產生交給呼叫端的 API 介面規格 PDF；實際位址用 `DOCS_BASE_URL`、`DOCS_INTERNAL_URL` 帶入，寫在 `settings.env` 或指令前面，不進版控 |
 | `scripts/webhook.sh` | 登記、列出、移除與測試文件完成的 [webhook](documents-api.md#webhook) |
 | `services/<name>/smoke.py <埠>` | 每個引擎實際推論一次 |
 | `services/redact/evaluate.py` | 量去識別化的[召回率](redact-spec.md#召回率)：`generate` 產生虛構個資的頁面，`score` 逐類計分 |

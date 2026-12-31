@@ -1,15 +1,16 @@
 % =====================================================================
-% 現代技術手冊視覺與封面（僅用於 docs/pdf/，色票全部讀自 _brand.yml）。
+% 內斂編輯式技術手冊版面與封面（僅用於 docs/pdf/，色票讀自 _brand.yml）。
+% 原則：不用色塊、不用膠囊標籤、不用左側粗色條；以留白、細線與字級建立層次。
 % =====================================================================
 
-% 1. 現代技術手冊段落：左對齊、無首行縮排、舒適段距
+% 1. 段落：左對齊、無首行縮排、舒適段距
 %    放在 begindocument/end 確保壓過 Pandoc 預設的 \parindent
 \AddToHook{begindocument/end}{%
   \setlength{\parindent}{\bqdParIndent}%
   \setlength{\parskip}{\bqdParSkip}%
 }
 
-% 2. 品牌色超連結（取代預設純藍）；目錄頁改用內文深色，閱讀更沉穩
+% 2. 超連結：內斂品牌色；目錄頁用內文深色
 \AfterPackage{hyperref}{%
   \hypersetup{%
     colorlinks=true,
@@ -21,91 +22,43 @@
 \let\bqdOrigToc\tableofcontents
 \renewcommand{\tableofcontents}{{\hypersetup{linkcolor=cInk}\bqdOrigToc}}
 
-% 3. 程式碼區塊卡片：淡底色 + 左側品牌藍細邊 + 跨頁安全（breakable）
-\renewenvironment{Shaded}{%
-  \begin{tcolorbox}[
-    enhanced,
-    breakable,
-    colback=cSlateLite,
-    colframe=cSlateLite,
-    borderline west={2.5pt}{0pt}{cBlue!55},
-    arc=2pt,
-    boxrule=0pt,
-    left=9pt,
-    right=9pt,
-    top=6pt,
-    bottom=6pt,
-    before skip=7pt,
-    after skip=7pt,
-  ]%
-}{\end{tcolorbox}}
-
-% 4. 現代化封面（覆寫 \makecover，零寫死色碼與機關名稱）
+% 3. 封面：純排版、單一細線分隔，零色塊與裝飾框
 \renewcommand{\makecover}[2][1]{%
   \date{}%
   \begin{titlepage}%
     \thispagestyle{empty}%
     \setlength{\parindent}{0pt}%
-    % 頂部品牌主色色帶
-    \begin{tcolorbox}[
-      enhanced,
-      colback=bqdAccent,
-      colframe=bqdAccent,
-      arc=0pt,
-      boxrule=0pt,
-      left=0pt, right=0pt, top=0pt, bottom=0pt,
-      height=8pt,
-      before skip=0pt, after skip=28pt,
-    ]\end{tcolorbox}%
-    % 頂列：專案名稱（左）與文件版次（右）
-    \ifx\bqdDocOrg\empty\else
-      {\sffamily\small\bfseries\color{bqdMuted}\bqdDocOrg}%
-    \fi
+    % 頂列：專案名稱（左）與版次（右）＋單條細線
+    {\sffamily\small\color{bqdMuted}\bqdDocOrg}%
     \hfill
     \ifx\bqdDocVersion\empty\else
       {\sffamily\small\color{bqdMuted}v\bqdDocVersion}%
     \fi
-    \par
-    \vspace*{4.4cm}%
-    % 類別標籤（淡底膠囊）
+    \par\vspace{0.5em}%
+    {\color{cSlate}\rule{\linewidth}{0.5pt}\par}%
+    \vspace*{5.2cm}%
+    % 類別：純文字，無底色膠囊
     \ifx\bqdDocKind\empty\else
-      \tcbox[
-        enhanced,
-        on line,
-        colback=cBlueLite,
-        colframe=cBlueLite,
-        arc=3pt,
-        boxrule=0pt,
-        left=8pt, right=8pt, top=3.5pt, bottom=3.5pt,
-      ]{\sffamily\small\bfseries\color{bqdAccent}\bqdDocKind}%
-      \par\vspace{1.4em}%
+      {\sffamily\normalsize\color{bqdMuted}\bqdDocKind\par}%
+      \vspace{1.0em}%
     \fi
     % 主標題與副標題
-    {\fontsize{28pt}{38pt}\selectfont\sffamily\bfseries\color{cInk}\raggedright #2\par}%
+    {\fontsize{26pt}{36pt}\selectfont\sffamily\bfseries\color{cInk}\raggedright #2\par}%
     \ifx\bqdDocSubtitle\empty\else
-      \vspace{1.1em}%
-      {\fontsize{13pt}{20pt}\selectfont\color{bqdMuted}\raggedright \bqdDocSubtitle\par}%
+      \vspace{1.2em}%
+      {\fontsize{12pt}{19pt}\selectfont\color{bqdMuted}\raggedright \bqdDocSubtitle\par}%
     \fi
     \vfill%
-    % 底部文件資訊卡（淡灰底 + 左側細色條）
-    \begin{tcolorbox}[
-      enhanced,
-      colback=cSlateLite,
-      colframe=cSlateLite,
-      borderline west={2.5pt}{0pt}{bqdAccent},
-      arc=2pt,
-      boxrule=0pt,
-      left=14pt, right=14pt, top=12pt, bottom=12pt,
-      before skip=0pt, after skip=0pt,
-    ]%
-      {\small\renewcommand{\arraystretch}{1.35}%
-      \begin{tabular}{@{}l@{\hspace{2.5em}}l@{}}%
-        \ifx\bqdDocAuthor\empty\else{\color{bqdMuted}\bqdCoverAuthor} & {\color{cInk}\bqdDocAuthor} \\\fi%
-        \ifx\bqdDocUpdated\empty\else{\color{bqdMuted}\bqdCoverUpdated} & {\color{cInk}\bqdDocUpdated} \\\fi%
-        \ifx\bqdDocVersion\empty\else{\color{bqdMuted}\bqdCoverVersion} & {\color{cInk}\bqdDocVersion} \\\fi%
-        \ifx\bqdDocStatus\empty\else{\color{bqdMuted}\bqdCoverStatus} & {\color{cInk}\bqdDocStatus} \\\fi%
-      \end{tabular}\par}%
-    \end{tcolorbox}%
+    % 底部資訊：細線分隔的乾淨表格，無底色與側邊色條
+    {\color{cSlate}\rule{\linewidth}{0.5pt}\par}%
+    \vspace{0.9em}%
+    {\small\renewcommand{\arraystretch}{1.35}%
+    \begin{tabular}{@{}l@{\hspace{3em}}l@{}}%
+      \ifx\bqdDocAuthor\empty\else{\color{bqdMuted}\bqdCoverAuthor} & {\color{cInk}\bqdDocAuthor} \\\fi%
+      \ifx\bqdDocUpdated\empty\else{\color{bqdMuted}\bqdCoverUpdated} & {\color{cInk}\bqdDocUpdated} \\\fi%
+      \ifx\bqdDocVersion\empty\else{\color{bqdMuted}\bqdCoverVersion} & {\color{cInk}\bqdDocVersion} \\\fi%
+      \ifx\bqdDocStatus\empty\else{\color{bqdMuted}\bqdCoverStatus} & {\color{cInk}\bqdDocStatus} \\\fi%
+    \end{tabular}\par}%
   \end{titlepage}%
   \pagestyle{plain}%
   \setcounter{tocdepth}{#1}%

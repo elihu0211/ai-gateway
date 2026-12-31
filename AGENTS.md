@@ -31,7 +31,7 @@ gh workflow run ci.yml --ref <分支>  # 完整 CI（test、install）
 
 ## 界線
 
-- 服務只聽 `127.0.0.1`，本身沒有完整的認證；對外一律經閘道，入口是 Cloudflare Tunnel 或 WireGuard。
+- 服務只聽 `127.0.0.1`，本身沒有完整的認證；對外一律經閘道，入口是 Cloudflare Tunnel、WireGuard 或內部 HTTPS（Caddy）。
 - 密鑰放 Keychain，不進 repo 或 CI。
 - 範例與測試用虛構資料；輸入與辨識結果不寫進日誌；`testset/` 只讀。
 - 下載模型固定 revision 並核對雜湊，照現有的 `fetch.sh`。

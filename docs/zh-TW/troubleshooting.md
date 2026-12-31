@@ -30,6 +30,8 @@
 | 403，內容是 `error code: 1010` | Cloudflare 的 Browser Integrity Check 擋下呼叫端的 User-Agent，例如 Python `urllib` 的預設值 | [對這個主機名關閉它](deploy-server.md#cloudflare-的設定)，或讓程式送自己的 `User-Agent` |
 | `cloudflared` 一直重啟，紀錄是 ``use `cloudflared tunnel run` to start tunnel`` | `cloudflared service install` 產生的服務定義少了 `tunnel run` | [補上兩個參數](deploy-server.md#設成常駐服務) |
 | 從對外位址開 `/ui` 得到 404 | Tunnel 只公開呼叫路徑 | 用 [SSH tunnel](deploy-server.md#8-發金鑰) 連 4000 埠 |
+| `lan` 一直重啟 | `lan.log` 最後幾行寫原因：Caddy 沒裝、設定值不能用，或 `LAN_ADDRESS` 不是這台 Mac 現在的 IP | 照訊息修正，用 `scripts/lan.sh --check` 確認 |
+| 呼叫端回報憑證不受信任 | 沒指定根憑證，或用的不是 `LAN_ADDRESS` 那個 IP | [把根憑證交給呼叫端](deploy-server.md#把根憑證交給呼叫端) |
 | `wireguard` 一直重啟 | `wireguard.log` 最後一行會寫原因：缺設定檔、程式或金鑰，或 `Endpoint` 的主機名查不到 | 照訊息修正，用 `scripts/wireguard.sh --check` 確認 |
 | `wireguard` 是 `running`，但從對端連不到；`wireguard.log` 一直出現 `Handshake did not complete` | 對端沒有回應：公鑰或 `Endpoint` 不對，或 UDP 被防火牆擋下 | 核對兩端的公鑰與埠，確認對端防火牆放行該 UDP 埠、這台 Mac 的網路放行往外的 UDP |
 | `wireguard.log` 每隔幾分鐘出現一行 `starting again` | 沒有任何對端回應，所以重啟再試 | 同上一列。對端是刻意停著時不用處理 |

@@ -8,7 +8,7 @@ bands:
     name: 入口網路
     note: Go
     rows:
-      - - {id: entry, at: [3, 44], text: [Cloudflare Tunnel / wireproxy, TLS・WireGuard・高併發轉送（Go）]}
+      - - {id: entry, at: [3, 44], text: [Cloudflare Tunnel / wireproxy / Caddy, TLS・WireGuard・高併發轉送（Go）]}
   - color: blue
     name: 閘道排程
     note: 目標 Go

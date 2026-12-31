@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import difflib
+import ipaddress
 import os
 import re
 import subprocess
@@ -48,6 +49,33 @@ class Address:
 
 
 @dataclass(frozen=True)
+class OneAddress:
+    """單一介面的 IP。0.0.0.0 不行：憑證要寫明呼叫端用的位址。"""
+
+    def problem(self, value: str) -> str | None:
+        try:
+            if not ipaddress.IPv4Address(value).is_unspecified:
+                return None
+        except ValueError:
+            pass
+        return "must be one IPv4 address of this Mac"
+
+
+@dataclass(frozen=True)
+class Networks:
+    """空格分隔的來源網段。"""
+
+    def problem(self, value: str) -> str | None:
+        try:
+            for part in value.split():
+                if part != "private_ranges":
+                    ipaddress.ip_network(part)
+        except ValueError:
+            return "must be private_ranges or networks such as 192.0.2.0/24, separated by spaces"
+        return None if value.split() else "must not be empty"
+
+
+@dataclass(frozen=True)
 class OneOf:
     choices: tuple[str, ...]
 
@@ -81,6 +109,10 @@ class Gateway:
     require_ci: bool
     auto_update: bool
     wireguard: bool
+    lan_address: Annotated[str, OneAddress()] | None
+    lan_port: Port
+    lan_allow: Annotated[str, Networks()]
+    lan_client_ca: Path | None
     log_dir: Path
     backup_dir: Path
     backup_keep: Positive

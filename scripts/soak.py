@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Read-only long-run stability and soak monitor for macos-ai-gateway.
+"""macos-ai-gateway 的唯讀長時間穩定性與 soak 監控工具。
 
-Collects service /health status, OCR lane counters, macOS swap / VM pressure,
-and process phys_footprint without logging document contents or secrets.
+收集服務 /health 狀態、OCR lane 計數器、macOS swap／VM 壓力與程序 phys_footprint，不記錄文件內容或秘密。
 
-Usage:
+用法：
     python3 scripts/soak.py --once
     python3 scripts/soak.py --interval 60 --duration 3600
     python3 scripts/soak.py --once --json --max-footprint-gb 36 --max-swap-mb 512
@@ -24,7 +23,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-# Always query local services directly, ignoring any shell HTTP proxy.
+# 一律直接查詢本機服務，忽略 shell 的任何 HTTP proxy。
 LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 SWAP_USED_RE = re.compile(r"used\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*([KMGT])", re.IGNORECASE)
 UNITS_TO_MB = {"K": 1.0 / 1024.0, "M": 1.0, "G": 1024.0, "T": 1024.0 * 1024.0}
@@ -32,7 +31,7 @@ PROCESS_MATCHES = ("macos-ai-gateway", "uvicorn", "litellm", "pdfchild-native", 
 
 
 class _Usage(ctypes.Structure):
-    """rusage_info_v4 from <sys/resource.h> on macOS."""
+    """macOS <sys/resource.h> 中的 rusage_info_v4。"""
 
     _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [
         (name, ctypes.c_uint64)
@@ -87,7 +86,7 @@ class Thresholds:
 
 
 def parse_swap_used_mb(text: str) -> float | None:
-    """Parse macOS `sysctl vm.swapusage` output into MB used."""
+    """把 macOS `sysctl vm.swapusage` 輸出解析為已用 MB。"""
     match = SWAP_USED_RE.search(text)
     if not match:
         return None
@@ -149,7 +148,7 @@ def _matching_pids() -> list[int]:
 
 
 def measure_footprint_gb() -> tuple[float | None, int]:
-    """Sum phys_footprint across gateway/OCR/redact processes in GB."""
+    """加總閘道／OCR／去識別化各程序的 phys_footprint（GB）。"""
     pids = _matching_pids()
     if not pids or _LIBC is None:
         return None, len(pids)
@@ -182,7 +181,7 @@ def _fetch_json(url: str, timeout: float = 5.0) -> tuple[bool, dict[str, Any] | 
 
 
 def extract_lanes(ocr_health: dict[str, Any] | None) -> dict[str, LaneSnapshot]:
-    """Extract lane metrics from OCR /health JSON payload."""
+    """從 OCR /health 的 JSON 內容取出 lane 指標。"""
     if not ocr_health:
         return {}
     raw_lanes = ocr_health.get("lanes")
@@ -208,7 +207,7 @@ def evaluate_alerts(
     thresholds: Thresholds,
     previous: Sample | None = None,
 ) -> list[str]:
-    """Check a sample against alert thresholds and return human-readable messages."""
+    """以警示門檻檢查一筆取樣，回傳可讀的訊息。"""
     alerts: list[str] = []
     if not sample.ocr_ok:
         alerts.append("ocr service unhealthy")
@@ -240,7 +239,7 @@ def take_sample(
     previous: Sample | None = None,
     mlx_ocr_port: int = 8004,
 ) -> Sample:
-    """Take one read-only telemetry snapshot."""
+    """取一次唯讀遙測快照。"""
     ocr_ok, ocr_body = _fetch_json(f"http://127.0.0.1:{ocr_port}/health")
     redact_ok, _ = _fetch_json(f"http://127.0.0.1:{redact_port}/health")
     gateway_ok, _ = _fetch_json(f"http://127.0.0.1:{gateway_port}/health/readiness")
@@ -269,7 +268,7 @@ def take_sample(
 
 
 def summarize(samples: list[Sample]) -> dict[str, Any]:
-    """Aggregate summary stats across collected samples."""
+    """彙整各次取樣的摘要統計。"""
     if not samples:
         return {"samples": 0, "alerts_total": 0}
     footprints = [s.footprint_gb for s in samples if s.footprint_gb is not None]

@@ -2,23 +2,23 @@ openapi: 3.1.0
 info:
   title: macos-ai-gateway Documents API
   version: 1.0.0
-  description: 'Upload a PDF or an image, follow its progress and fetch the text. Pages are read in the background.
+  description: '上傳 PDF 或影像、追蹤進度並取回文字。頁面在背景讀取。
 
-    Every request needs a virtual key of the gateway; a caller only ever sees their own documents.
+    每個請求都需要閘道的虛擬金鑰；呼叫端只看得到自己的文件。
 
-    Guides: docs/zh-TW/documents-api.md.'
+    指南：docs/zh-TW/documents-api.md。'
   license:
     name: MIT
 servers:
 - url: http://127.0.0.1:4000
-  description: The gateway, on the server itself
+  description: 閘道，位於伺服器本機
 paths:
   /v1/documents:
     post:
       tags:
       - documents
-      summary: Upload a document
-      description: Store the file and return at once. Pages are then read in the background, several at a time.
+      summary: 上傳文件
+      description: 儲存檔案後立即回傳。頁面接著在背景同時讀取數頁。
       operationId: create_document_v1_documents_post
       security:
       - HTTPBearer: []
@@ -41,60 +41,60 @@ paths:
               $ref: '#/components/schemas/Body_create_document_v1_documents_post'
       responses:
         '202':
-          description: Successful Response
+          description: 成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Document'
           headers:
             Retry-After:
-              description: Seconds to wait before asking how far it is
+              description: 查詢進度前要等待的秒數
               schema:
                 type: integer
         '400':
-          description: The request or the file has a problem
+          description: 請求或檔案有問題
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '401':
-          description: Invalid API key
+          description: API 金鑰無效
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not do this
+          description: 金鑰不得執行此操作
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '413':
-          description: Too large
+          description: 過大
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '415':
-          description: Not a PDF or a supported image
+          description: 不是 PDF 或支援的影像
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: Invalid field, or an Idempotency-Key reused for a different request
+          description: 欄位無效，或 Idempotency-Key 重複用於不同請求
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: Too many unfinished documents
+          description: 未完成的文件過多
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Model or gateway not available, or the record could not be signed
+          description: 模型或閘道無法使用，或紀錄無法簽署
           content:
             application/json:
               schema:
@@ -102,7 +102,7 @@ paths:
     get:
       tags:
       - documents
-      summary: The caller's documents, newest first
+      summary: 呼叫端的文件，最新的在前
       operationId: list_documents_v1_documents_get
       security:
       - HTTPBearer: []
@@ -124,9 +124,9 @@ paths:
           - type: string
             maxLength: 64
           - type: 'null'
-          description: '`last_id` of the page before'
+          description: 上一頁的 `last_id`
           title: After
-        description: '`last_id` of the page before'
+        description: 上一頁的 `last_id`
       - name: order
         in: query
         required: false
@@ -135,10 +135,10 @@ paths:
           - desc
           - asc
           type: string
-          description: By time of upload
+          description: 依上傳時間
           default: desc
           title: Order
-        description: By time of upload
+        description: 依上傳時間
       - name: status
         in: query
         required: false
@@ -151,36 +151,36 @@ paths:
             - failed
             type: string
           - type: 'null'
-          description: Only documents in this state
+          description: 只列此狀態的文件
           title: Status
-        description: Only documents in this state
+        description: 只列此狀態的文件
       responses:
         '200':
-          description: Successful Response
+          description: 成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DocumentList'
         '401':
-          description: Invalid API key
+          description: API 金鑰無效
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not do this
+          description: 金鑰不得執行此操作
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: Invalid field, or an Idempotency-Key reused for a different request
+          description: 欄位無效，或 Idempotency-Key 重複用於不同請求
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Model or gateway not available, or the record could not be signed
+          description: 模型或閘道無法使用，或紀錄無法簽署
           content:
             application/json:
               schema:
@@ -189,7 +189,7 @@ paths:
     get:
       tags:
       - documents
-      summary: Progress and state of every page
+      summary: 進度與每頁狀態
       operationId: get_document_v1_documents__document_id__get
       security:
       - HTTPBearer: []
@@ -202,36 +202,36 @@ paths:
           title: Document Id
       responses:
         '200':
-          description: Successful Response
+          description: 成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Document'
           headers:
             Retry-After:
-              description: Seconds to wait before asking again; only while the document is queued or processing
+              description: 再次查詢前要等待的秒數；僅在文件排隊或處理中時提供
               schema:
                 type: integer
         '401':
-          description: Invalid API key
+          description: API 金鑰無效
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not do this
+          description: 金鑰不得執行此操作
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: No such document for this caller
+          description: 此呼叫端沒有這份文件
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Model or gateway not available, or the record could not be signed
+          description: 模型或閘道無法使用，或紀錄無法簽署
           content:
             application/json:
               schema:
@@ -239,11 +239,8 @@ paths:
     delete:
       tags:
       - documents
-      summary: Cancel and delete
-      description: 'Stops the remaining pages and removes the file and every result. Confirmed only when the file
-        is gone,
-
-        and then answered with the signed record of it.'
+      summary: 取消並刪除
+      description: 停止剩餘頁面，移除檔案與所有結果。僅在檔案確實消失時才確認，接著以簽章的刪除紀錄回應。
       operationId: delete_document_v1_documents__document_id__delete
       security:
       - HTTPBearer: []
@@ -256,37 +253,37 @@ paths:
           title: Document Id
       responses:
         '200':
-          description: Successful Response
+          description: 成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Deleted'
         '401':
-          description: Invalid API key
+          description: API 金鑰無效
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not do this
+          description: 金鑰不得執行此操作
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: No such document for this caller
+          description: 此呼叫端沒有這份文件
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '500':
-          description: The file could not be deleted yet
+          description: 檔案暫時無法刪除
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Model or gateway not available, or the record could not be signed
+          description: 模型或閘道無法使用，或紀錄無法簽署
           content:
             application/json:
               schema:
@@ -295,7 +292,7 @@ paths:
     get:
       tags:
       - documents
-      summary: Progress as Server-Sent Events
+      summary: 以 Server-Sent Events 傳送進度
       operationId: document_events_v1_documents__document_id__events_get
       security:
       - HTTPBearer: []
@@ -308,31 +305,31 @@ paths:
           title: Document Id
       responses:
         '200':
-          description: Events page, progress, done and deleted
+          description: 事件 page、progress、done 與 deleted
           content:
             text/event-stream:
               schema:
                 type: string
         '401':
-          description: Invalid API key
+          description: API 金鑰無效
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not do this
+          description: 金鑰不得執行此操作
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: No such document for this caller
+          description: 此呼叫端沒有這份文件
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Model or gateway not available, or the record could not be signed
+          description: 模型或閘道無法使用，或紀錄無法簽署
           content:
             application/json:
               schema:
@@ -341,7 +338,7 @@ paths:
     get:
       tags:
       - documents
-      summary: The recognised text
+      summary: 辨識出的文字
       operationId: document_result_v1_documents__document_id__result_get
       security:
       - HTTPBearer: []
@@ -366,7 +363,7 @@ paths:
           title: Format
       responses:
         '200':
-          description: JSON, plain text or Markdown, by `format`
+          description: 依 `format` 回 JSON、純文字或 Markdown
           content:
             application/json:
               schema:
@@ -378,37 +375,37 @@ paths:
               schema:
                 type: string
         '401':
-          description: Invalid API key
+          description: API 金鑰無效
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not do this
+          description: 金鑰不得執行此操作
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: No such document for this caller
+          description: 此呼叫端沒有這份文件
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: Not finished yet, nothing could be read, or not deleted yet
+          description: 尚未完成、什麼都沒讀到，或尚未刪除
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: Invalid field, or an Idempotency-Key reused for a different request
+          description: 欄位無效，或 Idempotency-Key 重複用於不同請求
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Model or gateway not available, or the record could not be signed
+          description: 模型或閘道無法使用，或紀錄無法簽署
           content:
             application/json:
               schema:
@@ -417,8 +414,8 @@ paths:
     get:
       tags:
       - documents
-      summary: Signed record of a deletion
-      description: What was done to a document that is gone, deleted by a caller or expired, signed by this server.
+      summary: 刪除的簽章紀錄
+      description: 已消失文件（由呼叫端刪除或過期）的處理紀錄，由本伺服器簽章。
       operationId: deletion_record_v1_documents__document_id__deletion_record_get
       security:
       - HTTPBearer: []
@@ -431,37 +428,37 @@ paths:
           title: Document Id
       responses:
         '200':
-          description: Successful Response
+          description: 成功
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DeletionRecord'
         '401':
-          description: Invalid API key
+          description: API 金鑰無效
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not do this
+          description: 金鑰不得執行此操作
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: No such document for this caller
+          description: 此呼叫端沒有這份文件
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: Not finished yet, nothing could be read, or not deleted yet
+          description: 尚未完成、什麼都沒讀到，或尚未刪除
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Model or gateway not available, or the record could not be signed
+          description: 模型或閘道無法使用，或紀錄無法簽署
           content:
             application/json:
               schema:
@@ -475,7 +472,7 @@ components:
           format: binary
           contentMediaType: application/octet-stream
           title: File
-          description: PDF, PNG, JPEG, TIFF, WebP or BMP
+          description: PDF、PNG、JPEG、TIFF、WebP 或 BMP
         model:
           type: string
           enum:
@@ -496,14 +493,13 @@ components:
             - kv
           - type: 'null'
           title: Task
-          description: 'Omitted: text, or markdown when fields or stamps are asked for. apple-vision and auto-ocr
-            read text only; kv needs hybrid-ocr or sikadeer-ocr'
+          description: 省略時為 text，要求欄位或蓋章檢查時為 markdown。apple-vision 與 auto-ocr 只讀文字；kv 需要 hybrid-ocr 或 sikadeer-ocr
         dpi:
           type: integer
           maximum: 300.0
           minimum: 72.0
           title: Dpi
-          description: Resolution PDF pages are rendered at
+          description: PDF 頁面的渲染解析度
           default: 200
         pages:
           anyOf:
@@ -511,22 +507,21 @@ components:
             maxLength: 1000
           - type: 'null'
           title: Pages
-          description: 'Pages to read, such as "1-3,5"; omitted: all. The same as page_range'
+          description: 要讀的頁面，例如 "1-3,5"；省略時全部。同 page_range
         page_range:
           anyOf:
           - type: string
             maxLength: 1000
           - type: 'null'
           title: Page Range
-          description: Pages to read, counted from 1, such as "1-3,5"; the same field as on /v1/ocr
+          description: 要讀的頁面，從 1 起算，例如 "1-3,5"；與 /v1/ocr 的欄位相同
         document_annotation_format:
           anyOf:
           - type: string
             maxLength: 65536
           - type: 'null'
           title: Document Annotation Format
-          description: A JSON Schema of the fields wanted, as on /v1/ocr; the result in format document.v1 has them
-            in document_annotation
+          description: 要擷取欄位的 JSON Schema，同 /v1/ocr；format=document.v1 的結果中放在 document_annotation
         stamp_fields:
           anyOf:
           - items:
@@ -534,8 +529,7 @@ components:
             type: array
           - type: 'null'
           title: Stamp Fields
-          description: Labels of places that should carry a red or blue stamp; repeated, or with commas between
-            them
+          description: 應蓋紅章或藍章位置的標籤；可重複給，或以逗號分隔
         redact_entities:
           anyOf:
           - items:
@@ -543,32 +537,32 @@ components:
             type: array
           - type: 'null'
           title: Redact Entities
-          description: Kinds of personal data to find; repeated, or with commas between them
+          description: 要找的個資種類；可重複給，或以逗號分隔
         banned_chars:
           anyOf:
           - type: string
           - type: 'null'
           title: Banned Chars
-          description: Characters no reader may write; pp-ocr and hybrid-ocr only
+          description: 任何讀取器都不得寫出的字元；僅 pp-ocr 與 hybrid-ocr
         char_boxes:
           anyOf:
           - type: boolean
           - type: 'null'
           title: Char Boxes
-          description: Add lines[].chars; pp-ocr and hybrid-ocr only
+          description: 加上 lines[].chars；僅 pp-ocr 與 hybrid-ocr
         dewarp:
           anyOf:
           - type: boolean
           - type: 'null'
           title: Dewarp
-          description: false reads a photographed page as it was sent
+          description: false 時，拍照的頁面照原樣讀取
         metadata:
           anyOf:
           - type: string
             maxLength: 16384
           - type: 'null'
           title: Metadata
-          description: A JSON object of up to 16 strings, given back with the document and its webhooks
+          description: 最多 16 個字串的 JSON 物件，隨文件與其 webhook 回傳
       type: object
       required:
       - file
@@ -589,7 +583,7 @@ components:
           anyOf:
           - $ref: '#/components/schemas/DeletionRecord'
           - type: 'null'
-          description: Null when it could not be signed now; fetch it later
+          description: 目前無法簽署時為 null；稍後再取
       type: object
       required:
       - id
@@ -602,15 +596,15 @@ components:
         statement:
           type: string
           title: Statement
-          description: 'The signed text, itself JSON: parse it after checking the signature'
+          description: 被簽署的文字，本身是 JSON：先驗簽再解析
         signature:
           type: string
           title: Signature
-          description: SSH signature over the statement, namespace deletion-record
+          description: 對 statement 的 SSH 簽章，namespace 為 deletion-record
         key_id:
           type: string
           title: Key Id
-          description: Fingerprint of the public key that verifies it
+          description: 驗證用公鑰的指紋
       type: object
       required:
       - statement
@@ -662,13 +656,13 @@ components:
             type: string
           type: object
           title: Metadata
-          description: What the caller sent with the upload
+          description: 呼叫端隨上傳送來的內容
         pages:
           $ref: '#/components/schemas/PageCount'
         review_lines:
           type: integer
           title: Review Lines
-          description: Lines, or for sikadeer-ocr places, a person still has to check
+          description: 仍需人工核對的行數（sikadeer-ocr 為處數）
         error:
           anyOf:
           - type: string
@@ -683,7 +677,7 @@ components:
         expires_at:
           type: integer
           title: Expires At
-          description: Unix time after which the job and its results are deleted
+          description: 超過此 Unix 時間後，工作與結果會刪除
         page_status:
           items:
             $ref: '#/components/schemas/PageStatus'
@@ -728,7 +722,7 @@ components:
           - type: string
           - type: 'null'
           title: Last Id
-          description: Give it as `after` for the next page
+          description: 取下一頁時放在 `after`
         has_more:
           type: boolean
           title: Has More
@@ -784,16 +778,15 @@ components:
           - type: string
           - type: 'null'
           title: Error
-          description: Set when the document failed; the pages that were read are still here
+          description: 文件失敗時設定；已讀到的頁面仍在
         pages:
           items:
             additionalProperties: true
             type: object
           type: array
           title: Pages
-          description: 'Per page: page, status, error, text, lines and what the engine adds. A page that was read
-            has model_versions: each model that read it and the SHA-256 prefix of its weights, null when that could
-            not be told'
+          description: 逐頁：page、status、error、text、lines，以及引擎加上的內容。讀到的頁面有 model_versions：讀過它的每個模型與其權重的 SHA-256 前綴，無法得知時為
+            null
         review:
           items:
             $ref: '#/components/schemas/ReviewLine'
@@ -856,13 +849,13 @@ components:
             type: string
           type: object
           title: Metadata
-          description: What the caller sent with the upload
+          description: 呼叫端隨上傳送來的內容
         pages:
           $ref: '#/components/schemas/PageCount'
         review_lines:
           type: integer
           title: Review Lines
-          description: Lines, or for sikadeer-ocr places, a person still has to check
+          description: 仍需人工核對的行數（sikadeer-ocr 為處數）
         error:
           anyOf:
           - type: string
@@ -877,7 +870,7 @@ components:
         expires_at:
           type: integer
           title: Expires At
-          description: Unix time after which the job and its results are deleted
+          description: 超過此 Unix 時間後，工作與結果會刪除
       type: object
       required:
       - id
@@ -911,27 +904,27 @@ components:
         type:
           type: string
           title: Type
-          description: rate_limit_error for 429, else invalid_request_error or, from 500 on, server_error
+          description: 429 為 rate_limit_error，其餘為 invalid_request_error，500 以上為 server_error
         param:
           anyOf:
           - type: string
           - type: 'null'
           title: Param
-          description: The field at fault, when the gateway names one
+          description: 出錯的欄位（閘道有指明時）
         code:
           type: string
           title: Code
-          description: Does not change between releases; branch on it, not on the message
+          description: 跨版本不變；請依它判斷，不要依訊息
         retryable:
           type: boolean
           title: Retryable
-          description: Whether the same request can work later
+          description: 同一請求之後能否成功
         retry_after:
           anyOf:
           - type: integer
           - type: 'null'
           title: Retry After
-          description: Seconds, the same as Retry-After, which every retryable error has
+          description: 秒數，同 Retry-After；每個可重試的錯誤都有
       type: object
       required:
       - message
@@ -948,7 +941,7 @@ components:
           - type: integer
           - type: 'null'
           title: Total
-          description: Unknown until the file has been opened
+          description: 檔案開啟前未知
         completed:
           type: integer
           title: Completed
@@ -1000,7 +993,7 @@ components:
         text:
           type: string
           title: Text
-          description: The line, or the surroundings, with the uncertain part as ⟦a|b⟧
+          description: 該行或其周圍文字，不確定處寫成 ⟦a|b⟧
         bbox:
           anyOf:
           - items:
@@ -1008,7 +1001,7 @@ components:
             type: array
           - type: 'null'
           title: Bbox
-          description: Null for results of sikadeer-ocr, which have no line boxes
+          description: sikadeer-ocr 的結果沒有行框，為 null
       type: object
       required:
       - page
@@ -1019,5 +1012,5 @@ components:
   securitySchemes:
     HTTPBearer:
       type: http
-      description: A virtual key of the gateway
+      description: 閘道的虛擬金鑰
       scheme: bearer

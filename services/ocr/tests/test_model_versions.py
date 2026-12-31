@@ -1,6 +1,6 @@
-"""model_versions of a result: the weights that read the page, taken from the files that were loaded.
+"""結果中的 model_versions：讀該頁的權重，取自實際載入的檔案。
 
-The model folders are made up here, as a fine-tuned one would be, and the ONNX sessions are stand-ins.
+模型資料夾在此虛構（如同微調版本的樣子），ONNX session 為替身。
 
     uv run --project services/ocr python -m unittest discover -s services/ocr/tests
 """
@@ -30,7 +30,7 @@ from pipeline.versions import version_of  # noqa: E402
 from recognizers import ppocr_v6_reader, sikadeer_flash_reader  # noqa: E402
 from recognizers.base import LineRead  # noqa: E402
 
-# what each made up model file holds, and so what its version has to be
+# 每個虛構模型檔的內容，因此也決定其版本必須是什麼
 FILES = {"ppocr/det/inference.onnx": b"det", "ppocr/rec/inference.onnx": b"rec",
          "orientation/inference.onnx": b"orientation", "flash/onnx/flash.int8.onnx": b"flash",
          "structure/layout/inference.onnx": b"layout", "structure/table/inference.onnx": b"table"}
@@ -50,7 +50,7 @@ BOTH = {**PPOCR, "sikadeer_flash": version(b"flash")}
 
 
 class Session:
-    """A model that finds nothing on any page."""
+    """在任何頁面上都找不到東西的模型。"""
 
     def __init__(self, model, threads):
         self.model = pathlib.Path(model).parent.name
@@ -105,7 +105,7 @@ class Models(unittest.IsolatedAsyncioTestCase):
         path.write_bytes(content)
 
     def full_model(self, content: bytes = b"full"):
-        """A stand-in for the loaded full model, its version taken from a file as the real reader takes it."""
+        """已載入 full 模型的替身，版本如同真正讀取器一樣取自檔案。"""
         self.write("full/model.safetensors", content)
         reader = types.SimpleNamespace(version=version_of(self.folder / "full" / "model.safetensors"),
                                        read=lambda pixels, task: {"text": "字", "stop": "eos"},
@@ -132,7 +132,7 @@ class Models(unittest.IsolatedAsyncioTestCase):
 
     def test_a_file_that_cannot_be_read_has_no_version(self):
         self.assertIsNone(version_of(self.folder / "nothing"))
-        self.assertIsNone(version_of(self.folder))  # a folder
+        self.assertIsNone(version_of(self.folder))  # 一個資料夾
 
     def test_layout_and_table_models_are_added(self):
         _, result = jobs.pp_ocr(IMAGE)
@@ -176,10 +176,10 @@ class Models(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(content)["model_versions"], PPOCR)
 
     def disputed_line(self) -> None:
-        """One Chinese line on which the two readers disagree, so that it goes to the decoder."""
+        """兩個讀取器意見不一的一行中文，因而送給解碼器。"""
         box = np.array([[4, 4], [60, 4], [60, 20], [4, 20]], np.float32)
         page = Image.new("RGB", (128, 128), "white")
-        page.paste("black", (10, 8, 50, 16))  # a box with nothing in it is dropped unread
+        page.paste("black", (10, 8, 50, 16))  # 沒有任何東西的框不讀即丟棄
         page.save(self.folder / "page.png")
         for target, name, stub in (
                 (detector.TextDetector, "__call__", lambda detect, image: [box]),

@@ -1,4 +1,4 @@
-"""The memory limits of the de-identification service: the budget for request bodies, and a limit for the workers."""
+"""去識別化服務的記憶體上限：請求本文的總預算，以及工作行程的上限。"""
 import json
 import pathlib
 import sys
@@ -18,7 +18,7 @@ ASKED = json.dumps({"model": "no-such-model", "messages": []}).encode()
 
 
 class Large:
-    """A request that takes nearly the whole budget of the test below."""
+    """佔去下方測試幾乎全部預算的請求。"""
 
     headers = {"content-length": str(worker.MAX_BODY - 10)}
 
@@ -27,7 +27,7 @@ class Large:
 
 
 async def post(*parts: bytes) -> tuple[int, dict[str, str], Any, int]:
-    """POST a chat completion to the app in parts -> (status, headers, body, parts left unread)."""
+    """將 chat completion 分段 POST 給 app -> (狀態碼, 標頭, 本文, 尚未讀取的段數)。"""
     sent: list[Any] = []
     left = [{"type": "http.request", "body": part, "more_body": number < len(parts)}
             for number, part in enumerate(parts, start=1)]
@@ -56,7 +56,7 @@ class MemoryLimits(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((status, body["error"]["type"], left), (429, "rate_limit_error", 0))
             self.assertGreaterEqual(int(headers["retry-after"]), 1)
             self.assertIn("request bodies", body["error"]["message"])
-            self.assertEqual((await post(ASKED))[0], 404)  # there is room again: the model name is looked at
+            self.assertEqual((await post(ASKED))[0], 404)  # 又有空間了：開始檢查模型名稱
             self.assertEqual((await post(b"{}"))[0], 422)
         self.assertEqual(bodies.used(), 0)
 

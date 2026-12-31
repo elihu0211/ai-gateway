@@ -1,13 +1,11 @@
-"""One process owns the CoreML sessions, and the worker processes send it what they have prepared.
+"""由一個行程持有 CoreML session，worker 行程把準備好的資料送給它。
 
-Core ML keeps GPU memory for every session a process builds, gigabytes of it, so a session of every shape in every
-worker does not fit a small Mac. The workers keep the decoding, the pre- and post-processing and their CPU sessions;
-this process builds each shape once. Line requests that are already waiting for a width are read in the same runs;
-nothing waits for more of them to arrive.
+Core ML 為行程建立的每個 session 保留 GPU 記憶體（數 GB），因此每個 worker 都建每種形狀的 session 在小 Mac 上放不下。
+worker 保留解碼、前後處理與各自的 CPU session；本行程每個形狀建一次。已在等同一寬度的行請求合併執行；不會為了湊更多而等
+待。
 
-The arrays go through shared memory, one segment for each worker: a page is 38 MB of floats, which takes over 100 ms
-to pass through a socket. The messages beside them are small and go through a Unix socket that only processes with the
-key of the service can open. Whatever goes wrong here, a worker reads the input with its CPU session.
+陣列經由共享記憶體傳遞，每個 worker 一個區段：一頁是 38 MB 的浮點數，經 socket 傳送要超過 100 ms。旁邊的訊息很小，經由只
+有持有服務金鑰的行程能開啟的 Unix socket 傳送。此處出任何問題，worker 就用自己的 CPU session 讀該輸入。
 """
 from __future__ import annotations
 
@@ -31,45 +29,45 @@ from config import Config, Coreml
 from pipeline import fixed_shapes
 from pipeline.fixed_shapes import FixedShapes, Shape, smallest
 
-SOCKET = "OCR_INFERENCE_SOCKET"  # set by a service that runs an inference process; its workers inherit it
-READY_WAIT = 600  # a first start compiles every shape, minutes on a cold cache
-REPLY_WAIT = 120  # a run takes under a second; this one is not coming back
-MERGE_LINES = 64  # lines of waiting requests that are read together
+SOCKET = "OCR_INFERENCE_SOCKET"  # 由執行推論行程的服務設定；其 worker 繼承
+READY_WAIT = 600  # 首次啟動編譯每個形狀，冷快取時需數分鐘
+REPLY_WAIT = 120  # 一次執行不到一秒；這一個不會回來了
+MERGE_LINES = 64  # 等待中請求合併讀取的行數
 
 
 def key() -> bytes:
-    """The key of the socket. Processes spawned by the service inherit it, and nothing else knows it."""
+    """socket 的金鑰。服務衍生的行程繼承它，其他人不知道。"""
     return bytes(multiprocessing.current_process().authkey)
 
 
-# the inference process
+# 推論行程
 
 
 class _Request:
-    """One call of a worker: `op` is run (a tensor of a built shape) or read (lines, with the classes banned). The
-    server itself adds `close` behind the last call of a worker that has gone."""
+    """worker 的一次呼叫：`op` 為 run（已建形狀的張量）或 read（行，附禁用類別）。伺服器本身會在已消失 worker 的最後一次呼
+    叫之後加上 `close`。"""
 
     def __init__(self, op: str, kind: str, array: np.ndarray, extra: tuple[Any, ...], peer: "_Peer") -> None:
         self.op, self.kind, self.array, self.extra, self.peer = op, kind, array, extra, peer
 
 
 class _Peer:
-    """A connected worker and the segment its arrays are in."""
+    """已連線的 worker，以及其陣列所在的區段。"""
 
     def __init__(self, connection: Connection) -> None:
         self.connection = connection
         self.segment: shared_memory.SharedMemory | None = None
-        self.lane: _Lane | None = None  # where its last request went
+        self.lane: _Lane | None = None  # 其上一個請求送到哪裡
 
     def view(self, name: str, shape: Shape) -> np.ndarray:
         if self.segment is None or self.segment.name != name:
             self.close()
-            # the worker unlinks the name once it knows we have it, and keeps track of it until then
+            # worker 得知我們拿到後即 unlink 名稱，在此之前持續追蹤
             self.segment = shared_memory.SharedMemory(name, track=False)
         return np.ndarray(shape, np.float32, buffer=self.segment.buf)
 
     def reply(self, arrays: Sequence[np.ndarray]) -> None:
-        """Put the answer where the input was, which has been read by now."""
+        """把答案放回輸入所在處，輸入此時已讀完。"""
         assert self.segment is not None
         places, offset = [], 0
         for array in arrays:
@@ -81,19 +79,18 @@ class _Peer:
     def send(self, message: object) -> None:
         try:
             self.connection.send(message)
-        except OSError:  # the worker is gone
+        except OSError:  # worker 已消失
             pass
 
     def close(self) -> None:
-        """Unmap the segment. An array over it does not stop this, and reading one afterwards ends the process: only
-        when no request of this worker is waiting or being run."""
+        """取消區段映射。其上的陣列不會阻止此操作，事後讀取會終止行程：僅在此 worker 沒有請求等待或執行中時呼叫。"""
         if self.segment is not None:
             self.segment.close()
             self.segment = None
 
 
 class _Lane:
-    """The requests one thread answers, in the order they came."""
+    """一個執行緒回答的請求，依到達順序。"""
 
     def __init__(self) -> None:
         self.requests: collections.deque[_Request] = collections.deque()
@@ -102,7 +99,7 @@ class _Lane:
 
 
 class FlashGpu:
-    """SikaDeer-Flash-OCR (vision encoder + CTC head) on the Apple GPU in BF16 via PyTorch MPS."""
+    """在 Apple GPU 上以 PyTorch MPS 用 BF16 執行 SikaDeer-Flash-OCR（視覺 encoder + CTC head）。"""
 
     def __init__(self, folder: Path, full_folder: Path | None, vocab_size: int) -> None:
         import torch
@@ -118,7 +115,7 @@ class FlashGpu:
 
     def read_together(self, groups: Sequence[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
                       ) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
-        """Run one or more Flash batches in a single MPS forward pass, applying each request's own banned mask."""
+        """以單次 MPS forward pass 執行一或多個 Flash 批次，各請求套用自己的禁用遮罩。"""
         import torch
 
         if len(groups) == 1:
@@ -128,7 +125,7 @@ class FlashGpu:
             max_h = max(g[0].shape[2] for g in groups)
             max_w = max(g[0].shape[3] for g in groups)
             total = sum(g[0].shape[0] for g in groups)
-            tensors_np = np.ones((total, 3, max_h, max_w), np.float32)  # white padding, matching to_tensor()
+            tensors_np = np.ones((total, 3, max_h, max_w), np.float32)  # 白色補白，與 to_tensor() 一致
             offset = 0
             for tensor, _, _, _ in groups:
                 b, _, h, w = tensor.shape
@@ -163,7 +160,7 @@ class FlashGpu:
 
 
 def build_flash_from(folder: Path, full_folder: Path | None, vocab_size: int) -> FlashGpu | None:
-    """Load SikaDeer-Flash onto MPS BF16 if available and weights exist; otherwise None."""
+    """可用且權重存在時把 SikaDeer-Flash 以 BF16 載入 MPS；否則為 None。"""
     try:
         import torch
 
@@ -174,13 +171,13 @@ def build_flash_from(folder: Path, full_folder: Path | None, vocab_size: int) ->
         if not has_own and not has_full:
             return None
         return FlashGpu(folder, full_folder, vocab_size)
-    except Exception as error:  # workers keep their CPU ONNX session
+    except Exception as error:  # worker 保留其 CPU ONNX session
         print(f"inference: flash on GPU disabled: {error}", flush=True)
         return None
 
 
 def build_flash(config: Config) -> FlashGpu | None:
-    """Build SikaDeer-Flash on MPS BF16 from config, or None when unavailable."""
+    """依設定在 MPS 上以 BF16 建立 SikaDeer-Flash；無法使用時為 None。"""
     import json
 
     charset = config.models.sikadeer / "charset.json"
@@ -195,13 +192,12 @@ def build_flash(config: Config) -> FlashGpu | None:
 
 
 class _Server:
-    """A thread for each session, so that runs of different shapes overlap: with one thread for all of them the same
-    pages take about 15 % longer (measured on an M5 Max)."""
+    """每個 session 一個執行緒，使不同形狀的執行能重疊：若全部共用一個執行緒，相同頁面約慢 15 %（M5 Max 實測）。"""
 
     def __init__(self, gpu: dict[str, FixedShapes], flash: Any = None) -> None:
         self.gpu = gpu
         self.flash = flash
-        self.lanes: dict[object, _Lane] = {None: _Lane()}  # None: for what has no session
+        self.lanes: dict[object, _Lane] = {None: _Lane()}  # None：沒有 session 的項目
         self.ready = threading.Event()
         self.reads = self.merged = 0
 
@@ -210,12 +206,12 @@ class _Server:
             try:
                 connection = listener.accept()
             except (OSError, EOFError, multiprocessing.AuthenticationError):
-                time.sleep(0.1)  # a worker that died while it connected, or an error that stays and must not take a core
+                time.sleep(0.1)  # 連線途中死掉的 worker，或持續發生且不得佔用核心的錯誤
                 continue
             threading.Thread(target=self.receive, args=(_Peer(connection),), daemon=True).start()
 
     def receive(self, peer: _Peer) -> None:
-        """One thread for each worker. A worker waits for its answer, so it has one request here at a time."""
+        """每個 worker 一個執行緒。worker 會等答案，因此同時只有一個請求在此。"""
         self.ready.wait()
         try:
             shapes: dict[str, list[Shape]] = {kind: sorted(gpu.sessions) for kind, gpu in self.gpu.items()}
@@ -227,11 +223,11 @@ class _Server:
                 self.put(_Request(op, kind, peer.view(name, shape), tuple(extra), peer))
         except (EOFError, OSError):
             pass
-        finally:  # a worker that was killed may have a request waiting: the thread that reads it closes the segment
+        finally:  # 被終止的 worker 可能有請求在等：讀它的執行緒會關閉區段
             self.put(_Request("close", "", np.empty(0, np.float32), (), peer))
 
     def lane(self, request: _Request) -> _Lane:
-        """A worker has one request here at a time, so what closes its segment only has to follow the last one."""
+        """worker 同時只有一個請求在此，因此關閉其區段者只需排在最後一個之後。"""
         if request.op == "close":
             return request.peer.lane or self.lanes[None]
         if request.op == "flash":
@@ -249,7 +245,7 @@ class _Server:
         return gpu.fit((1, *request.array.shape[1:])) if gpu else None
 
     def take(self, lane: _Lane) -> list[_Request]:
-        """The next request, and for lines / Flash the waiting ones that fit together."""
+        """下一個請求；對行／Flash 則包含可合併的等待中請求。"""
         with lane.arrived:
             while not lane.requests:
                 lane.arrived.wait()
@@ -282,12 +278,12 @@ class _Server:
             return group
 
     def answer(self, group: list[_Request]) -> None:
-        """Answer the requests of `group`, taking each out once it is answered: a worker that had a second answer, an
-        error after its result, would take the one after for the answer to its next call."""
+        """回答 `group` 的請求，回答一個即移出一個：收到第二個答案（結果之後又收到錯誤）的 worker，會把後者當成下一次呼叫的
+        答案。"""
         if group[0].op == "close":
             peer = group.pop().peer
             peer.close()
-            peer.connection.close()  # one that is still there, because its request could not be received, stops waiting
+            peer.connection.close()  # 仍在那裡者（因其請求無法接收）停止等待
             return
         if group[0].op == "flash":
             if self.flash is None:
@@ -322,7 +318,7 @@ class _Server:
             print(f"inference: {self.reads} requests for lines, {self.merged} of them read with another", flush=True)
 
     def start(self) -> None:
-        """Answer what arrives, from now on."""
+        """從現在起回答抵達的內容。"""
         self.lanes.update({(kind, shape): _Lane() for kind, gpu in self.gpu.items() for shape in gpu.sessions})
         if self.flash is not None:
             self.lanes["flash"] = _Lane()
@@ -337,14 +333,14 @@ class _Server:
             lane.busy_since = time.monotonic()
             try:
                 self.answer(group)
-            except Exception as error:  # the workers read it on the CPU
+            except Exception as error:  # worker 在 CPU 上讀取
                 print(f"inference: {kind} failed: {error}", flush=True)
                 for request in group:
                     request.peer.send(("error", str(error)))
             lane.busy_since = None
 
     def watch(self, limit: float) -> None:
-        """A Core ML call that never returns would stop every worker: exit, and the service starts a new process."""
+        """永不返回的 Core ML 呼叫會卡住所有 worker：結束行程，由服務啟動新的。"""
         while True:
             time.sleep(5)
             for lane in list(self.lanes.values()):
@@ -355,8 +351,8 @@ class _Server:
 
 
 def build(config: Config) -> dict[str, FixedShapes]:
-    """The GPU sessions of the detector and of reader A, one for each shape."""
-    from pipeline.detector import cpu_session  # the detector imports this module
+    """偵測器與讀取器 A 的 GPU session，每個形狀一個。"""
+    from pipeline.detector import cpu_session  # 偵測器匯入本模組
 
     options, ppocr = config.coreml, config.models.ppocr
     wanted: dict[str, tuple[int, list[Shape]]] = {
@@ -374,14 +370,14 @@ def build(config: Config) -> dict[str, FixedShapes]:
 
 
 def serve(address: str, config: Config) -> None:
-    """The inference process."""
+    """推論行程。"""
     parent = multiprocessing.parent_process()
-    if parent is not None:  # it must not outlive a service that was killed
+    if parent is not None:  # 不得在服務被終止後還存活
         threading.Thread(target=lambda: (parent.join(), os._exit(1)), daemon=True).start()
-    Path(address).unlink(missing_ok=True)  # left by the process this one replaces
+    Path(address).unlink(missing_ok=True)  # 由本行程所取代的行程遺留
     server = _Server({})
     with Listener(address, family="AF_UNIX", backlog=64, authkey=key()) as listener:
-        # workers may connect while the shapes are compiled; they are answered when that is done
+        # 編譯形狀期間 worker 可能連線；完成後回應
         threading.Thread(target=server.accept, args=(listener,), daemon=True).start()
         server.gpu = build(config)
         server.flash = build_flash(config)
@@ -390,11 +386,11 @@ def serve(address: str, config: Config) -> None:
 
 
 class InferenceProcess:
-    """Starts the inference process, starts it again when it dies, and stops it with the service."""
+    """啟動推論行程，其死亡時重新啟動，並隨服務停止。"""
 
     def __init__(self, config: Config) -> None:
         self.config = config
-        self.folder = tempfile.mkdtemp(prefix="ocr-")  # only this user can enter it
+        self.folder = tempfile.mkdtemp(prefix="ocr-")  # 只有此使用者能進入
         self.address = os.path.join(self.folder, "inference")
         os.environ[SOCKET] = self.address
         self.closing = threading.Event()
@@ -414,7 +410,7 @@ class InferenceProcess:
             self.process.join()
             if self.closing.is_set():
                 return
-            # one that dies as soon as it starts is not started again and again without a pause
+            # 一啟動就死掉的行程不會毫無間隔地一再重啟
             delay = 1.0 if time.monotonic() - started > 300 else min(60.0, delay * 2)
             print(f"inference process exited ({self.process.exitcode}), starting another in {delay:.0f} s", flush=True)
             if self.closing.wait(delay):
@@ -432,22 +428,22 @@ class InferenceProcess:
         shutil.rmtree(self.folder, ignore_errors=True)
 
 
-# the workers
+# worker
 
 
 class Link:
-    """The connection of one worker process to the inference process, and its shared memory."""
+    """一個 worker 行程到推論行程的連線及其共享記憶體。"""
 
     def __init__(self, address: str) -> None:
         self.address = address
-        self.lock = threading.RLock()  # the detector and reader A run in different threads
+        self.lock = threading.RLock()  # 偵測器與讀取器 A 在不同執行緒中執行
         self.connection: Connection | None = None
         self.shapes: dict[str, list[Shape]] | None = None
         self.segment: shared_memory.SharedMemory | None = None
-        self.named = False  # does the segment still have a name?
+        self.named = False  # 區段還有名稱嗎？
 
     def built(self, wait: float = 0) -> dict[str, list[Shape]] | None:
-        """The shapes the inference process has built, or None while it is not there. Waits up to `wait` seconds."""
+        """推論行程已建立的形狀，不在時為 None。最多等 `wait` 秒。"""
         if self.shapes is not None:
             return self.shapes
         deadline = time.monotonic() + wait
@@ -456,7 +452,7 @@ class Link:
                 while self.connection is None:
                     try:
                         self.connection = Client(self.address, family="AF_UNIX", authkey=key())
-                    except (FileNotFoundError, ConnectionRefusedError):  # not listening yet
+                    except (FileNotFoundError, ConnectionRefusedError):  # 尚未開始監聽
                         if time.monotonic() >= deadline:
                             return None
                         time.sleep(0.1)
@@ -469,7 +465,7 @@ class Link:
             return self.shapes
 
     def call(self, op: str, kind: str, array: np.ndarray, *extra: object) -> list[np.ndarray] | None:
-        """Send float32 `array`; the arrays of the answer, or None when there is none."""
+        """送出 float32 `array`；回傳答案的陣列，沒有時為 None。"""
         with self.lock:
             if self.built() is None:
                 return None
@@ -481,7 +477,7 @@ class Link:
                 if not self.connection.poll(REPLY_WAIT):
                     raise TimeoutError(f"no answer in {REPLY_WAIT} s")
                 status, value = self.connection.recv()
-                self._unname()  # both ends hold it now: nothing is left behind, whichever of them is killed
+                self._unname()  # 雙方都持有它了：任一方被終止都不留下任何東西
                 if status != "ok":
                     print(f"inference: {kind} {array.shape} goes to the CPU: {value}", flush=True)
                     return None
@@ -514,11 +510,11 @@ class Link:
         if self.connection is not None:
             self.connection.close()
         self.connection = self.shapes = None
-        self._release()  # a new process could not open a segment without a name
+        self._release()  # 新行程無法開啟沒有名稱的區段
 
 
 class Remote:
-    """What a worker holds in place of its own `FixedShapes`, with the same `fit`, `run` and `read`."""
+    """worker 持有以代替自己的 `FixedShapes`，有相同的 `fit`、`run` 與 `read`。"""
 
     def __init__(self, link: Link, kind: str, cpu: onnxruntime.InferenceSession) -> None:
         self.link, self.kind, self.cpu = link, kind, cpu
@@ -543,7 +539,7 @@ class Remote:
 
 
 class RemoteFlash:
-    """Worker-side handle to the SikaDeer-Flash MPS model held by the inference process."""
+    """worker 端指向推論行程所持 SikaDeer-Flash MPS 模型的 handle。"""
 
     def __init__(self, link: Link) -> None:
         self.link = link
@@ -562,8 +558,8 @@ _links: dict[str, Link] = {}
 
 def flash_on_gpu(folder: Path, full_folder: Path | None, vocab_size: int,
                  options: Coreml | None) -> FlashGpu | RemoteFlash | None:
-    """What runs SikaDeer-Flash on the Apple GPU: in a service, its inference process (`RemoteFlash`); in a standalone
-    script, a local `FlashGpu`. None when disabled or unavailable."""
+    """在 Apple GPU 上執行 SikaDeer-Flash 的對象：服務中為其推論行程（`RemoteFlash`）；獨立指令稿中為本機 `FlashGpu`。停用
+    或無法使用時為 None。"""
     if options is None or not options.enabled:
         return None
     address = os.environ.get(SOCKET)
@@ -576,13 +572,13 @@ def flash_on_gpu(folder: Path, full_folder: Path | None, vocab_size: int,
 
 def on_gpu(model: Path, cpu: onnxruntime.InferenceSession, shapes: Sequence[Shape],
            options: Coreml) -> FixedShapes | Remote | None:
-    """What does this model's work on the GPU: in a service, its inference process (`Remote`); in a script or a tool
-    that has none, sessions of its own. None where the CPU does all of it, see `fixed_shapes.on_gpu`."""
+    """在 GPU 上做此模型工作的對象：服務中為其推論行程（`Remote`）；沒有推論行程的指令稿或工具則用自己的 session。全部由
+    CPU 處理時為 None，見 `fixed_shapes.on_gpu`。"""
     address = os.environ.get(SOCKET)
     if not address:
         return fixed_shapes.on_gpu(model, cpu, shapes, options)
     if not options.enabled or not shapes:
         return None
     link = _links.setdefault(address, Link(address))
-    link.built(READY_WAIT)  # the pool reports itself ready when the GPU is
-    return Remote(link, model.parent.name, cpu)  # the models are in det/ and rec/
+    link.built(READY_WAIT)  # GPU 就緒時，該池才回報自己就緒
+    return Remote(link, model.parent.name, cpu)  # 模型在 det/ 與 rec/

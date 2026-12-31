@@ -1,4 +1,4 @@
-"""Which image formats the OCR service opens: those scans come in, and none of Pillow's other parsers."""
+"""OCR 服務開啟哪些影像格式：掃描件會出現的那些，不含 Pillow 的其他解析器。"""
 import base64
 import io
 import pathlib
@@ -32,7 +32,7 @@ def opened(raw):
 
 class ImageFormats(unittest.TestCase):
     def test_scans_and_photos_are_read(self):
-        for format in (*FORMATS, "MPO"):  # MPO: the JPEG with a second picture in it that phones write
+        for format in (*FORMATS, "MPO"):  # MPO：手機寫出的、內含第二張圖片的 JPEG
             self.assertEqual(opened(saved(format)), (20, 10), format)
 
     def test_other_formats_are_refused_and_the_answer_names_those_that_are_read(self):
@@ -49,7 +49,7 @@ class ImageFormats(unittest.TestCase):
         self.assertEqual(media_type(b"\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00"), "image/heic")
 
     def test_what_is_not_base64_is_refused(self):
-        for payload in ("AAA", "A*A=", "\u00e9"):  # Python has another exception for text that is not ASCII
+        for payload in ("AAA", "A*A=", "\u00e9"):  # 非 ASCII 文字時 Python 會丟另一種例外
             with self.assertRaises(Rejected, msg=payload) as caught, vision.open_image(f"data:image/png;base64,{payload}"):
                 pass
             self.assertEqual(caught.exception.status, 400)

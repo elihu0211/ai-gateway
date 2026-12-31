@@ -1,12 +1,9 @@
-"""A PDF to page pictures and back.
+"""PDF 轉頁面圖片再轉回。
 
-The PDF that comes out is made of the painted pictures alone. The text layer of the original, its form fields,
-annotations, attachments and document information are not in it, so nothing hides under a black box and nothing
-else is carried over either. Pages are built one at a time and merged at the end, so a long document is never
-held as decoded pictures all at once.
+輸出的 PDF 只由塗過的圖片組成。原檔的文字層、表單欄位、註解、附件與文件資訊都不在裡面，所以黑框下沒有東西
+可藏，其他東西也不會帶過去。頁面逐一建立、最後合併，長文件不會同時以解碼後的圖片全部保留在記憶體。
 
-The PDF of the caller is parsed in a sandboxed process of its own (aigw/pdf.py); only pictures painted here are
-turned into a PDF in this one.
+呼叫端的 PDF 在它自己的沙箱程序中解析（aigw/pdf.py）；只有本程序中塗過的圖片在這裡轉成 PDF。
 """
 from __future__ import annotations
 
@@ -21,7 +18,7 @@ from PIL import Image
 
 
 class PdfRefused(ValueError):
-    """This PDF cannot be taken. `status` is the HTTP status that tells the caller why."""
+    """無法接收這個 PDF。`status` 是告訴呼叫端原因的 HTTP 狀態碼。"""
 
     def __init__(self, status: int, message: str):
         super().__init__(message)
@@ -29,17 +26,16 @@ class PdfRefused(ValueError):
 
 
 def is_pdf(raw: bytes) -> bool:
-    """By content, not by what the caller says it is."""
+    """依內容判斷，不看呼叫端的宣稱。"""
     return raw.startswith(b"%PDF-")
 
 
 @contextmanager
 def open_pages(raw: bytes, dpi: int, max_pages: int, max_pixels: int):
-    """Yield (page count, an iterator of the pages as RGB pictures rendered at `dpi`).
+    """產出（頁數, 以 `dpi` 渲染成 RGB 圖片的頁面迭代器）。
 
-    The count and the size of every page are checked before the first page is rendered, so that a PDF that
-    would be refused is refused before any of it is read. A page that is too large is refused, not shrunk:
-    the pictures and the PDF built from them must keep the size of the pages."""
+    在渲染第一頁之前檢查頁數與每頁尺寸，讓會被拒絕的 PDF 在讀任何內容前就被拒絕。過大的頁面拒絕而非縮小：
+    圖片與由它們組成的 PDF 必須保持頁面尺寸。"""
     try:
         document = sandbox.Document(raw, max_pixels=max_pixels)
     except sandbox.Unreadable as error:
@@ -53,7 +49,7 @@ def open_pages(raw: bytes, dpi: int, max_pages: int, max_pixels: int):
         scale = dpi / 72
         for number in range(count):
             try:
-                width, height = document.size(number)  # in points, 72 to the inch
+                width, height = document.size(number)  # 單位為點，每英寸 72 點
             except sandbox.Unreadable as error:
                 raise PdfRefused(400, f"cannot read page {number + 1} of the PDF") from error
             if math.ceil(width * scale) * math.ceil(height * scale) > max_pixels:
@@ -71,15 +67,14 @@ def open_pages(raw: bytes, dpi: int, max_pages: int, max_pixels: int):
 
 
 def page_pdf(image: Image.Image, dpi: int) -> bytes:
-    """A PDF of one page holding this picture, as large on paper as the page it was rendered from."""
+    """裝這張圖片的單頁 PDF，紙張大小與渲染來源頁面相同。"""
     out = io.BytesIO()
     image.convert("RGB").save(out, "PDF", resolution=dpi, quality=95)
     return out.getvalue()
 
 
 def merge(pages: list[bytes]) -> bytes:
-    """One PDF from single-page PDFs. Built by pdfium from the pages alone: the document information that
-    the single pages carry is left behind."""
+    """由多個單頁 PDF 組成一個 PDF。pdfium 只用頁面建立：單頁帶的文件資訊不保留。"""
     merged = pypdfium2.PdfDocument.new()
     try:
         for data in pages:

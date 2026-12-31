@@ -1,4 +1,4 @@
-"""Smoke test for services/mlx-ocr. Checks every model whose weights are present; skips cleanly in CI."""
+"""services/mlx-ocr 的冒煙測試。檢查權重存在的每個模型；在 CI 中乾淨地略過。"""
 import base64
 import json
 import pathlib

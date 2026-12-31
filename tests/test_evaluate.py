@@ -1,4 +1,4 @@
-"""evaluate.py --quality: what is printed of pages and their quality. Numbers only."""
+"""evaluate.py --quality：頁面及其品質印出什麼。只有數字。"""
 import pathlib
 import sys
 import unittest

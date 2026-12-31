@@ -1,4 +1,4 @@
-"""Client of the OCR interface of macos-ai-gateway."""
+"""macos-ai-gateway 的 OCR 介面用戶端。"""
 from aigw_client.ocr import (Char, Document, DocumentLine, GatewayError, InvalidResponse, Line, OcrClient, Page,
                              RateLimited, Reading, Redaction, Region, Rejected, Unauthorized, Unavailable, Untrusted)
 

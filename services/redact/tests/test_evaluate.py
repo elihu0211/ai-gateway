@@ -1,4 +1,4 @@
-"""The recall measurement: the data it invents passes the checks of the rules, and a value counts only when whole."""
+"""召回率量測：它杜撰的資料能通過各規則的檢查，而且只有完整的值才算數。"""
 import pathlib
 import random
 import sys
@@ -17,7 +17,7 @@ class Invented(unittest.TestCase):
         rng = random.Random(0)
         for index in range(50):
             for kind, case, label, value in evaluate.fields(rng, index):
-                if case != "label" or kind == "address":  # an address is found on the page, not by a pattern alone
+                if case != "label" or kind == "address":  # 地址是在頁面上找出來的，不是單靠樣式
                     continue
                 line = f"{label}：{value}"
                 found = {line[hit.start:hit.end] for hit in redaction.find(line, redaction.ENTITIES)}

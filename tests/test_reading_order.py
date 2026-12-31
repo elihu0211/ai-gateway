@@ -1,5 +1,5 @@
-"""The order detected lines are given back in (services/ocr/src/pipeline/layout.py): rows, or one column of text
-after the other where a page is set in columns, and one document after the other where two lie side by side.
+"""偵測到的行以什麼順序交回（services/ocr/src/pipeline/layout.py）：橫列，或在分欄頁面上一欄接一欄，兩份文件並排時一
+份接一份。
 
     uv run --locked --project services/ocr python -m unittest discover -s tests
 """
@@ -20,7 +20,7 @@ def line(name, x0, y0, width, text=PROSE):
 
 
 def column(name, x0, count=4, width=400, top=100, text=PROSE, pitch=30):
-    """Lines `pitch` apart, each as wide as the column but the last, which ends its paragraph."""
+    """行距 `pitch` 的各行，除最後一行結束段落外都與欄同寬。"""
     return [line(f"{name}{i}", x0, top + pitch * i, width if i < count - 1 else width // 2, text) for i in range(count)]
 
 
@@ -51,10 +51,10 @@ class Columns(unittest.TestCase):
 
 
 class Rows(unittest.TestCase):
-    """What only looks like columns is read row by row, as it was."""
+    """只是看起來像分欄的內容照舊逐列讀。"""
 
     def test_lines_that_reach_into_each_other_are_still_one_under_the_other(self):
-        """Close-set and a little aslant, the box of a line holds the middle of the next one."""
+        """排得緊又略斜時，一行的框包含下一行的中點。"""
         page = [{"name": f"r{i}", "text": PROSE, "bbox": [40 - 10 * i, 100 + 22 * i, 640, 145 + 22 * i]} for i in range(4)]
         self.assertEqual(names(page), "r0 r1 r2 r3")
 
@@ -109,7 +109,7 @@ class Rows(unittest.TestCase):
 
 
 def receipt(name, x0, top, pitch, items, width=380):
-    """A shop's name in the middle, items on the left with their amounts on the right, a total."""
+    """中間是店名，左側品項、右側金額，以及總計。"""
     return [line(f"{name}shop", x0 + width / 2 - 60, top, 120, "a shop"),
             *(part for i in range(1, items + 1) for part in (
                 line(f"{name}{i}", x0, top + pitch * i, 130, "an item"),
@@ -118,14 +118,14 @@ def receipt(name, x0, top, pitch, items, width=380):
 
 
 def page(name, x0, top=100, pitch=30, count=20, width=600):
-    """Running text with a heading, the short ends of its paragraphs and a page number."""
+    """帶標題的連續文字、各段的短結尾與頁碼。"""
     return [line(f"{name}head", x0, top, 150, "a heading"),
             *(line(f"{name}{i}", x0, top + pitch * i, width if i % 7 else 200) for i in range(1, count)),
             line(f"{name}no", x0 + width / 2, top + pitch * (count + 2), 20, "12")]
 
 
 def columns_of(name, x0, count=8):
-    """Vertical writing, its first line on the right."""
+    """直排文字，第一行在右側。"""
     return [{"name": f"{name}{count - 1 - i}", "text": "答人生為什麼這問題", "bbox": [x0 + 60 * i, 100, x0 + 60 * i + 40, 900]}
             for i in range(count)]
 
@@ -135,7 +135,7 @@ def whole(lines, tables=()):
 
 
 class SideBySide(unittest.TestCase):
-    """Two documents on one image are read as each would be alone, one after the other."""
+    """一張影像上的兩份文件，各自照單獨時的讀法，一份接一份。"""
 
     def assert_apart(self, *documents, tables=()):
         together = [line for document in documents for line in document]
@@ -194,7 +194,7 @@ class SideBySide(unittest.TestCase):
             line(f"k{i}", 0, 113 + 80 * i, 300, "a label"), line(f"v{i}", 900, 100 + 80 * i, 400), line(f"w{i}", 900, 127 + 80 * i, 250))])
 
     def test_a_form_photographed_aslant(self):
-        """Its rows run 2 degrees down to the right: beyond the gap they are more than a line lower."""
+        """它的列向右下傾 2 度：間隙另一側低了超過一行。"""
         lines = []
         for i in range(12):
             for name, x, width in ((f"k{i}", 0, 200), (f"v{i}", 1200, 300)):

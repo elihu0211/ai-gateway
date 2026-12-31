@@ -1,5 +1,5 @@
-"""`document.v1`: one structure for what was read on a page and for what was painted out of it, see
-docs/zh-TW/document-format.md. Built from the results the services already make; standard library only."""
+"""`document.v1`：頁面上讀到什麼、塗掉什麼，都用同一個結構表示，見 docs/zh-TW/document-format.md。
+由各服務本來就會產生的結果組成；只用標準函式庫。"""
 from __future__ import annotations
 
 import base64
@@ -11,10 +11,10 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 SCHEMA = "document.v1"
-# A line read with less confidence than this is for a person to check. Measured on pp-ocr, see "Low confidence" in
-# docs/zh-TW/ocr-evaluation.md. Apple Vision has a scale of its own (0.3, 0.5, 1) and is left out.
+# 信心值低於此值的行要由人看過。以 pp-ocr 量得，見 docs/zh-TW/ocr-evaluation.md 的
+# 「Low confidence」。Apple Vision 有自己的尺度（0.3、0.5、1），不適用。
 LOW_CONFIDENCE = 0.5
-_WITH_LIMIT = ("pp-ocr", "hybrid-ocr", "auto-ocr")  # the lines of auto-ocr are those pp-ocr read
+_WITH_LIMIT = ("pp-ocr", "hybrid-ocr", "auto-ocr")  # auto-ocr 的行就是 pp-ocr 讀到的行
 _MARK = re.compile(r"⟦([^⟦⟧|]*)\|([^⟦⟧]*)⟧")
 
 
@@ -43,7 +43,7 @@ def _page(number: int, width: int, height: int, **extra: Any) -> dict[str, Any]:
 
 
 def _inside(box: Sequence[float], region: Sequence[float]) -> float:
-    """The share of `box` that lies in `region`."""
+    """`box` 落在 `region` 內的比例。"""
     across = min(box[2], region[2]) - max(box[0], region[0])
     down = min(box[3], region[3]) - max(box[1], region[1])
     area = (box[2] - box[0]) * (box[3] - box[1])
@@ -51,12 +51,12 @@ def _inside(box: Sequence[float], region: Sequence[float]) -> float:
 
 
 def _sheet(part: Mapping[str, Any]) -> dict[str, int]:
-    """Which sheet something is on, where sheets of paper lie on one another."""
+    """紙張互相疊放時，某個東西在哪一張上。"""
     return {"sheet": part["sheet"]} if part.get("sheet") else {}
 
 
 def _reason(line: Mapping[str, Any]) -> str:
-    """Why a person has to look at a line. What covers it comes first: no reader can know what is underneath."""
+    """某一行為什麼要由人看過。蓋住它的東西排第一：沒有任何讀取器能知道底下是什麼。"""
     if line.get("stamp") == "over":
         return "under_stamp"
     if line.get("cut_off"):
@@ -66,12 +66,12 @@ def _reason(line: Mapping[str, Any]) -> str:
 
 def _blocks(at: int, regions: Sequence[Mapping[str, Any]],
             lines: Sequence[Mapping[str, Any]], found: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """`found`: the same lines as the engine gave them."""
+    """`found`：引擎給出的同一批行。"""
     blocks: list[dict[str, Any]] = [{"id": f"p{at}-b{number}", "type": region["type"], "bbox": region["bbox"],
                                      "line_ids": [], "html": region.get("html"), **_sheet(region)}
                                     for number, region in enumerate(regions, 1)]
     for line, read in zip(lines, found):
-        # a note lies over a block of its sheet, and an upper sheet over one of the lowest: the place alone does not tell
+        # 便條壓在所在紙張的區塊上，上層紙張壓在最底層紙張的區塊上：單看位置分不出來
         shares = [_inside(line["bbox"], block["bbox"])
                   if (block["type"] == "note") == bool(read.get("note")) and _sheet(block) == _sheet(line) else 0.0
                   for block in blocks]
@@ -81,8 +81,8 @@ def _blocks(at: int, regions: Sequence[Mapping[str, Any]],
 
 
 def _fields(text: str, width: int, height: int, turned: bool) -> list[dict[str, Any]] | None:
-    """The fields of `task=kv`, None when the model's output cannot be taken apart. Their boxes run from 0 to 999 on
-    the upright page, so a turned page has none here."""
+    """`task=kv` 的欄位；模型輸出無法拆解時為 None。框的座標是轉正後頁面上的 0 到 999，因此被旋轉的頁面
+    在這裡沒有框。"""
     try:
         found: list[Mapping[str, Any]] = json.loads(text)["fields"]
         out: list[dict[str, Any]] = []
@@ -102,11 +102,10 @@ def _fields(text: str, width: int, height: int, turned: bool) -> list[dict[str, 
 def ocr(results: Sequence[Mapping[str, Any]], kind: str, data: bytes, task: str,
         numbers: Sequence[int] | None = None, count: int | None = None,
         stamp_fields: Sequence[str] = (), redact_entities: Sequence[str] = ()) -> dict[str, Any]:
-    """The readings of the pages of one file, each as the `json_object` content of the chat endpoint -> a document.
-    `numbers` and `count`: which pages of the file they are, and how many it has; omitted: all of them.
-    `stamp_fields`: the places that were looked at for a stamp; with any, the document has `stamps` and `stamp_checks`.
-    `redact_entities`: the kinds of personal data that were looked for; with any, the document names them, so that no
-    `redactions` means none were found."""
+    """一個檔案各頁的讀取結果（每頁即 chat 端點的 `json_object` 內容）-> 一份文件。
+    `numbers` 與 `count`：是檔案的哪幾頁、檔案共幾頁；省略表示全部。
+    `stamp_fields`：要檢查是否蓋章的位置；有任何一個時，文件就有 `stamps` 與 `stamp_checks`。
+    `redact_entities`：要找的個資種類；有任何一個時，文件會列出它們，所以沒有 `redactions` 代表一個都沒找到。"""
     numbers = numbers or range(1, len(results) + 1)
     read = [_read_page(at, result, task) for at, result in zip(numbers, results)]
     warnings = [entry for _, _, noted in read for entry in noted]
@@ -118,13 +117,13 @@ def ocr(results: Sequence[Mapping[str, Any]], kind: str, data: bytes, task: str,
 
 def _asked_for(numbers: Sequence[int], results: Sequence[Mapping[str, Any]], stamp_fields: Sequence[str],
                redact_entities: Sequence[str]) -> dict[str, Any]:
-    """What a document has for the stamps and the personal data that were looked for, warnings among it."""
+    """文件中針對所要求的蓋章與個資檢查放了什麼，包含相關警告。"""
     found: dict[str, Any] = _stamps(numbers, results, stamp_fields) if stamp_fields else {}
     if redact_entities:
         found["redact_entities"] = list(dict.fromkeys(redact_entities))
         found["redactions"] = [{"page": at, **place} for at, result in zip(numbers, results)
                                for place in result["redactions"]]
-        # by the rules only: the model that knows the other names and addresses is not asked here
+        # 只用規則判斷：認得其他姓名與地址的模型不會在這裡呼叫
         found["warnings"] = [{"page": at, "code": code}
                              for kind, code in (("name", "names_unchecked"), ("address", "addresses_unchecked"))
                              if kind in redact_entities for at in numbers]
@@ -132,8 +131,8 @@ def _asked_for(numbers: Sequence[int], results: Sequence[Mapping[str, Any]], sta
 
 
 def _stamps(numbers: Sequence[int], results: Sequence[Mapping[str, Any]], fields: Sequence[str]) -> dict[str, Any]:
-    """Every stamp found, and one check for each field. A label found in several places, also on several pages, stands
-    for all of them: the check is that of the first one without a stamp."""
+    """找到的每一枚章，以及每個欄位各一筆檢查。同一標籤出現在多處（也可能跨頁）時，一筆代表全部：
+    取第一個沒蓋章的那一處。"""
     found = [{"id": f"p{at}-s{number}", "page": at, "bbox": stamp["bbox"], "color": stamp["color"],
               "confidence": None}
              for at, result in zip(numbers, results) for number, stamp in enumerate(result.get("stamps", []), 1)]
@@ -155,14 +154,14 @@ def _stamps(numbers: Sequence[int], results: Sequence[Mapping[str, Any]], fields
 
 
 def _doubtful(engine: str | None, read: Mapping[str, Any]) -> bool:
-    """Whether the confidence of a line or a field alone is reason enough to have it checked."""
+    """單憑一行或一個欄位的信心值，是否就足以要求檢查。"""
     confidence = read.get("confidence")
     return engine in _WITH_LIMIT and confidence is not None and confidence < LOW_CONFIDENCE
 
 
 def _read_page(at: int, result: Mapping[str, Any],
                task: str) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
-    """(the page, its review entries, its warnings)"""
+    """（頁面、它的覆核項目、它的警告）"""
     width, height = result["width"], result["height"]
     read: Sequence[Mapping[str, Any]] = result.get("lines", [])
     lines: list[dict[str, Any]] = []
@@ -170,7 +169,7 @@ def _read_page(at: int, result: Mapping[str, Any],
     for number, line in enumerate(read, 1):
         disputed = line.get("status") == "review" or "contradicted" in line
         doubtful = not disputed and _doubtful(result.get("engine"), line)
-        # how the two readers compare: pp-ocr has one, and gives a line under a stamp the status `review` all the same
+        # 兩個讀取器比對的結果：pp-ocr 只有一個讀取器，仍會給章下的行 `review` 狀態
         status = line.get("status") if "readings" in line else None
         lines.append({"id": f"p{at}-l{number}", "text": line["text"], "confidence": line.get("confidence"),
                       "status": status, "review": disputed or doubtful, "bbox": line["bbox"],
@@ -184,11 +183,11 @@ def _read_page(at: int, result: Mapping[str, Any],
         elif doubtful:
             review.append({"page": at, "line_id": f"p{at}-l{number}", "reason": "low_confidence", "alternatives": []})
     content: str = result["text"]
-    if result.get("routed_to") == "paddleocr-vl":  # auto-ocr: the vision model's text stands for the page, not the lines
+    if result.get("routed_to") == "paddleocr-vl":  # auto-ocr：代表整頁的是視覺模型的文字，不是各行
         text = content
     elif "lines" in result:
         text = "\n".join(line["text"] for line in lines)
-    else:  # the full model: no lines, and its doubts are marks in the text
+    else:  # 完整模型：沒有行，它的疑點以標記寫在文字裡
         text = _MARK.sub(r"\1", content)
         review += [{"page": at, "line_id": None, "reason": "readers_disagree",
                     "alternatives": [{"text": found[1], "source": None}, {"text": found[2], "source": None}]}
@@ -199,9 +198,9 @@ def _read_page(at: int, result: Mapping[str, Any],
         warnings.append({"page": at, "code": f"decoder_{result['decoder']}"})
     if result.get("routed_to") == "paddleocr-vl":
         warnings.append({"page": at, "code": "vision_model_text"})
-    elif str(result.get("route_reason", "")).startswith("fallback:"):  # judged hard, and the vision model did not answer
+    elif str(result.get("route_reason", "")).startswith("fallback:"):  # 被判定為困難，而視覺模型沒有回答
         warnings.append({"page": at, "code": "vision_model_failed"})
-    # markdown and json bring theirs along; kv has them in its text
+    # markdown 與 json 會帶著自己的內容；kv 的內容在它的文字裡
     fields = _fields(content, width, height, bool(result.get("rotation"))) if task == "kv" else [
         {**field, "review": field["review"] or _doubtful(result.get("engine"), field)} for field in result.get("fields", [])]
     if fields is None:
@@ -216,13 +215,13 @@ def _read_page(at: int, result: Mapping[str, Any],
 
 
 def of_job(job: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """A finished job of the documents API and its stored pages -> a document. A page that failed has no size."""
+    """文件 API 一件已完成的工作與它存下的頁面 -> 一份文件。失敗的頁面沒有尺寸。"""
     pages: list[dict[str, Any]] = []
     review: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
     for row in rows:
         if row["status"] == "completed" and row["result"]:
-            # a stored page does not say which engine read it; the job does
+            # 存下的頁面沒記是哪個引擎讀的；工作紀錄有記
             read = {"engine": job["model"], **json.loads(row["result"])}
             page, doubts, noted = _read_page(row["number"], read, job["task"])
             review += doubts
@@ -246,7 +245,7 @@ def of_job(job: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> dict[st
 
 
 def redacted(result: Mapping[str, Any], uri: str) -> dict[str, Any]:
-    """The answer of the de-identification service -> a document. Places only: nothing that was read is in it."""
+    """去識別化服務的回應 -> 一份文件。只有位置：讀到的內容一概不在裡面。"""
     reports: list[Mapping[str, Any]] = result["pages"] or [{"page": 1, "width": result["width"],
                                                             "height": result["height"], "review": result["review"],
                                                             "truncated": result["truncated"],

@@ -1,6 +1,6 @@
-"""A file sent to a service: as multipart/form-data, or inline in JSON as a base64 data URI.
+"""送給服務的檔案：multipart/form-data，或以 base64 data URI 內嵌在 JSON 中。
 
-Takes headers and the ASGI scope, not a Request: lib/ is type-checked against another environment's Starlette.
+接收的是標頭與 ASGI scope，不是 Request：lib/ 是用另一個環境的 Starlette 做型別檢查。
 """
 from __future__ import annotations
 
@@ -19,8 +19,8 @@ def is_multipart(headers: Mapping[str, str]) -> bool:
 
 async def read_form(scope: MutableMapping[str, Any], body: bytes,
                     lists: Sequence[str] = ()) -> tuple[dict[str, object], bytes]:
-    """A multipart body, already read within the size limit -> (the other fields, the bytes of `file`).
-    A field named in `lists` may be repeated, or given once with commas between its values."""
+    """multipart 主體（已在大小限制內讀完）->（其他欄位, `file` 的位元組）。
+    `lists` 列出的欄位可重複給，或只給一次、值以逗號分隔。"""
     async def replay() -> dict[str, object]:
         return {"type": "http.request", "body": body, "more_body": False}
 
@@ -45,5 +45,5 @@ def decode_uri(uri: str) -> bytes:
         raise HTTPException(400, "file must be an inline data:...;base64, URI, or a multipart upload")
     try:
         return base64.b64decode(payload, validate=True)
-    except ValueError as error:  # binascii.Error is one; text that is not ASCII raises another
+    except ValueError as error:  # binascii.Error 是其中一種；非 ASCII 的文字會引發另一種
         raise HTTPException(400, f"cannot decode file: {error}") from error

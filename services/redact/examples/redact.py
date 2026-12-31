@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
-"""Paint the personal data out of an image or a PDF with the gateway's `redact` model. Standard library only.
+"""用閘道的 `redact` 模型，把影像或 PDF 中的個資塗掉。只用標準函式庫。
 
     export OCR_API_KEY=sk-...
     python3 services/redact/examples/redact.py scan.png scan.redacted.png
     python3 services/redact/examples/redact.py scan.png scan.redacted.png --visual seal,faces,barcodes
     python3 services/redact/examples/redact.py contract.pdf contract.redacted.pdf
-    python3 services/redact/examples/redact.py scan.png --dry-run     # only report what would be painted
+    python3 services/redact/examples/redact.py scan.png --dry-run     # 只回報會塗掉什麼
 
-For a gateway whose certificate comes from an authority of your own, give the root with --ca-file: it is then the
-only one trusted.
-A PDF comes back as a new PDF of pictures: its text layer and metadata are gone. The page goes to your own
-gateway and nowhere else. The report names the kinds and the number of boxes,
-never the values. Rules cannot find what has no label or format, such as a bare name or a street address, and
-the reading can miss a line: a page that matters still needs a person's eyes on the result.
+閘道憑證若由你自己的憑證機構簽發，用 --ca-file 指定根憑證：此時只信任它。
+PDF 回傳的是由圖片組成的新 PDF：文字層與中繼資料都不在了。頁面只送到你自己的閘道，不會到別處。報告只列
+種類與框的數量，絕不列出值。規則找不到沒有標籤或格式的東西，例如單獨的姓名或街道地址，讀取也可能漏掉一行：
+重要的頁面仍需要人看過結果。
 """
-from __future__ import annotations  # also runs on the Python 3.9 that ships with macOS
+from __future__ import annotations  # 在 macOS 內建的 Python 3.9 上也能執行
 
 import argparse
 import base64
@@ -32,7 +30,7 @@ from typing import Any
 
 def ask(url: str, key: str, body: dict[str, Any], ca_file: str | None = None, client_cert: str | None = None,
         client_key: str | None = None) -> dict[str, Any]:
-    """The JSON document of the answer. A full queue (429) is waited out as long as the service asks."""
+    """回應的 JSON 文件。佇列已滿（429）時，依服務要求的時間等待。"""
     request = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", json.dumps(body).encode(),
                                      {"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
     context = ssl.create_default_context(cafile=ca_file) if ca_file or client_cert else None
@@ -50,7 +48,7 @@ def ask(url: str, key: str, body: dict[str, Any], ca_file: str | None = None, cl
             cause = error.reason if isinstance(error, urllib.error.URLError) else error
             if isinstance(cause, ssl.SSLCertVerificationError):
                 sys.exit(f"not redacted, nothing sent: the certificate did not verify: {cause.verify_message}")
-            # TLS 1.3 refuses a client certificate after the handshake, so this may come outside of URLError
+            # TLS 1.3 在交握後才拒絕用戶端憑證，所以這可能不在 URLError 內發生
             alert = str(getattr(cause, "reason", ""))
             if "ALERT" in alert and ("CERTIFICATE" in alert or "UNKNOWN_CA" in alert):
                 sys.exit("not redacted: the gateway did not accept the client certificate, or none was given: "

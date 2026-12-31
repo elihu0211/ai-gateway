@@ -1,10 +1,10 @@
-"""PDFs are parsed in a process of their own.
+"""PDF 在獨立的程序中解析。
 
-PDFium reads files that callers made, and pypdfium2 says itself not to give it untrusted ones outside a sandbox.
-So the worker that has a PDF starts one process for it (pdfchild.py). That process closes itself into a sandbox
-before it sees the file: it cannot read other files, write, connect, start anything or look at other processes.
-It is given none of the service's environment, it is ended when it takes too long or too much memory, and what
-comes back from it is read as numbers and pixels, never as Python objects.
+PDFium 讀的是呼叫端製作的檔案，而 pypdfium2 自己就說不要在沙箱外把不受信任的檔案交給它。
+所以拿到 PDF 的 worker 會為它啟動一個程序（pdfchild.py）。該程序在看到檔案之前先把自己關進沙箱：
+不能讀其他檔案、不能寫入、不能連線、不能啟動任何東西，也不能查看其他程序。
+它拿不到服務的任何環境變數，耗時太久或占用太多記憶體就會被結束，從它傳回的東西只當數字與像素讀取，
+絕不當 Python 物件。
 """
 from __future__ import annotations
 
@@ -32,19 +32,19 @@ log = logging.getLogger("aigw.pdf")
 _DEFAULT_CHILD = str(Path(__file__).with_name("pdfchild.py"))
 CHILD = _DEFAULT_CHILD
 NATIVE_CHILD = Path(__file__).with_name("pdfchild-native")
-WATCH_EVERY = 0.05  # seconds between two looks at the memory of the parser; a bomb grows by megabytes in that time
+WATCH_EVERY = 0.05  # 兩次查看解析器記憶體之間的秒數；解壓縮炸彈在這段時間內會長大數 MB
 
 
 class Unreadable(Exception):
-    """PDFium cannot open the file, or cannot read that page. Asking again cannot help."""
+    """PDFium 打不開該檔案，或讀不了該頁。再問一次也沒用。"""
 
 
 class Stopped(WorkerFailed):
-    """The parser took too long or too much memory, or it died. The worker that asked is fine."""
+    """解析器耗時太久、占用太多記憶體，或已終止。發問的 worker 沒有問題。"""
 
 
 def _pdfium_lib() -> str | None:
-    """Locate the bundled libpdfium.dylib without importing pypdfium2."""
+    """不匯入 pypdfium2，找出隨附的 libpdfium.dylib。"""
     spec = importlib.util.find_spec("pypdfium2_raw")
     if spec is None or spec.origin is None:
         return None
@@ -53,14 +53,14 @@ def _pdfium_lib() -> str | None:
 
 
 class Document:
-    """An open PDF. `source` is its bytes, or the path of the file: the parser may then read that file alone.
+    """開啟中的 PDF。`source` 是它的位元組，或檔案路徑：此時解析器只能讀那一個檔案。
 
-    No picture of much more than `max_pixels` is taken from the parser, whatever it announces.
+    不論解析器宣稱什麼，都不會向它取遠大於 `max_pixels` 的影像。
     """
 
     def __init__(self, source: bytes | str, limits: Pdf | None = None, max_pixels: int = 50_000_000) -> None:
         self.limits = limits or load(Pdf)
-        self.largest = 2 * max_pixels + 1_000_000  # a page is rounded up to whole pixels, a narrow one by much
+        self.largest = 2 * max_pixels + 1_000_000  # 頁面會進位成整數像素，窄頁進位的幅度很大
         self.received = bytearray()
         file = [source] if isinstance(source, str) else []
         env = {"HOME": os.environ.get("HOME", "/")}
@@ -84,7 +84,7 @@ class Document:
             raise
 
     def size(self, number: int) -> tuple[float, float]:
-        """Width and height of a page in points, 72 to the inch. The first page is 0."""
+        """頁面的寬與高，單位為點（每英寸 72 點）。第一頁是 0。"""
         deadline = self._ask({"page": number})
         answer = self._answer(deadline)
         width, height = answer.get("width"), answer.get("height")
@@ -108,7 +108,7 @@ class Document:
         return Image.frombytes("RGB", (width, height), pixels)
 
     def close(self) -> None:
-        self.process.kill()  # it holds nothing that would have to be saved
+        self.process.kill()  # 它沒有任何需要儲存的東西
         self.process.wait()
         for pipe in (self.process.stdin, self.process.stdout):
             if pipe:
@@ -136,10 +136,10 @@ class Document:
             while rest:
                 rest = rest[os.write(self.process.stdin.fileno(), rest):]
         except BrokenPipeError:
-            return  # it is gone: what it said last, or that it says nothing more, tells why
+            return  # 它已經不在：它最後說的話，或它不再說話，會說明原因
 
     def _more(self, deadline: float) -> None:
-        """Take what the parser has sent, waiting for it no longer than the parser stays within its limits."""
+        """接收解析器送出的資料，等待時間以解析器仍在限制內為限。"""
         assert self.process.stdout
         memory = self.limits.pdf_max_memory_mb
         while True:

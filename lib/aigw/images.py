@@ -1,7 +1,7 @@
-"""The image formats the services take."""
+"""各服務接受的影像格式。"""
 
-# For Pillow's Image.open(formats=...). By itself it opens about 40 formats, most of which nobody scans to and each of
-# which is one more parser for a hostile file; EPS even starts Ghostscript when the machine has it.
+# 給 Pillow 的 Image.open(formats=...) 用。它預設會開約 40 種格式，其中大多沒有人拿來掃描，而每一種都是
+# 惡意檔案可以下手的一個解析器；機器上有 Ghostscript 時，EPS 甚至會啟動它。
 FORMATS = ("PNG", "JPEG", "TIFF", "WEBP", "BMP")
 HEIC_BRANDS = (b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1")
 NAMES = "PNG, JPEG, TIFF, WebP, BMP or HEIC"
@@ -12,7 +12,7 @@ DOCUMENT_TYPES = frozenset({
 
 
 def media_type(head: bytes) -> str | None:
-    """By content, not by file name or by what the caller claims."""
+    """依內容判斷，不看檔名，也不看呼叫端的宣稱。"""
     if head.startswith(b"%PDF-"):
         return "application/pdf"
     if head.startswith(b"\x89PNG\r\n\x1a\n"):

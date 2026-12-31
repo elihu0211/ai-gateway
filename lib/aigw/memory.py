@@ -1,23 +1,23 @@
-"""How much memory another process of this user takes, as macOS counts it."""
+"""本使用者的另一個程序占用多少記憶體，算法同 macOS。"""
 import ctypes
 
 MB = 1024 * 1024
 
-_system = ctypes.CDLL(None)  # libSystem, which every process has loaded; it holds libproc too
+_system = ctypes.CDLL(None)  # libSystem，每個程序都已載入；它也包含 libproc
 
 
 class _Usage(ctypes.Structure):
-    """`struct rusage_info_v0` of <sys/resource.h>."""
+    """<sys/resource.h> 的 `struct rusage_info_v0`。"""
 
     _fields_ = [("uuid", ctypes.c_uint8 * 16), ("before", ctypes.c_uint64 * 7),
                 ("phys_footprint", ctypes.c_uint64), ("after", ctypes.c_uint64 * 2)]
 
 
 def footprint(pid: int) -> int:
-    """The `phys_footprint` of a process in bytes, or 0 when it is gone.
+    """程序的 `phys_footprint`（位元組）；程序已不在時為 0。
 
-    Activity Monitor and `footprint` show the same number. Unlike the resident size it counts what the process
-    has allocated on the GPU, and what was compressed or swapped out.
+    「活動監視器」與 `footprint` 顯示的就是這個數字。和常駐大小不同，它計入程序在 GPU 上配置的記憶體，以及
+    被壓縮或換出的部分。
     """
     usage = _Usage()
     if _system.proc_pid_rusage(ctypes.c_int(pid), ctypes.c_int(0), ctypes.byref(usage)) != 0:
@@ -26,7 +26,7 @@ def footprint(pid: int) -> int:
 
 
 def memory_pressure_level() -> int:
-    """Return macOS VM pressure level: 1=normal, 2=warn, 4=critical (1 on non-macOS or error)."""
+    """回傳 macOS 的虛擬記憶體壓力等級：1=正常，2=警告，4=嚴重（非 macOS 或出錯時為 1）。"""
     level = ctypes.c_int(1)
     size = ctypes.c_size_t(ctypes.sizeof(level))
     try:

@@ -1,9 +1,8 @@
-"""Load config/ocr_config.yaml, the one place with the defaults of the pipeline. A file named by OCR_CONFIG says
-only what is different. Relative paths start at the repository root.
+"""載入 config/ocr_config.yaml，流程預設值的唯一來源。OCR_CONFIG 指名的檔案只寫出不同之處。相對路徑從 repository 根目錄起算。
 
-    python config.py ppocr    print the folder of one model, as services/ocr/fetch.sh asks
+python config.py ppocr    印出某個模型的資料夾，供 services/ocr/fetch.sh 詢問
 
-Unknown keys are errors, so that a typo does not silently fall back to a default.
+未知的鍵視為錯誤，避免打錯字時默默退回預設值。
 """
 from __future__ import annotations
 
@@ -21,20 +20,20 @@ DEFAULT_PATH = Path(__file__).resolve().parents[1] / "config" / "ocr_config.yaml
 
 @dataclass(frozen=True)
 class Models:
-    """Model folders and the common-character list."""
+    """模型資料夾與常用字清單。"""
 
     ppocr: Path
     sikadeer: Path
     sikadeer_full: Path
     common_chars: Path
-    orientation: Path  # without it pages are read as they are
-    structure: Path  # layout/ and table/
-    dewarp: Path  # without it photographed pages are read as they are
+    orientation: Path  # 沒有它時，頁面照原樣讀取
+    structure: Path  # layout/ 與 table/
+    dewarp: Path  # 沒有它時，拍攝的頁面照原樣讀取
 
 
 @dataclass(frozen=True)
 class Cpu:
-    """Worker processes and threads. 0 workers means: decide from the number of performance cores."""
+    """worker 行程與執行緒。workers 為 0 代表：依效能核心數決定。"""
 
     fast_workers: int
     dual_workers: int
@@ -46,22 +45,22 @@ class Cpu:
 
 @dataclass(frozen=True)
 class Coreml:
-    """The text detector and PP-OCRv6 on the GPU of Apple silicon, through ONNX Runtime's CoreML provider.
+    """文字偵測器與 PP-OCRv6 在 Apple silicon 的 GPU 上，透過 ONNX Runtime 的 CoreML provider。
 
-    On by default (`OCR_COREML=false` forces CPU). Core ML keeps GPU buffers for every shape, so the defaults are few:
-    six widths with four lines a call and three page sizes. With eight lines and twelve page sizes a process took 21 GB.
-    A service builds them in one inference process (pipeline/inference.py); a script that has none builds its own.
+    預設開啟（`OCR_COREML=false` 強制使用 CPU）。Core ML 會為每個形狀保留 GPU 緩衝區，因此預設值很少：六個寬度（每次呼叫
+    四行）與三種頁面尺寸。八行與十二種頁面尺寸時，一個行程佔用 21 GB。服務在單一推論行程中建立它們
+    （pipeline/inference.py）；沒有推論行程的指令稿自行建立。
 
-    One session is built for each shape below, and an input is padded up to the smallest shape that holds it. The CPU
-    reads what fits none of them and everything when this is off or the provider is missing."""
+    下列每個形狀建立一個 session，輸入補白到能容納它的最小形狀。CPU 讀取任何形狀都放不下的內容；此功能關閉或缺少
+    provider 時，全部由 CPU 處理。"""
 
-    enabled: bool  # OCR_COREML overrides
-    cache_dir: str  # compiled models, from the repository root; deleting it only costs the rebuild
-    # widths of the recognition canvas; the height is recognizer.a_height
+    enabled: bool  # OCR_COREML 可覆寫
+    cache_dir: str  # 編譯後的模型，自 repository 根目錄起算；刪掉只是要重建
+    # 辨識畫布寬度；高度為 recognizer.a_height
     rec_widths: list[int]
-    rec_batch: int  # lines in one GPU call; recognizer.a_batch still sets how many the CPU takes
-    # [height, width] of detection inputs; one page sized shape alone takes about 2.7 GB
-    det_shapes: list[list[int]]  # none: the detector stays on the CPU
+    rec_batch: int  # 單次 GPU 呼叫的行數；CPU 處理多少仍由 recognizer.a_batch 設定
+    # 偵測輸入的 [height, width]；單一頁面尺寸的形狀就佔約 2.7 GB
+    det_shapes: list[list[int]]  # 無：偵測器留在 CPU
 
 
 @dataclass(frozen=True)
@@ -69,7 +68,7 @@ class Preprocess:
     max_side: int
     min_side: int
     full_range: bool
-    enlarge_below: int  # pixels; 0 = never
+    enlarge_below: int  # 像素；0 = 永不
     enlarge_to: int
     orientation: bool
     deskew: bool
@@ -84,7 +83,7 @@ class Preprocess:
 
 @dataclass(frozen=True)
 class Detector:
-    """None keeps the value shipped with the model (inference.yml)."""
+    """None 沿用模型出廠值（inference.yml）。"""
 
     max_side: int
     threshold: float | None
@@ -95,13 +94,13 @@ class Detector:
 @dataclass(frozen=True)
 class Recognizer:
     a_height: int
-    a_max_ratio: float  # wider lines are read in pieces
+    a_max_ratio: float  # 更寬的行分段讀取
     a_batch: int
-    b_height: int  # 0 keeps the crop's own height
+    b_height: int  # 0 保留裁切圖原本的高度
     b_max_ratio: float
     b_batch: int
     b_backend: str  # onnx (int8) | torch (fp32)
-    traditional_only: bool  # no reader writes Simplified forms; OCR_LANGUAGES overrides
+    traditional_only: bool  # 沒有任何讀取器寫出簡體字形；OCR_LANGUAGES 可覆寫
 
 
 @dataclass(frozen=True)
@@ -114,11 +113,11 @@ class Arbiter:
 
 @dataclass(frozen=True)
 class Full:
-    """The full SikaDeer-OCR: third reader for disputed lines, and the markdown / json / kv tasks."""
+    """完整版 SikaDeer-OCR：爭議行的第三個讀取器，以及 markdown / json / kv task。"""
 
-    escalate: bool  # False: no language model is used for the text task
+    escalate: bool  # False：text task 不使用語言模型
     device: str  # cpu | mps | auto
-    threads: int  # CPU threads when device is cpu
+    threads: int  # device 為 cpu 時的 CPU 執行緒數
 
 
 @dataclass(frozen=True)
@@ -144,7 +143,7 @@ def _section(kind: type[T], values: dict[str, Any], name: str) -> T:
 
 
 def wants_traditional_only(languages: str) -> bool:
-    """Traditional Chinese is asked for, and nothing that also writes with the Simplified forms."""
+    """要求的是繁體中文，且沒有任何也寫簡體字形的語言。"""
     codes = [code.strip().lower() for code in languages.split(",")]
     return any("hant" in c for c in codes) and not any("hans" in c or c.startswith("ja") for c in codes)
 
@@ -164,8 +163,8 @@ def _read(path: Path) -> dict[str, dict[str, Any]]:
 
 
 def load_config(path: str | os.PathLike[str] | None = None) -> Config:
-    """The shipped YAML file, then the one of OCR_CONFIG (or `path`), then the settings of this machine."""
-    # here, so that the classes above can be used without lib/ in the path
+    """出廠 YAML 檔，再來是 OCR_CONFIG（或 `path`）的檔案，最後是本機設定。"""
+    # 放在這裡，讓上方類別即使 lib/ 不在路徑中也能使用
     from aigw.settings import Ocr, load
 
     machine = load(Ocr)
@@ -182,7 +181,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
     data["cpu"].update({key: count for key, count in workers.items() if count is not None})
     if machine.ocr_coreml is not None:
         data["coreml"]["enabled"] = machine.ocr_coreml
-    if os.environ.get("OCR_LANGUAGES"):  # only when somebody set it: its default does not overrule the file
+    if os.environ.get("OCR_LANGUAGES"):  # 僅在有人設定時：其預設值不覆蓋檔案
         data["recognizer"]["traditional_only"] = wants_traditional_only(machine.ocr_languages)
     models = _section(Models, {key: ROOT / value for key, value in data["models"].items()}, "models")
     return Config(

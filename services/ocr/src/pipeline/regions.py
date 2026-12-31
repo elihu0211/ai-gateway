@@ -1,5 +1,4 @@
-"""The parts of a page that are read apart from one another: the sheet that everything lies on, the sheets on top of
-it, and the sticky notes. On a page without any of the last two all of this does nothing."""
+"""頁面上彼此分開讀取的部分：一切所在的底紙、其上的紙張，以及便利貼。沒有後兩者的頁面，這些全部不作用。"""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -10,7 +9,7 @@ import numpy as np
 
 from pipeline import notes, sheets
 
-NEAR = 0.35  # of the height of a line: closer than this to what covers its sheet, the line is cut off there
+NEAR = 0.35  # 行高比例：比此值更靠近覆蓋其紙張的東西，行在該處被截斷
 
 
 def _inside(polygon: np.ndarray, point: np.ndarray) -> bool:
@@ -19,12 +18,12 @@ def _inside(polygon: np.ndarray, point: np.ndarray) -> bool:
 
 @dataclass(frozen=True)
 class Regions:
-    upper: list[np.ndarray] = field(default_factory=list)  # the sheets on top, numbered from 2; 1 is the lowest
-    notes: list[np.ndarray] = field(default_factory=list)  # numbered from 1
+    upper: list[np.ndarray] = field(default_factory=list)  # 上層紙張，從 2 起編號；1 是最下層
+    notes: list[np.ndarray] = field(default_factory=list)  # 從 1 起編號
 
     @classmethod
     def of(cls, image: np.ndarray) -> Regions:
-        """On a straightened RGB page. A note is looked for first: its sides would pass for the edges of a sheet."""
+        """在扶正 RGB 頁面上。先找便利貼：其邊會被當成紙張邊緣。"""
         found = notes.find(image)
         return cls([sheets.corners(box) for box in sheets.find(sheets.without(image, found))], found)
 
@@ -32,11 +31,11 @@ class Regions:
         return bool(self.upper or self.notes)
 
     def lowest(self, image: np.ndarray) -> np.ndarray:
-        """The page without anything that lies on it."""
+        """去除壓在其上所有東西的頁面。"""
         return sheets.without(image, [*self.upper, *self.notes])
 
     def detect(self, image: np.ndarray, detector: Callable[[np.ndarray], list[np.ndarray]]) -> list[np.ndarray]:
-        """The lines of every part, looked for in that part alone, so that no line runs on from one into another."""
+        """各部分的行，只在該部分內尋找，使任何行不會跨到另一部分。"""
         if not self:
             return detector(image)
         found = detector(self.lowest(image))
@@ -49,24 +48,24 @@ class Regions:
                 piece = page[y0:y1, x0:x1].copy()
                 around = np.ones(piece.shape[:2], np.uint8)
                 cv2.fillConvexPoly(around, np.round(part - (x0, y0)).astype(np.int32), 0)
-                piece[around > 0] = np.median(piece[around == 0], axis=0).astype(np.uint8)  # what is beside a slanting note
+                piece[around > 0] = np.median(piece[around == 0], axis=0).astype(np.uint8)  # 傾斜便利貼旁的東西
                 found += [polygon + np.array([x0, y0], np.float32) for polygon in detector(np.ascontiguousarray(piece))
                           if _inside(part, polygon.mean(0) + (x0, y0))]
         return found
 
     def place(self, polygon: np.ndarray) -> tuple[int, int | None]:
-        """(the sheet a line is on, the note it is on or None)"""
+        """(行所在的紙張, 所在的便利貼或 None)"""
         middle = polygon.mean(0)
         sheet = next((at for at, part in enumerate(self.upper, 2) if _inside(part, middle)), 1)
         return sheet, next((at for at, part in enumerate(self.notes, 1) if _inside(part, middle)), None)
 
     def cut_off(self, polygon: np.ndarray) -> bool:
-        """Whether a line of the lowest sheet ends where something lies on it: the rest of it may be underneath."""
+        """最下層紙張的行是否結束在有東西壓住之處：其餘部分可能在下面。"""
         sheet, note = self.place(polygon)
         if note is not None or sheet > 1:
             return False
         sides = np.linalg.norm(polygon - np.roll(polygon, -1, axis=0), axis=1)
         near = NEAR * min(sides[0], sides[1])
-        frame = np.concatenate([polygon, (polygon + np.roll(polygon, -1, axis=0)) / 2])  # corners and middles of sides
+        frame = np.concatenate([polygon, (polygon + np.roll(polygon, -1, axis=0)) / 2])  # 角與各邊中點
         return any(cv2.pointPolygonTest(part.astype(np.float32), (float(x), float(y)), True) >= -near
                    for part in (*self.upper, *self.notes) for x, y in frame)

@@ -1,4 +1,4 @@
-"""PDF in, PDF out: pages rendered, read and painted in turn, and a new PDF built from the painted pictures alone.
+"""PDF 進、PDF 出：逐頁算繪、讀取、塗黑，再僅以塗好的圖片建立新的 PDF。
 
     uv run --project services/redact python -m unittest discover -s services/redact/tests
 """
@@ -26,7 +26,7 @@ from test_service import SECRET, Asked, FakeOcr, Inline, chat, page, request_of,
 
 
 def pdf_of(*sizes):
-    """A PDF of blank pages, one per (width, height), as large in points as in pixels."""
+    """由空白頁組成的 PDF，每個 (寬, 高) 一頁，點數大小等於像素大小。"""
     images = [Image.new("RGB", size, "white") for size in sizes]
     out = io.BytesIO()
     images[0].save(out, "PDF", save_all=True, append_images=images[1:], resolution=72)
@@ -34,7 +34,7 @@ def pdf_of(*sizes):
 
 
 def text_pdf(text=f"Secret {SECRET}", title="Confidential Title X"):
-    """A one page PDF, 300 x 100 points, with a real text layer, a title and an author, written by hand."""
+    """手寫的單頁 PDF，300 x 100 點，有真正的文字層、標題與作者。"""
     content = f"BT /F1 24 Tf 20 50 Td ({text}) Tj ET".encode()
     objects = [b"<< /Type /Catalog /Pages 2 0 R >>",
                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -85,7 +85,7 @@ class Pages(unittest.TestCase):
 
     def test_a_page_that_is_too_large_is_refused_and_not_shrunk(self):
         self.assertEqual(self.refused(pdf_of((400, 100), (1000, 1000)), max_pixels=500_000), 413)
-        self.assertEqual(self.refused(pdf_of((400, 100)), dpi=300, max_pixels=500_000), 413)  # large at this dpi
+        self.assertEqual(self.refused(pdf_of((400, 100)), dpi=300, max_pixels=500_000), 413)  # 在這個 dpi 下太大
 
     def test_the_size_is_checked_without_loading_a_page(self):
         raw = pdf_of((400, 100), (1000, 1000))
@@ -117,7 +117,7 @@ class TheNewPdf(unittest.TestCase):
     def test_nothing_of_the_original_travels_with_it(self):
         original = text_pdf()
         source = pypdfium2.PdfDocument(original)
-        self.assertIn(SECRET, source[0].get_textpage().get_text_range())  # the premise: there is a text layer
+        self.assertIn(SECRET, source[0].get_textpage().get_text_range())  # 前提：確實有文字層
         self.assertEqual(source.get_metadata_dict()["Title"], "Confidential Title X")
 
         rebuilt = self.build(original)
@@ -147,7 +147,7 @@ class TheJob(unittest.TestCase):
 
     def test_every_page_is_read_painted_and_put_back_in_order(self):
         result = jobs.run(self.job(pdf_of((400, 100), (400, 100))))
-        self.assertEqual(len(self.ocr.asked), 2)  # one reading per page
+        self.assertEqual(len(self.ocr.asked), 2)  # 每頁讀取一次
         self.assertEqual([f.get("page") for f in result["findings"]], [1, 2])
         self.assertEqual(result["counts"], {"tw_id": 2})
         self.assertEqual((result["image"], result["width"], result["height"], result["dpi"]), (None, None, None, 72))
@@ -185,7 +185,7 @@ class TheJob(unittest.TestCase):
         assert pages is not None
         self.assertEqual((result["dpi"], pages[0]["width"]), (144, 800))
         rebuilt = pypdfium2.PdfDocument(base64.b64decode(uri_of(result["pdf"]).partition(",")[2]))
-        self.assertEqual(rebuilt[0].get_size(), (400.0, 100.0))  # the page is as large on paper as it was
+        self.assertEqual(rebuilt[0].get_size(), (400.0, 100.0))  # 頁面在紙上的大小與原本相同
 
     def test_the_options_that_make_the_reading_apply_to_every_page(self):
         jobs.run(self.job(pdf_of((400, 100), (400, 100)), visual=("seal",)))
@@ -193,7 +193,7 @@ class TheJob(unittest.TestCase):
 
     def test_a_page_the_reading_does_not_fit_stops_the_whole_document(self):
         with self.assertRaises(Rejected) as caught:
-            jobs.run(self.job(pdf_of((400, 100), (300, 300))))  # the reading is of 400 x 100
+            jobs.run(self.job(pdf_of((400, 100), (300, 300))))  # 讀取結果是 400 x 100 頁面的
         self.assertEqual(caught.exception.status, 502)
 
     def test_a_pdf_that_is_refused_is_refused_before_anything_is_read(self):

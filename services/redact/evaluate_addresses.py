@@ -1,13 +1,12 @@
-"""Measure the addresses Apple's on-device model finds in text beside the rules, on invented sentences and forms.
+"""在虛構的句子與表單上，量測 Apple 裝置端模型在規則之外找到的地址。
 
-    scripts/setup.sh    # builds the helper
+    scripts/setup.sh    # 建置輔助程式
     uv run --locked --project services/redact python services/redact/evaluate_addresses.py
 
-Counted as painted: the characters of an address that the rules, or the rules and the model, would cover. The texts
-that hold no address have what is easily taken for one: a company, a station, a road, a date, a number of an order.
-It reads no picture; services/redact/evaluate.py measures the whole service on drawn pages. Run it again after an
-update of macOS, which may bring another model. The wording of the question was chosen on another set, so do not tune
-it against this one. All of it is made up; the numbers are not the accuracy on real paperwork.
+以「塗掉」計算：規則，或規則加模型，會蓋住的地址字元。不含地址的文字中放了容易被誤認為地址的東西：公司、
+車站、道路、日期、訂單編號。它不讀圖片；services/redact/evaluate.py 在繪製的頁面上量整個服務。macOS 更新可能
+換一個模型，更新後請重跑。問題的措辭是在另一組資料上選定的，所以不要拿這一組去調它。所有內容均為虛構；數字
+不是實際公文上的準確率。
 """
 from __future__ import annotations
 
@@ -25,9 +24,9 @@ from redaction.names import HELPER  # noqa: E402
 from redaction.plan import address_hits  # noqa: E402
 
 SEED = 20261230
-REPEATS = 5  # of every template that holds an address
+REPEATS = 5  # 所有含地址的範本
 
-# {n} a number; what each kind of address leaves out is what the rules look for
+# {n} 是數字；每種地址缺少的部分，正是規則所找的
 ADDRESSES = {
     "road": ["臺北市大安區和平東路二段{n}巷{n}號3樓之2", "台中市北屯區崇德路三段{n}號", "高雄市三民區建國一路{n}號8樓",
              "新北市三重區重新路{n}號"],
@@ -53,7 +52,7 @@ WITHOUT = [
 
 
 def texts() -> list[tuple[str, str, str]]:
-    """(kind, text, the address in it as it stands on one line; "" for none)"""
+    """（種類, 文字, 其中地址在單行上的樣子；沒有則為 ""）"""
     rng = random.Random(SEED)
     out: list[tuple[str, str, str]] = []
     for kind, templates in ADDRESSES.items():
@@ -63,14 +62,14 @@ def texts() -> list[tuple[str, str, str]]:
                 while "{n}" in address:
                     address = address.replace("{n}", str(rng.randint(2, 399)), 1)
                 out.append((kind, around.replace("{a}", address), address))
-                if kind != "english" and around.endswith("185"):  # and once more, broken over two lines
+                if kind != "english" and around.endswith("185"):  # 以及再一次，拆成兩行
                     cut = rng.randint(4, len(address) - 3)
                     out.append(("two lines", around.replace("{a}", address[:cut] + "\n" + address[cut:]), address))
     return out + [("none", text, "") for text in WITHOUT]
 
 
 def painted(text: str, addresses: tuple[str, ...]) -> set[int]:
-    """The characters that would be painted as an address; `addresses` are the model's."""
+    """會被當成地址塗掉的字元；`addresses` 是模型給的。"""
     lines = text.split("\n")
     told = address_hits(lines, addresses)
     out: set[int] = set()

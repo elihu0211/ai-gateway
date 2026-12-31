@@ -1,4 +1,4 @@
-"""The compiled image operations (services/ocr/native): what they find, and that a wrong call or library is refused."""
+"""編譯出的影像運算（services/ocr/native）：找到什麼，以及錯誤的呼叫或函式庫會被拒絕。"""
 import pathlib
 import subprocess
 import sys
@@ -20,7 +20,7 @@ LINES: dict[str, Any] = {"angle_step": np.pi / 720, "max_slant": 0.05, "votes": 
 
 
 def shaded(height: int = 800, width: int = 600) -> np.ndarray:
-    """A page that gets darker towards one corner, with a line of ink."""
+    """往一角漸暗、帶一行墨跡的頁面。"""
     y, x = np.mgrid[0:height, 0:width].astype(np.float32)
     page = np.repeat((245.0 - 75.0 * (x / width + y / height)).astype(np.uint8)[:, :, None], 3, axis=2)
     page[200:220, 80:520] = 30
@@ -63,19 +63,19 @@ class Operations(unittest.TestCase):
         marks = np.zeros((700, 500), np.uint8)
         cv2.line(marks, (100, 50), (110, 640), 255, 3)
         cv2.line(marks, (400, 100), (400, 600), 255, 3)
-        marks[300:310, 380:420] = 0  # a gap in the second
+        marks[300:310, 380:420] = 0  # 第二個有缺口
         cv2.line(marks, (20, 350), (480, 350), 255, 1)
         cv2.line(marks, (250, 100), (250, 220), 255, 1)
-        cv2.line(marks, (180, 60), (330, 660), 255, 1)  # 14 degrees off
+        cv2.line(marks, (180, 60), (330, 660), 255, 1)  # 偏 14 度
         found = native().upright_lines(marks, **LINES)
-        pieces = {100: [], 400: []}  # a stroke of several pixels gives more than one
+        pieces = {100: [], 400: []}  # 幾像素寬的筆畫會給出多個
         for x0, y0, x1, y1 in found.tolist():
             pieces[100 if x0 < 250 else 400].append((x0, y0, x1, y1))
         for drawn, near in zip(((100, 50, 110, 640), (400, 100, 400, 600)), pieces.values()):
             np.testing.assert_allclose(max(near, key=lambda piece: piece[3] - piece[1]), drawn, atol=12)
             for piece in near:
                 self.assertTrue(all(abs(x - np.interp(y, drawn[1::2], drawn[::2])) <= 3 for x, y in (piece[:2], piece[2:])), piece)
-        np.testing.assert_array_equal(native().upright_lines(marks, **LINES), found)  # the same every time
+        np.testing.assert_array_equal(native().upright_lines(marks, **LINES), found)  # 每次都一樣
         self.assertEqual(native().upright_lines(np.zeros_like(marks), **LINES).shape, (0, 4))
 
     def test_more_lines_than_there_is_room_for_are_all_returned(self) -> None:

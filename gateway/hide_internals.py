@@ -1,18 +1,16 @@
-"""Keeps for an administrator where the services and the database listen, the version of the gateway and its health check.
+"""服務與資料庫在哪裡監聽、閘道版本與其健康檢查，只留給管理者。
 
-LiteLLM puts the address of a service and its version in two response headers, the address of a service or of the
-database in the text of some errors, and the address of a service in its model information, failed health checks and
-spend log, which an ordinary key may read. Its own switch for the headers (`litellm_settings.include_litellm_headers`)
-drops every x-litellm-* one, the request ID and the limits of a key included. This wraps its app instead, so it covers
-both public entries, of which WireGuard could not change an answer.
+LiteLLM 把服務位址與它的版本放在兩個回應標頭，把服務或資料庫的位址放在某些錯誤的文字裡，也把服務位址放在
+模型資訊、失敗的健康檢查與花費紀錄中，而一般金鑰可以讀這些。它自己控制標頭的開關
+（`litellm_settings.include_litellm_headers`）會丟掉所有 x-litellm-* 標頭，連請求 ID 與金鑰的上限也一起
+丟。這裡改為包住它的 app，因此涵蓋兩個公開入口；其中 WireGuard 無法改寫回應。
 
-GET /health has every model do real work, outside the rate limits of a key, so this also refuses it to everyone else.
+GET /health 會讓每個模型實際工作，且不受金鑰速率限制，所以這裡也拒絕其他人呼叫。
 
-An administrator (the master key, the Admin UI) gets the answers as LiteLLM writes them, so nothing here stands in the
-way of running or debugging the gateway. The exception is uploading to /v1/documents, which LiteLLM does not
-authenticate (`auth: false` in config.yaml), so it knows no caller to be an administrator. The full text of an error is
-in the gateway's log too. gateway/run.sh names `install` in LITELLM_WORKER_STARTUP_HOOKS: LiteLLM runs it in every
-worker before the first request, and does not start when it fails.
+管理者（master key、Admin UI）拿到 LiteLLM 原樣寫出的回應，所以這裡不會妨礙閘道的運作或除錯。例外是上傳到
+/v1/documents：LiteLLM 不對它做驗證（config.yaml 中的 `auth: false`），所以不知道呼叫端是不是管理者。錯誤的
+完整文字也在閘道紀錄中。gateway/run.sh 在 LITELLM_WORKER_STARTUP_HOOKS 指定 `install`：LiteLLM 在每個
+worker 收到第一個請求前執行它，失敗時不啟動。
 """
 import gzip
 import inspect
@@ -27,32 +25,30 @@ Send = Callable[[Message], Awaitable[None]]
 App = Callable[[MutableMapping[str, Any], Callable[[], Awaitable[Message]], Send], Awaitable[None]]
 
 HIDDEN = frozenset({b"x-litellm-model-api-base", b"x-litellm-version"})
-ADMINS = frozenset({"platform_admin", "platform_viewer"})  # LiteLLM's proxy_admin and proxy_admin_viewer
-# every service and the database listen on loopback, so a text that names it says where they are
-LOOPBACK = re.compile(rb"(?:127\.0\.0\.1|localhost|\[::1\]|::1\b)(?:(?::|', )\d+)?")  # the port goes with the host
-# the answers that list the services or what was sent to them: they keep their shape, without the address
+ADMINS = frozenset({"platform_admin", "platform_viewer"})  # LiteLLM 的 proxy_admin 與 proxy_admin_viewer
+# 所有服務與資料庫都監聽 loopback，所以提到它的文字等於說出它們在哪裡
+LOOPBACK = re.compile(rb"(?:127\.0\.0\.1|localhost|\[::1\]|::1\b)(?:(?::|', )\d+)?")  # 連接埠跟著主機一起處理
+# 列出服務或送往服務之內容的回應：保留原本的結構，拿掉位址
 LISTINGS = re.compile(r"/model/info$|^/(health|spend/logs)(/|$)")
-ADMIN_ROUTES = frozenset({"/health"})  # /health/liveliness and /health/readiness call no model and stay open
+ADMIN_ROUTES = frozenset({"/health"})  # /health/liveliness 與 /health/readiness 不呼叫任何模型，保持開放
 MESSAGE = "The gateway could not complete this request. The reason is in the gateway's log."
 OF_THE_BODY = frozenset({b"content-type", b"content-length", b"content-encoding"})
 
 
 def is_admin(scope: MutableMapping[str, Any]) -> bool:
-    """Whether LiteLLM authenticated an administrator. It records who the caller is before it answers: a request
-    without that record is not an administrator's."""
+    """LiteLLM 是否已驗證出管理者。它在回應之前記下呼叫端身分：沒有該紀錄的請求就不是管理者的。"""
     principal = scope["state"].get("principal")
     return not ADMINS.isdisjoint(getattr(principal, "roles", ()))
 
 
 def plain(start: Message, body: bytes) -> bytes:
-    """The text of an answer. LiteLLM compresses a longer one for a caller who takes gzip."""
+    """回應的文字。呼叫端接受 gzip 時，LiteLLM 會壓縮較長的回應。"""
     encodings = [value for name, value in start["headers"] if name.lower() == b"content-encoding"]
     return gzip.decompress(body) if encodings == [b"gzip"] else body
 
 
 def without_address(start: Message, body: bytes, listing: bool) -> tuple[Message, bytes]:
-    """An answer as it was, unless its text names the loopback address: then a listing says `hidden` in its place, and
-    an error gets a message of its own."""
+    """回應原樣回傳，除非文字提到 loopback 位址：此時清單在該處改寫 `hidden`，錯誤則換成自己的訊息。"""
     text = plain(start, body)
     if not LOOPBACK.search(text):
         return start, body
@@ -67,15 +63,14 @@ def without_address(start: Message, body: bytes, listing: bool) -> tuple[Message
 
 
 def hiding(app: App) -> App:
-    """`app`, answering everyone but an administrator without the hidden headers and without the loopback address in
-    its errors and listings."""
+    """包住 `app`，對管理者以外的所有人回應時，去掉隱藏的標頭，錯誤與清單中也不含 loopback 位址。"""
     async def call(scope: MutableMapping[str, Any], receive: Callable[[], Awaitable[Message]], send: Send) -> None:
         if scope["type"] != "http":
             await app(scope, receive, send)
             return
-        scope.setdefault("state", {})  # where LiteLLM records who the caller is
+        scope.setdefault("state", {})  # LiteLLM 記錄呼叫端是誰的位置
         listing = LISTINGS.search(scope["path"]) is not None
-        held: Message | None = None  # the start of an answer to look into, until all of its text is here
+        held: Message | None = None  # 要檢查的回應開頭，直到全部文字到齊
         text = bytearray()
 
         async def filtered(message: Message) -> None:
@@ -83,7 +78,7 @@ def hiding(app: App) -> App:
             if message["type"] == "http.response.start" and not is_admin(scope):
                 headers = [pair for pair in message.get("headers", []) if pair[0].lower() not in HIDDEN]
                 message = {**message, "headers": headers}
-                # only these: a caller's own input may name such an address, and so may the text read from a page
+                # 只有這些：呼叫端自己的輸入可能寫到這種位址，從頁面讀出的文字也可能
                 if listing or message["status"] >= 500:
                     held = message
                     return
@@ -103,8 +98,8 @@ def hiding(app: App) -> App:
 
 
 def keep_for_administrators(checks: Any, refused: Callable[[int, str], Exception]) -> None:
-    """Refuses ADMIN_ROUTES to the others in `checks`, where LiteLLM decides what a caller other than a proxy_admin may
-    call, before the request is handled. Its own setting for this, `admin_only_routes`, is Enterprise only."""
+    """在 LiteLLM 決定 proxy_admin 以外的呼叫端能呼叫什麼的 `checks` 中，於處理請求前拒絕其他人使用
+    ADMIN_ROUTES。它自己的對應設定 `admin_only_routes` 只有 Enterprise 版有。"""
     allowed = checks.non_proxy_admin_allowed_routes_check
     signature = inspect.signature(allowed)
     if not {"route", "_user_role"} <= signature.parameters.keys():
@@ -121,8 +116,8 @@ def keep_for_administrators(checks: Any, refused: Callable[[int, str], Exception
 
 
 def install() -> None:
-    """Keep ADMIN_ROUTES, and wrap the stack of LiteLLM's app. Starlette has built it by now, so no middleware can be
-    added to it any more."""
+    """讓 ADMIN_ROUTES 維持限定，並包住 LiteLLM app 的堆疊。此時 Starlette 已建好堆疊，無法再加
+    middleware。"""
     checks = sys.modules["litellm.proxy.auth.route_checks"].RouteChecks
     keep_for_administrators(checks, sys.modules["fastapi"].HTTPException)
     app = sys.modules["litellm.proxy.proxy_server"].app

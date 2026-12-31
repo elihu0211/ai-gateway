@@ -1,23 +1,22 @@
-"""What callers get back: the job's state, and its text as JSON, plain text or Markdown.
-Standard library only.
+"""回傳給呼叫端的內容：工作狀態，以及 JSON、純文字或 Markdown 形式的文字。
+僅用標準函式庫。
 """
 from __future__ import annotations
 
 import json
 import re
 
-# characters that would turn a line of recognised text into a heading, list, quote or table
+# 會把一行辨識文字變成標題、清單、引用或表格的字元
 _MARKDOWN = re.compile(r"^(\s*)([#>*+\-|]|\d+(?=[.)]))")
-# an uncertain place, as the engines write it
+# 引擎寫出的不確定位置
 _MARK = re.compile(r"⟦[^⟦⟧]*⟧")
 
 
 def to_check(result: dict) -> list[dict]:
-    """What a person still has to check on one page: [{line, text, bbox}].
+    """人工仍需在一頁上檢查的項目：[{line, text, bbox}]。
 
-    Results with lines (the CTC readers) list the lines left in dispute, covered, or contradicted by another amount or date. Results of the full model have no
-    lines: every ⟦…⟧ in the text is listed with its surroundings, and so is a reading that did not end
-    properly (line 0).
+    有文字行的結果（CTC 讀取器）列出仍有爭議、被遮蓋，或與另一個金額或日期矛盾的行。完整模型的結果沒有行：文字中每個 ⟦…⟧
+    連同前後文列出，未正常結束的讀取也一樣（第 0 行）。
     """
     if "lines" in result:
         return [{"line": index, "text": line["marked"], "bbox": line["bbox"]}
@@ -31,12 +30,12 @@ def to_check(result: dict) -> list[dict]:
 
 
 def metadata(job: dict) -> dict:
-    """What the caller sent with the upload, to find the document in their own records."""
+    """呼叫端隨上傳送來的資料，用以在自家紀錄中找到該文件。"""
     return json.loads(job["metadata"]) if job.get("metadata") else {}
 
 
 def summary(job: dict, completed: int, failed: int, review: int) -> dict:
-    """A job without the state of each page, as the list gives it."""
+    """不含各頁狀態的工作，即清單所給的形式。"""
     return {
         "id": job["id"], "object": "document", "status": job["status"], "model": job["model"], "task": job["task"],
         "filename": job["filename"], "bytes": job["bytes"], "metadata": metadata(job),
@@ -67,7 +66,7 @@ def as_json(job: dict, pages: list[dict]) -> dict:
 
 
 def as_text(pages: list[dict]) -> str:
-    """Pages are separated by a form feed, as pdftotext does; a failed page is left empty."""
+    """頁面以換頁字元分隔，同 pdftotext；失敗的頁面留空。"""
     return "\f".join(page.get("text", "") for page in _read(pages))
 
 
@@ -78,9 +77,9 @@ def as_markdown(job: dict, pages: list[dict]) -> str:
         if page["status"] != "completed":
             body.append(f"> 本頁未完成：{page['error'] or page['status']}")
         elif job["task"] == "markdown":
-            body.append(page.get("text", ""))  # already Markdown
+            body.append(page.get("text", ""))  # 已是 Markdown
         elif page.get("text"):
-            # two trailing spaces keep one recognised line per rendered line
+            # 行尾兩個空格，讓每個辨識行在算繪後仍是一行
             body.append("  \n".join(_MARKDOWN.sub(_escape, line) for line in page["text"].split("\n")))
         if page.get("routed_to") == "paddleocr-vl":
             body.append("> 本頁文字由 paddleocr-vl 寫出，不是逐行辨識的結果。")
@@ -92,5 +91,5 @@ def as_markdown(job: dict, pages: list[dict]) -> str:
 
 def _escape(match: re.Match) -> str:
     indent, mark = match.groups()
-    # a number keeps its digits; the backslash goes before the dot that follows
+    # 數字保留其數位；反斜線放在後面的點之前
     return f"{indent}{mark}\\" if mark[0].isdigit() else f"{indent}\\{mark}"

@@ -1,7 +1,7 @@
-"""The fields of a form: what stands beside a label in a table, or after "label:" on a line.
+"""表單欄位：表格中標籤旁的內容，或行中「label:」之後的內容。
 
-No model is asked. Label and value are both lines that a recogniser read, so every value has a place on the page and
-keeps its doubts. A table whose rows do not pair up, such as a list of items under a header, gives no fields.
+不詢問任何模型。標籤與值都是辨識器讀到的行，因此每個值在頁面上有位置並保留其疑點。列無法配對的表格（如表頭下的品項清單）
+不產生欄位。
 """
 from __future__ import annotations
 
@@ -11,15 +11,15 @@ from collections.abc import Sequence
 from typing import Any, NamedTuple
 
 LONGEST_LABEL = 20
-# "label: value"; an address such as https://... has no label
+# 「label: value」；https://... 之類的位址沒有標籤
 _LABELLED = re.compile(rf"\s*([^：:]{{1,{LONGEST_LABEL}}}?)\s*[：:](?!//)\s*(.*)", re.DOTALL)
-# where the next label of the same line starts; a time such as 10:30 is not one
+# 同一行下一個標籤的起點；10:30 之類的時間不是
 _NEXT = re.compile(r"\s+(?=[^\s：:\d]{1,12}[：:](?!//))")
-_NUMBERED = re.compile(r"\d{2}")  # labels are words: a date, an amount or a telephone number is a value
+_NUMBERED = re.compile(r"\d{2}")  # 標籤是詞：日期、金額或電話號碼是值
 
 
 class Place(NamedTuple):
-    """A table cell: where it is, the rows it covers and the lines in it."""
+    """表格儲存格：位置、涵蓋的列與其中的行。"""
     bbox: Sequence[float]
     row: int
     rowspan: int
@@ -31,12 +31,12 @@ def _text(lines: Sequence[dict[str, Any]]) -> str:
 
 
 def _written(lines: Sequence[dict[str, Any]]) -> Sequence[dict[str, Any]]:
-    """The lines without the characters of a stamp that lies over other writing, which nobody wrote into the form."""
+    """去除壓在其他文字上的印章字元後的行，那些字元沒有人寫進表單。"""
     return [line for line in lines if line.get("stamp") != "text"]
 
 
 def _field(key: str, value: str, lines: Sequence[dict[str, Any]], bbox: Sequence[float]) -> dict[str, Any]:
-    """`bbox` is where the value goes when nothing is written there."""
+    """`bbox` 是沒有寫任何東西時值應在的位置。"""
     if lines:
         boxes = [line["bbox"] for line in lines]
         bbox = [*(min(box[at] for box in boxes) for at in (0, 1)), *(max(box[at] for box in boxes) for at in (2, 3))]
@@ -50,11 +50,11 @@ def _is_label(text: str) -> bool:
 
 
 def _split(text: str) -> list[tuple[str, str]]:
-    """Every "label: value" of one line -> (label, value) pairs; the value is "" where the line ends at the colon."""
+    """一行中每個「label: value」-> (label, value) 對；行在冒號處結束時 value 為 ""。"""
     parts: list[str] = []
     for part in _NEXT.split(text):
         if parts and not _LABELLED.match(parts[-1]):
-            parts[-1] += f" {part}"  # the space was inside a label, as in "姓 名:"
+            parts[-1] += f" {part}"  # 空格在標籤內，如「姓 名:」
         else:
             parts.append(part)
     found = [match for match in map(_LABELLED.match, parts) if match]
@@ -62,19 +62,19 @@ def _split(text: str) -> list[tuple[str, str]]:
 
 
 def labels_in(text: str) -> list[str]:
-    """The labels of a line that carries its own: "label: value"."""
+    """自帶標籤行的標籤：「label: value」。"""
     return [label for label, _ in _split(text)]
 
 
 def of_table(cells: Sequence[Place]) -> list[dict[str, Any]]:
-    """Label cells, each with its value in the next cell of the row."""
+    """標籤儲存格，各配同列下一格的值。"""
     rows: dict[int, list[Place]] = {}
     for cell in cells:
-        # a red label that touches a stamp may pass for its text: a cell with nothing else in it keeps it
+        # 碰到印章的紅色標籤可能被當成印章文字：沒有其他內容的儲存格保留它
         rows.setdefault(cell.row, []).append(cell._replace(lines=_written(cell.lines) or cell.lines))
-    within: list[dict[str, Any]] = []  # label and value in one cell
+    within: list[dict[str, Any]] = []  # 標籤與值在同一格
     pairs: list[tuple[str, str, Place]] = []  # (group, label, value cell)
-    groups: list[tuple[int, str]] = []  # (the last row it covers, its label)
+    groups: list[tuple[int, str]] = []  # (涵蓋的最後一列, 其標籤)
     regular = True
     for number in sorted(rows):
         row = sorted(rows[number], key=lambda cell: cell.bbox[0])
@@ -85,11 +85,11 @@ def of_table(cells: Sequence[Place]) -> list[dict[str, Any]]:
             own = [pair for pair in _split(text) if pair[1]]
             if own:
                 within += [_field(key, value, cell.lines, cell.bbox) for key, value in own]
-            elif cell.rowspan > 1 and at < len(row) - 1:  # the heading of the rows beside it
+            elif cell.rowspan > 1 and at < len(row) - 1:  # 旁邊各列的標題
                 groups.append((number + cell.rowspan - 1, text))
             else:
                 rest.append(cell)
-        if len(rest) > 1:  # a cell alone in its row is a title or a note
+        if len(rest) > 1:  # 一列中唯一的儲存格是標題或備註
             regular = regular and len(rest) % 2 == 0
             group = groups[-1][1] if groups else ""
             pairs += [(group, _text(label.lines).rstrip("：: "), value) for label, value in zip(rest[::2], rest[1::2])]
@@ -102,7 +102,7 @@ def of_table(cells: Sequence[Place]) -> list[dict[str, Any]]:
 
 
 def _beside(label: dict[str, Any], lines: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The nearest line to the right of a label on the same row, unless that is a label itself -> [it] or []."""
+    """同列中標籤右側最近的行，除非它本身是標籤 -> [it] 或 []。"""
     left, top, right, bottom = label["bbox"]
     height = bottom - top
     near = [line for line in lines
@@ -113,7 +113,7 @@ def _beside(label: dict[str, Any], lines: Sequence[dict[str, Any]]) -> list[dict
 
 
 def of_lines(lines: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Lines outside a table that carry their own label."""
+    """表格外自帶標籤的行。"""
     fields: list[dict[str, Any]] = []
     for line in lines:
         for key, value in _split(_text([line])):

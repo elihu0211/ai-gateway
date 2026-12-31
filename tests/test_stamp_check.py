@@ -1,4 +1,4 @@
-"""Which red and blue things on a page are stamps, and which of the places a caller names carry one."""
+"""頁面上哪些紅色與藍色的東西是印章，呼叫端指名的位置中哪些蓋有印章。"""
 import pathlib
 import sys
 import unittest
@@ -43,26 +43,26 @@ class Search(unittest.TestCase):
         self.assertFound(stamp(stamp(blank()), (400, 500)), (400, 330), (400, 500))
 
     def test_red_that_is_not_a_stamp(self):
-        self.assertFound(write(blank(), NAME, RED))  # writing or print
+        self.assertFound(write(blank(), NAME, RED))  # 手寫或印刷
         self.assertFound(write(blank(), box(330, 290, 460, 370), RED))
         circled = write(blank(), NAME)
         cv2.circle(circled, (400, 320), 130, RED, 5)
-        self.assertFound(circled)  # by a red pen: nothing red within
+        self.assertFound(circled)  # 紅筆寫的：內部沒有紅色
         picture = blank()
         picture[200:460, 270:530] = (60, 70, 40)
         self.assertFound(stamp(picture, solid=True))
 
     def test_blue_that_is_not_a_stamp(self):
-        self.assertFound(write(blank(), NAME, BLUE))  # a pen or print
+        self.assertFound(write(blank(), NAME, BLUE))  # 筆或印刷
         signature = write(blank(), NAME)
         cv2.polylines(signature, [np.array([(300, 380), (340, 270), (380, 390), (430, 260), (470, 380), (520, 300)])],
                       False, BLUE, 6)
         self.assertFound(signature)
-        for ink in (BLACK, (25, 30, 65)):  # bluish black too
+        for ink in (BLACK, (25, 30, 65)):  # 藍黑色也算
             circled = write(blank(), NAME, ink)
-            cv2.ellipse(circled, (405, 320), (150, 60), 4, 0, 350, BLUE, 5)  # by a pen
+            cv2.ellipse(circled, (405, 320), (150, 60), 4, 0, 350, BLUE, 5)  # 用筆寫的
             self.assertFound(cv2.GaussianBlur(circled, (0, 0), 1))
-        self.assertFound(stamp(blank(), ink=BLUE, solid=True))  # a printed block
+        self.assertFound(stamp(blank(), ink=BLUE, solid=True))  # 印刷色塊
 
     def test_a_form_printed_in_one_colour(self):
         for ink, colour in ((RED, "red"), (BLUE, "blue")):
@@ -114,7 +114,7 @@ class Places(unittest.TestCase):
         found = [(250, 105, 340, 195)]
         self.assertEqual(self.check(list(titles), [table], (), found),
                          {"承辦人": ("missing", []), "主管": ("stamped", [0]), "機關章": ("missing", [])})
-        # names below them: which cell belongs to a label asked for alone cannot be told
+        # 名稱在下方：單獨詢問標籤時無法判斷哪個儲存格屬於它
         table[3:] = [cell(1, at * 200, at * 200 + 200, label("王小明", 1, at * 200)) for at in range(3)]
         self.assertEqual(self.check(["承辦人"], [table], (), [(50, 105, 140, 195)]), {"承辦人": ("unknown", [0])})
 
@@ -122,7 +122,7 @@ class Places(unittest.TestCase):
         table = [cell(0, 0, 300, label("公司章：", 0, 0)), cell(0, 300, 600, label("負責人章：", 0, 300))]
         self.assertEqual(self.check(["公司章", "負責人章"], [table], (), [(400, 5, 490, 95)]),
                          {"公司章": ("missing", []), "負責人章": ("stamped", [0])})
-        # the neighbour is a place of its own also when nobody asked for it
+        # 沒人詢問時鄰格仍是獨立的位置
         self.assertEqual(self.check(["公司章"], [table], (), [(400, 5, 490, 95)]), {"公司章": ("missing", [])})
 
     def test_a_stamp_across_two_places_is_not_given_to_either(self):
@@ -136,9 +136,9 @@ class Places(unittest.TestCase):
                  line("日期：115年1月2日", 50, 500, 300, 530)]
         self.assertEqual(self.check(["公司章", "負責人章"], (), lines, [(200, 60, 300, 160)]),
                          {"公司章": ("stamped", [0]), "負責人章": ("missing", [])})
-        self.assertEqual(self.check(["公司章", "負責人章"], (), lines, [(60, 345, 160, 445)]),  # below its label
+        self.assertEqual(self.check(["公司章", "負責人章"], (), lines, [(60, 345, 160, 445)]),  # 在其標籤下方
                          {"公司章": ("missing", []), "負責人章": ("stamped", [0])})
-        self.assertEqual(self.check(["公司章", "負責人章"], (), lines, [(200, 165, 300, 265)]),  # beside neither, too low
+        self.assertEqual(self.check(["公司章", "負責人章"], (), lines, [(200, 165, 300, 265)]),  # 不在兩者旁邊，太低
                          {"公司章": ("missing", []), "負責人章": ("missing", [])})
 
     def test_the_cell_beside_the_label_was_not_found(self):
@@ -159,7 +159,7 @@ class Places(unittest.TestCase):
     def test_the_text_of_a_stamp_is_not_a_label(self):
         found = [(300, 300, 440, 440)]
         self.assertEqual(self.check(["公司章"], (), [line("公司章", 330, 350, 410, 380)], found), {})
-        under = line("公司章", 330, 350, 410, 380, stamp="over")  # dark writing that the stamp lies over
+        under = line("公司章", 330, 350, 410, 380, stamp="over")  # 印章蓋住的深色文字
         self.assertEqual(self.check(["公司章"], (), [under], found), {"公司章": ("stamped", [0])})
 
     def test_the_text_of_a_blue_stamp_is_not_a_label_either(self):

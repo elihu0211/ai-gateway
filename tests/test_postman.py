@@ -1,4 +1,4 @@
-"""The Postman files: they import cleanly, hold no key, and keep up with the API."""
+"""Postman 檔案：能乾淨匯入、不含金鑰，且跟得上 API。"""
 import base64
 import json
 import pathlib
@@ -30,7 +30,7 @@ def requests(items=COLLECTION["item"], auth=COLLECTION["auth"]):
 
 
 def path(request):
-    """`{{gateway}}/v1/documents/{{document_id}}?format=json` as the OpenAPI files write it."""
+    """OpenAPI 檔案寫法的 `{{gateway}}/v1/documents/{{document_id}}?format=json`。"""
     return re.sub(r"\{\{(\w+)\}\}", r"{\1}", request["url"]["raw"].split("?")[0].split("}}", 1)[1])
 
 
@@ -109,7 +109,7 @@ class Api(unittest.TestCase):
             raw = re.sub(r"\{\{(\w+)\}\}", lambda match: VARIABLES[match[1]], request["body"]["raw"])
             body = json.loads(raw)
             with self.subTest(name):
-                body.update(body.pop("extra_body", {}))  # what the gateway does with it
+                body.update(body.pop("extra_body", {}))  # 閘道如何處理它
                 worker.OcrRequest.model_validate(body)
             checked += 1
         self.assertGreaterEqual(checked, 5)

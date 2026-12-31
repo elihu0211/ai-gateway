@@ -1,7 +1,7 @@
-"""MLX VLM OCR service with OpenAI-compatible interface: `paddleocr-vl` and `uzhi-ocr`.
+"""OpenAI 相容介面的 MLX VLM OCR 服務：`paddleocr-vl` 與 `uzhi-ocr`。
 
-Runs `mlx-community/PaddleOCR-VL-1.8-bf16` and `Uzhi-AI/Uzhi-OCR-Luma-3.1` natively on
-Apple Silicon unified memory via mlx-vlm. Listens on loopback only; inputs and outputs are never logged.
+透過 mlx-vlm，在 Apple Silicon 統一記憶體上原生執行 `mlx-community/PaddleOCR-VL-1.8-bf16` 與
+`Uzhi-AI/Uzhi-OCR-Luma-3.1`。只監聽 loopback；輸入與輸出絕不記錄。
 """
 from __future__ import annotations
 
@@ -44,13 +44,13 @@ MODEL_DIRS: dict[str, Path] = {
     "uzhi-ocr": settings.mlx_ocr_uzhi_model_dir or (ROOT / "models" / "uzhi-ocr-luma-3.1"),
 }
 MAX_PIXELS = settings.mlx_ocr_max_megapixels * 1_000_000
-# What paddleocr-vl scales a larger page down to. Its checkpoint says 1,003,520, which loses writing on a photographed
-# page; this is the default of the processor itself. On 55 MDPBench pages of level, vertical and hand writing the
-# character error rate went from 17.8 to 12.4 %. A page takes 2.3 times as long, peak GPU memory is 0.1 GB more
-# (M4 Pro), and more answers run into MLX_OCR_MAX_TOKENS repeating themselves (18 of 105 pages, from 10).
+# paddleocr-vl 把更大的頁面縮到這個大小。它的 checkpoint 寫 1,003,520，在拍照的頁面上會漏掉文字；這個值
+# 是 processor 本身的預設。在 55 頁 MDPBench 的橫排、直排與手寫頁面上，字元錯誤率從 17.8 降到 12.4 %。
+# 每頁耗時為 2.3 倍，GPU 記憶體峰值多 0.1 GB（M4 Pro），因重複自身而撞到 MLX_OCR_MAX_TOKENS 的回答
+# 更多（105 頁中 18 頁，原為 10 頁）。
 PADDLE_MAX_PIXELS = 2_822_400
 TASKS = ("text", "markdown", "table")
-DPI = 200  # Mistral's answer wants a number, and an image has none: the default of the OCR service
+DPI = 200  # Mistral 的回應要一個數字，而影像沒有：用 OCR 服務的預設值
 MAX_BODY = settings.mlx_ocr_max_body_mb * MB
 MAX_TOKENS = settings.mlx_ocr_max_tokens
 
@@ -75,7 +75,7 @@ def http_error(_: Request, error: HTTPException) -> JSONResponse:
 @app.exception_handler(ValidationError)
 def invalid(_: Request, error: ValidationError) -> JSONResponse:
     first = error.errors()[0]
-    place = ".".join(str(part) for part in first["loc"])  # empty when the body is no JSON
+    place = ".".join(str(part) for part in first["loc"])  # 主體不是 JSON 時為空
     return error_response(422, f"{place}: {first['msg']}" if place else first["msg"])
 
 
@@ -120,7 +120,7 @@ class ChatRequest(BaseModel):
 
 
 class OcrRequest(BaseModel):
-    model_config = ConfigDict(extra="allow")  # the options this service does not have, so that the answer can name them
+    model_config = ConfigDict(extra="allow")  # 本服務沒有的選項，供回應列出
 
     model: str = MODEL
     document: dict[str, Any] | None = None
@@ -134,7 +134,7 @@ def weights_present(model_name: str = MODEL) -> bool:
 
 
 def _decode_data_uri(source: str) -> tuple[Image.Image, int]:
-    """(the image, the size of its file in bytes)"""
+    """（影像, 它的檔案大小位元組數）"""
     head, _, payload = source.partition(",")
     if not (head.startswith("data:") and head.endswith(";base64")):
         raise Rejected(400, "image_url must be an inline data:...;base64, URI")
@@ -182,14 +182,14 @@ def _ensure_loaded(model_name: str) -> tuple[Any, Any, Any]:
 
         model, processor = mlx_load(str(folder))
         if model_name == "paddleocr-vl":
-            processor.image_processor.max_pixels = PADDLE_MAX_PIXELS  # not in the folder: fetch.sh checks its hashes
+            processor.image_processor.max_pixels = PADDLE_MAX_PIXELS  # 不在資料夾中：fetch.sh 會檢查它的雜湊
         config = load_config(str(folder))
         _loaded_state[model_name] = (model, processor, config)
     return _loaded_state[model_name]
 
 
 def _run_mlx(image: Image.Image, model_name: str, prompt_text: str, max_tokens: int) -> tuple[str, bool]:
-    """(the text, whether it stopped at max_tokens and may be cut off)"""
+    """（文字, 是否在 max_tokens 停下而可能被截斷）"""
     from mlx_vlm import generate
     from mlx_vlm.prompt_utils import apply_chat_template
 
@@ -241,7 +241,7 @@ async def _infer(
     with lane.admit():
         started = time.perf_counter()
         async with _gpu_lock.hold(tenant=tenant, priority=priority, max_wait=settings.mlx_ocr_queue_max_wait):
-            if await request.is_disconnected():  # gave up while waiting: the GPU is for the next one
+            if await request.is_disconnected():  # 等待中放棄了：GPU 留給下一個
                 raise Abandoned
             text, cut = await asyncio.to_thread(_run_mlx, image, model_name, prompt_text, limit)
         elapsed = time.perf_counter() - started
@@ -279,7 +279,7 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
 
 @app.post("/v1/ocr")
 async def ocr_endpoint(request: Request) -> JSONResponse:
-    """The shape of Mistral's OCR API, which its SDK checks: every field it requires is there."""
+    """Mistral OCR API 的格式，它的 SDK 會檢查：它要求的每個欄位都在。"""
     raw = await request.body()
     if len(raw) > MAX_BODY:
         raise HTTPException(413, f"request body larger than {settings.mlx_ocr_max_body_mb} MB")

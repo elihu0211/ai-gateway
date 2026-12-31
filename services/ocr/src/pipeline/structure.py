@@ -1,7 +1,6 @@
-"""Page structure without a language model: layout regions (PP-DocLayoutV3) and table cells (SLANet_plus),
-filled with the lines that the recognisers read.
+"""不用語言模型的頁面結構：版面區域（PP-DocLayoutV3）與表格儲存格（SLANet_plus），填入辨識器讀到的行。
 
-Every character comes from a recognised line, so nothing is written that is not on the paper.
+每個字元都來自已辨識的行，因此不會寫出紙上沒有的東西。
 """
 from __future__ import annotations
 
@@ -40,7 +39,7 @@ class Cell:
 
 
 def overlap(line: list[float], box: tuple[float, float, float, float]) -> float:
-    """Share of the line's area that lies inside the box."""
+    """行面積位於框內的比例。"""
     width = min(line[2], box[2]) - max(line[0], box[0])
     height = min(line[3], box[3]) - max(line[1], box[1])
     area = (line[2] - line[0]) * (line[3] - line[1])
@@ -55,7 +54,7 @@ class Layout:
         self.session = cpu_session(folder / "inference.onnx", threads)
 
     def __call__(self, image: np.ndarray) -> list[Region]:
-        """RGB page -> regions in reading order."""
+        """RGB 頁面 -> 依閱讀順序的區域。"""
         height, width = image.shape[:2]
         resized = cv2.resize(image, (800, 800), interpolation=cv2.INTER_CUBIC)
         feed = {"im_shape": np.array([[800, 800]], np.float32),
@@ -65,7 +64,7 @@ class Layout:
         regions = [Region(self.labels[int(row[0])], float(row[1]),
                           (float(row[2]), float(row[3]), float(row[4]), float(row[5])), float(row[6]))
                    for row in found if int(row[0]) >= 0 and row[1] >= self.threshold]
-        # two boxes on the same place: keep the surer one
+        # 同一位置兩個框：保留較有把握者
         kept: list[Region] = []
         for region in sorted(regions, key=lambda r: -r.score):
             if not any(overlap(list(region.bbox), other.bbox) > 0.8 for other in kept):
@@ -74,13 +73,13 @@ class Layout:
 
 
 def table_tokens(characters: list[str]) -> list[str]:
-    """The class list of PaddleOCR's table models, from the dictionary shipped with them."""
+    """PaddleOCR 表格模型的類別清單，取自隨附字典。"""
     merged = [c for c in characters if c != "<td>"] + ([] if "<td></td>" in characters else ["<td></td>"])
     return ["sos", *merged, "eos"]
 
 
 def decode_table(tokens: list[str], boxes: np.ndarray) -> list[Cell]:
-    """Structure tokens and one four-point box per step -> cells with their spans."""
+    """結構 token 與每步一個四點框 -> 帶跨度的儲存格。"""
     cells: list[Cell] = []
     row, spans, opened = -1, {"colspan": 1, "rowspan": 1}, None
     for token, box in zip(tokens, boxes):
@@ -107,10 +106,10 @@ class Table:
         self.session = cpu_session(folder / "inference.onnx", threads)
 
     def __call__(self, image: np.ndarray) -> list[Cell]:
-        """RGB image of one table -> its cells, in the image's coordinates."""
+        """一張表格的 RGB 影像 -> 其儲存格，影像座標。"""
         longest = max(image.shape[:2])
         scale = 488 / longest
-        resized = cv2.resize(image[:, :, ::-1], None, fx=scale, fy=scale)  # the model expects BGR
+        resized = cv2.resize(image[:, :, ::-1], None, fx=scale, fy=scale)  # 模型期望 BGR
         pixels = (resized.astype(np.float32) / 255 - MEAN) / STD
         canvas = np.zeros((488, 488, 3), np.float32)
         canvas[:pixels.shape[0], :pixels.shape[1]] = pixels[:488, :488]
@@ -121,12 +120,12 @@ class Table:
             if token == "eos":
                 break
             tokens.append(token)
-            at.append(boxes[0][step] * longest)  # boxes are fractions of the padded square
+            at.append(boxes[0][step] * longest)  # 框是補白正方形的比例
         return decode_table(tokens, np.array(at).reshape(len(at), 8))
 
 
 def cluster(values: list[float], gap: float) -> list[float]:
-    """Sorted positions; values closer than gap are the same ruling line."""
+    """排序後的位置；比 gap 更近的值是同一條格線。"""
     groups: list[list[float]] = []
     for value in sorted(values):
         if groups and value - groups[-1][-1] <= gap:
@@ -137,9 +136,8 @@ def cluster(values: list[float], gap: float) -> list[float]:
 
 
 def _without_frames(lines: np.ndarray, stamps: Sequence[Sequence[float]], reach: tuple[int, int]) -> np.ndarray:
-    """A mask of straight lines without those that lie within a stamp: the frame of a square one would pass for a cell.
-    The lines of the table under a stamp go on beyond it; in a photo they slant and break into pieces, which `reach`
-    (rows, columns) joins again."""
+    """去除落在印章內之直線的遮罩：方章的框會冒充儲存格。印章下的表格線延伸超出它；照片中它們傾斜斷裂，由 `reach`（列, 欄）
+    重新接起。"""
     if not stamps:
         return lines
     _, labels, found, _ = cv2.connectedComponentsWithStats(cv2.dilate(lines, np.ones(reach, np.uint8)))
@@ -148,15 +146,15 @@ def _without_frames(lines: np.ndarray, stamps: Sequence[Sequence[float]], reach:
     down, right = (size // 2 + 2 for size in reach)
     for x0, y0, x1, y1 in stamps:
         kept &= ~((x >= x0 - right) & (y >= y0 - down) & (x + width <= x1 + right) & (y + height <= y1 + down))
-    kept[0] = True  # the background is 0 in the mask anyway
+    kept[0] = True  # 遮罩中背景本來就是 0
     return np.where(kept[labels.astype(np.intp)], lines, 0).astype(np.uint8)
 
 
 def closed_boxes(image: np.ndarray, text_height: float, stamps: Sequence[Sequence[float]] = ()) -> list[tuple]:
-    """What the ruling lines of a page close in: the box of every cell, of every table."""
+    """頁面格線圍住的內容：每個表格的每個儲存格框。"""
     gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
     ink = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 31, 15)
-    # a stroke of this length is a ruling line: longer than any stroke inside a character
+    # 此長度的筆劃是格線：比任何字元內筆劃長
     length = max(8, int(text_height * 1.1))
     across = cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (length * 2, 1)))
     down = cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, length)))
@@ -173,8 +171,7 @@ def closed_boxes(image: np.ndarray, text_height: float, stamps: Sequence[Sequenc
 
 
 def ruled_tables(image: np.ndarray, text_height: float) -> list[list[tuple]]:
-    """The cells of each table of a whole page, for the order its lines are read in. A box with others inside, such as
-    a frame around the page, is no cell, and boxes that do not fill their grid are no table."""
+    """整頁各表格的儲存格，用於其行的讀取順序。內含其他框者（如頁面外框）不是儲存格，填不滿其格網的框不是表格。"""
     boxes = closed_boxes(image, text_height)
     reach = text_height * 0.6
     boxes = [a for a in boxes if not any(
@@ -186,20 +183,19 @@ def ruled_tables(image: np.ndarray, text_height: float) -> list[list[tuple]]:
             box[0] - reach < other[2] and other[0] - reach < box[2]
             and box[1] - reach < other[3] and other[1] - reach < box[3] for other in table)]
         tables = [table for table in tables if table not in near] + [[box, *(cell for table in near for cell in table)]]
-    # lower than for ruled_cells: the ruling between low cells takes more of a grid, and stray lines are checked anyway
+    # 比 ruled_cells 低：低儲存格間的格線占格網更多，雜線反正會檢查
     return [table for table in tables if len(table) > 1 and _fills(table, 0.75)]
 
 
 def _fills(cells: list[tuple], share: float = 0.85) -> bool:
-    """Do the cells cover the grid they span? Where parts of it are open, what stands there belongs to no cell."""
+    """儲存格是否覆蓋其跨越的格網？有部分開放時，那裡的內容不屬於任何儲存格。"""
     width = max(c[2] for c in cells) - min(c[0] for c in cells)
     height = max(c[3] for c in cells) - min(c[1] for c in cells)
     return sum((c[2] - c[0]) * (c[3] - c[1]) for c in cells) >= share * width * height
 
 
 def ruled_cells(image: np.ndarray, text_height: float, stamps: Sequence[Sequence[float]] = ()) -> list[Cell]:
-    """Cells of a table drawn with ruling lines, exact where a model guesses; [] when the lines do not close
-    into a grid, as in a table without borders. `stamps` are the boxes of the stamps on the image."""
+    """用格線畫的表格儲存格，精確處由模型猜測；線未圍成格網（如無框表格）時為 []。`stamps` 是影像上印章框。"""
     boxes = closed_boxes(image, text_height, stamps)
     if len(boxes) < 2:
         return []
@@ -207,7 +203,7 @@ def ruled_cells(image: np.ndarray, text_height: float, stamps: Sequence[Sequence
     xs = cluster([b[0] for b in boxes] + [b[2] for b in boxes], gap)
     ys = cluster([b[1] for b in boxes] + [b[3] for b in boxes], gap)
     if not _fills(boxes):
-        return []  # parts of the grid are open: let the model decide
+        return []  # 格網有部分開放：讓模型決定
 
     def nearest(edges: list[float], value: float) -> int:
         return min(range(len(edges)), key=lambda i: abs(edges[i] - value))
@@ -218,7 +214,7 @@ def ruled_cells(image: np.ndarray, text_height: float, stamps: Sequence[Sequence
 
 
 def fill(cells: list[Cell], lines: list[dict]) -> tuple[list[list[dict]], list[dict]]:
-    """Put every line into the cell that holds most of it. -> (each cell's lines, lines left over)."""
+    """把每行放進持有其大部分的儲存格。-> (各格的行, 剩下的行)。"""
     held: list[list[dict]] = [[] for _ in cells]
     left = []
     for line in lines:
@@ -242,7 +238,7 @@ def table_html(cells: list[Cell], held: list[list[dict]]) -> str:
 
 
 def move(box: Sequence[float], matrix: np.ndarray) -> list[int]:
-    """[x0, y0, x1, y1] through an axis-aligned 3x3 matrix."""
+    """經軸對齊 3x3 矩陣的 [x0, y0, x1, y1]。"""
     corners = matrix @ np.array([[box[0], box[2]], [box[1], box[3]], [1, 1]], np.float64)
     low, high = corners[:2].min(1), corners[:2].max(1)
     return [round(float(low[0])), round(float(low[1])), round(float(high[0])), round(float(high[1]))]
@@ -258,12 +254,10 @@ class Structure:
         self.table = Table(folder / "table", threads)
 
     def describe(self, image: np.ndarray, result: dict, stamp_fields: Sequence[str] = ()) -> dict:
-        """The page as sent and what was read on it -> the same result, its text now Markdown, plus regions and fields.
+        """原樣送入的頁面與其上讀到的內容 -> 相同結果，文字改為 Markdown，加上 regions 與 fields。
 
-        Disputed characters keep their marks; a field has the chosen reading and `review` instead. Boxes stay in the
-        coordinates of the image as sent. Amounts and dates that contradict one another are named in `warnings`, and
-        their lines and fields are for a person to check. With `stamp_fields` also the stamps, and for each of these
-        fields where it stands and whether it is stamped (stamp_check.places).
+        爭議字元保留標記；欄位改帶選定讀法與 `review`。框保持在原送影像座標。彼此矛盾的金額與日期在 `warnings` 指名，其
+        行與欄位交人檢查。有 `stamp_fields` 時另附印章，以及各欄位的位置與是否蓋章（stamp_check.places）。
         """
         turn = result.get("rotation", 0)
         upright = quarter_turn(turn, image.shape[1], image.shape[0])
@@ -282,7 +276,7 @@ class Structure:
                     for part in result.get(name, [])]
 
         page, notes = np.ascontiguousarray(np.rot90(image, turn // 90)), places("notes")
-        stamped = stamps.on_page(sheets.without(page, notes))  # a note is coloured, and what is on it is not on the form
+        stamped = stamps.on_page(sheets.without(page, notes))  # 便利貼是彩色的，其上內容不在表單上
         document = self(page, lines, places("sheets"), notes, stamped, stamp_fields)
         back = np.linalg.inv(upright)
         for part in (*document["regions"], *document["fields"]):
@@ -301,10 +295,9 @@ class Structure:
     def __call__(self, image: np.ndarray, lines: list[dict], upper: Sequence[np.ndarray] = (),
                  notes: Sequence[np.ndarray] = (), found: Sequence[stamps.Found] = (),
                  stamp_fields: Sequence[str] = ()) -> dict:
-        """Upright RGB page and its lines (bbox in page coordinates) -> {markdown, regions, fields, stamp_places}. `upper`
-        and `notes` are the sheets and the sticky notes that lie on the page, `found` the stamps on it: each
-        sheet is taken apart alone, so that no table or region reaches from one into another and no stamp counts for a
-        place on another. What runs up the page or stands on a note belongs to no row or field."""
+        """正立 RGB 頁面與其行（頁面座標 bbox） -> {markdown, regions, fields, stamp_places}。`upper` 與 `notes` 是壓在頁面
+        上的紙張與便利貼，`found` 是其上印章：每張紙單獨拆解，使表格或區域不跨紙，印章也不算給另一張紙上的位置。向上延伸
+        或位於便利貼上的內容不屬任何列或欄位。"""
         blocks: list[dict] = []
         fields: list[dict] = []
         places: list[dict] = []
@@ -340,8 +333,7 @@ class Structure:
         return {"markdown": markdown(blocks), "regions": blocks, "fields": fields, "stamp_places": places}
 
     def _sheet(self, image: np.ndarray, lines: list[dict], found: Sequence[Sequence[float]]) -> dict:
-        """One sheet, its lines and the boxes of its stamps -> its regions in reading order, its fields, the cells of every
-        table with their lines, and the lines outside the tables."""
+        """單張紙、其行與印章框 -> 依閱讀順序的區域、欄位、各表格儲存格及其行，以及表格外的行。"""
         regions = self.layout(image)
         owner: dict[int, list[dict]] = {i: [] for i in range(len(regions))}
         loose = []
@@ -355,12 +347,12 @@ class Structure:
         aside = [line for line in loose if line.get("upward")]
         loose = [line for line in loose if not line.get("upward")]
         blocks = []
-        outside, fields = list(loose), []  # the lines outside every table; what the tables hold
+        outside, fields = list(loose), []  # 所有表格外的行；表格容納的內容
         tables: list[list[form_fields.Place]] = []
         for i, region in enumerate(regions):
             block = {"type": region.type, "bbox": [round(v) for v in region.bbox], "score": round(region.score, 2)}
             if region.type == "table":
-                pad = max(12, int(0.015 * max(image.shape[:2])))  # the box may cut through the outer ruling
+                pad = max(12, int(0.015 * max(image.shape[:2])))  # 框可能切穿外框線
                 x0, y0 = max(0, int(region.bbox[0]) - pad), max(0, int(region.bbox[1]) - pad)
                 crop = image[y0:int(region.bbox[3]) + pad + 1, x0:int(region.bbox[2]) + pad + 1]
                 cells = []
@@ -379,7 +371,7 @@ class Structure:
                                                    for cell, inside in zip(cells, held)]):
                     x, y, right, bottom = field["bbox"]
                     fields.append({**field, "bbox": [x + x0, y + y0, right + x0, bottom + y0]})
-                # nothing that was read may disappear because the table model missed a cell
+                # 不得因表格模型漏掉一格而使任何讀到的內容消失
                 block["text"] = "\n".join(line["text"] for line in left)
             else:
                 aside += [line for line in owner[i] if line.get("upward")]
@@ -387,11 +379,11 @@ class Structure:
                 block["text"] = "\n".join(line["text"] for line in owner[i])
                 outside += owner[i]
             blocks.append(block)
-        for line in loose:  # outside every region: keep its place from top to bottom
+        for line in loose:  # 所有區域之外：保持由上至下的位置
             at = next((n for n, b in enumerate(blocks) if b["bbox"][1] > line["bbox"][1]), len(blocks))
             blocks.insert(at, {"type": "text", "bbox": [round(v) for v in line["bbox"]], "score": 0.0,
                                "text": line["text"]})
-        for line in aside:  # it runs up the page beside the others and follows them; in a table it stays in its cell
+        for line in aside:  # 它在其他旁邊向上延伸並跟在其後；在表格中留在其格內
             blocks.append({"type": "text", "bbox": [round(v) for v in line["bbox"]], "score": 0.0, "text": line["text"]})
         return {"regions": blocks, "fields": form_fields.of_lines(outside) + fields, "tables": tables, "outside": outside}
 

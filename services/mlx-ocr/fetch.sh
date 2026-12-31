@@ -1,8 +1,8 @@
 #!/bin/bash
-# Fetch MLX OCR weights for services/mlx-ocr, pinned to a revision and checked by SHA-256.
-#   mlx-community/PaddleOCR-VL-1.8-bf16  public, Apache 2.0, about 1.8 GB
-#   Uzhi-AI/Uzhi-OCR-Luma-3.1            public, Apache 2.0, about 1.7 GB
-# SKIP_GATED_MODELS=1 skips downloads in CI.
+# 下載 services/mlx-ocr 用的 MLX OCR 權重，固定版本並以 SHA-256 檢查。
+#   mlx-community/PaddleOCR-VL-1.8-bf16  公開、Apache 2.0、約 1.8 GB
+#   Uzhi-AI/Uzhi-OCR-Luma-3.1            公開、Apache 2.0、約 1.7 GB
+# SKIP_GATED_MODELS=1 在 CI 中略過下載。
 source "$(dirname "$0")/../../scripts/env.sh"
 cd "$ROOT"
 
@@ -11,7 +11,7 @@ if [ "${SKIP_GATED_MODELS:-0}" = 1 ]; then
   exit 0
 fi
 
-get() { # <repository> <revision> <file> <sha256> <path>
+get() { # <儲存庫> <版本> <檔案> <sha256> <路徑>
   if [ -f "$5" ] && echo "$4  $5" | shasum -a 256 -c - >/dev/null 2>&1; then return; fi
   mkdir -p "$(dirname "$5")"
   echo "downloading $1/$3"
@@ -47,7 +47,7 @@ uzhi_dir="${MLX_OCR_UZHI_MODEL_DIR:-$ROOT/models/uzhi-ocr-luma-3.1}"
 get "$uzhi" "$uzhi_rev" SHA256SUMS.txt 39dae99c3c6a37817349d3dc18033d6542dff4b6b461035f81ce8a9db2dcd763 "$uzhi_dir/SHA256SUMS.txt"
 while read -r sum file; do
   [ -n "$sum" ] && [ -n "$file" ] || continue
-  # the list has a stale checksum for the README at this revision, and nothing reads it
+  # 清單中這個版本的 README checksum 已過時，也沒有東西會讀它
   [ "$file" != README.md ] || continue
   get "$uzhi" "$uzhi_rev" "$file" "$sum" "$uzhi_dir/$file" </dev/null
 done <"$uzhi_dir/SHA256SUMS.txt"

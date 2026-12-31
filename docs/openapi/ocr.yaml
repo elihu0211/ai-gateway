@@ -2,31 +2,28 @@ openapi: 3.1.0
 info:
   title: macos-ai-gateway OCR API
   version: 1.0.0
-  description: 'Read an image or a short PDF while the caller waits. The request is that of Mistral''s OCR API,
-    or
+  description: '呼叫端等待期間讀取一張影像或短 PDF。請求採 Mistral OCR API 的格式，或上傳檔案；回應是
 
-    a file upload; the answer is a document.v1 object with the fields of that API added. Longer files go to the
-    Documents API.
+    document.v1 物件，加上該 API 的欄位。較長的檔案請用文件 API。
 
-    Every request needs a virtual key of the gateway, and its models, limits and usage apply.
+    每個請求都需要閘道的虛擬金鑰，並套用其模型、上限與用量。
 
-    Guides: docs/zh-TW/api.md.'
+    指南：docs/zh-TW/api.md。'
   license:
     name: MIT
 servers:
 - url: http://127.0.0.1:4000
-  description: The gateway, on the server itself
+  description: 閘道，位於伺服器本機
 paths:
   /v1/ocr:
     post:
       tags:
       - ocr
-      summary: Read an image or a short PDF
+      summary: 讀取一張影像或短 PDF
       operationId: ocr
       security:
       - HTTPBearer: []
-      description: Up to 5 pages a request, unless the server sets OCR_SYNC_MAX_PAGES. An option that had no effect,
-        a misspelt one included, is in `warnings` as `ignored_<name>`.
+      description: 每個請求最多 5 頁，除非伺服器設定了 OCR_SYNC_MAX_PAGES。沒有作用的選項（含拼錯的）會以 `ignored_<name>` 列在 `warnings`。
       requestBody:
         required: true
         content:
@@ -52,55 +49,55 @@ paths:
                 contentType: application/json
       responses:
         '200':
-          description: What was read
+          description: 讀取結果
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/OcrAnswer'
         '400':
-          description: The request or the file has a problem, or an option is not supported
+          description: 請求或檔案有問題，或不支援某個選項
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '401':
-          description: Invalid API key
+          description: API 金鑰無效
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: The key may not use this model, or there is no such model
+          description: 金鑰不得使用此模型，或沒有這個模型
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '413':
-          description: Too large, or too many pages
+          description: 檔案過大，或頁數過多
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '415':
-          description: Not a PDF or a supported image
+          description: 不是 PDF 或支援的影像
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: Invalid field
+          description: 欄位無效
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: Queue full, or a limit of the key reached
+          description: 佇列已滿，或達到金鑰上限
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: Model files missing, or a worker being replaced
+          description: 缺少模型檔案，或 worker 正在替換
           content:
             application/json:
               schema:
@@ -108,7 +105,7 @@ paths:
 components:
   schemas:
     Source:
-      description: '`document`: the file as a data URI, in the field its type names.'
+      description: '`document`：data URI 形式的檔案，放在其型別指名的欄位。'
       properties:
         type:
           enum:
@@ -121,14 +118,14 @@ components:
           - type: string
           - type: 'null'
           default: null
-          description: data:application/pdf;base64,... for a PDF. No http(s) address
+          description: PDF 用 data:application/pdf;base64,...。不收 http(s) 位址
           title: Document Url
         image_url:
           anyOf:
           - type: string
           - type: 'null'
           default: null
-          description: data:image/png;base64,... for an image. No http(s) address
+          description: 影像用 data:image/png;base64,...。不收 http(s) 位址
           title: Image Url
       required:
       - type
@@ -147,36 +144,35 @@ components:
             type: string
           - type: 'null'
           default: null
-          description: 'Omitted: markdown, and text for apple-vision and auto-ocr. kv needs hybrid-ocr or sikadeer-ocr'
+          description: 省略時為 markdown，apple-vision 與 auto-ocr 為 text。kv 需要 hybrid-ocr 或 sikadeer-ocr
           title: Task
         dpi:
           default: 200
-          description: Resolution PDF pages are rendered at
+          description: PDF 頁面的渲染解析度
           maximum: 300
           minimum: 72
           title: Dpi
           type: integer
         banned_chars:
           default: ''
-          description: Characters no reader may write; pp-ocr and hybrid-ocr only
+          description: 任何讀取器都不得寫出的字元；僅 pp-ocr 與 hybrid-ocr
           maxLength: 20000
           title: Banned Chars
           type: string
         char_boxes:
           default: false
-          description: Add lines[].chars, a polygon a character; pp-ocr and hybrid-ocr only
+          description: 加上 lines[].chars，每個字元一個多邊形；僅 pp-ocr 與 hybrid-ocr
           title: Char Boxes
           type: boolean
         dewarp:
           default: true
-          description: A photographed page is made flat before it is read; false reads it as it was sent. false
-            works with pp-ocr and hybrid-ocr only
+          description: 拍照的頁面會先攤平再讀；false 時照原樣讀取。false 僅適用於 pp-ocr 與 hybrid-ocr
           title: Dewarp
           type: boolean
         stamp_fields:
           default: []
-          description: Labels of the places that should carry a red or blue stamp, as printed on the form. The answer
-            is in `stamp_checks`, and the stamps found are in `stamps`; pp-ocr and hybrid-ocr with markdown or json
+          description: 應蓋紅章或藍章位置的標籤，照表單上印的字。結果在 `stamp_checks`，找到的章在 `stamps`；pp-ocr 與 hybrid-ocr，task 為 markdown
+            或 json
           items:
             maxLength: 100
             minLength: 1
@@ -187,17 +183,15 @@ components:
           type: array
         redact_entities:
           default: []
-          description: Kinds of personal data to look for, such as `tw_id`, `arc` and `passport`; the names are
-            those of the `redact` model. Where they stand is in `redactions`; the text and the lines still hold
-            them. pp-ocr and hybrid-ocr with text, markdown or json
+          description: 要找的個資種類，例如 `tw_id`、`arc` 與 `passport`；名稱同 `redact` 模型。位置在 `redactions`；文字與各行仍保留原內容。pp-ocr
+            與 hybrid-ocr，task 為 text、markdown 或 json
           items:
             maxLength: 40
             type: string
           maxItems: 50
           title: Redact Entities
           type: array
-      description: The same options as at the top level, where older versions of the gateway dropped them. What
-        is given here wins
+      description: 與最上層相同的選項，供舊版閘道會丟掉它們時使用。此處給的值優先
     OcrRequest:
       type: object
       required:
@@ -223,8 +217,7 @@ components:
             type: array
           - type: 'null'
           default: null
-          description: 'Pages to read, counted from 0: `[0, 2]` or `"0-2,4"`, up to 1000 numbers or characters.
-            Omitted: all'
+          description: 要讀的頁面，從 0 起算：`[0, 2]` 或 `"0-2,4"`，上限 1000 個數字或字元。省略時全部
           title: Pages
         page_range:
           anyOf:
@@ -232,7 +225,7 @@ components:
             type: string
           - type: 'null'
           default: null
-          description: Pages to read, counted from 1, such as "1-3,5", as /v1/documents takes them; instead of `pages`
+          description: 要讀的頁面，從 1 起算，例如 "1-3,5"，寫法同 /v1/documents；取代 `pages`
           title: Page Range
         document_annotation_format:
           type: object
@@ -251,8 +244,8 @@ components:
                   type: string
                 schema:
                   type: object
-          description: 'The fields wanted, as `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`.
-            A property is found by its label on the page: its name, `title` or `description`. The answer is in `document_annotation`'
+          description: '要擷取的欄位，寫成 `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`。每個屬性依它在頁面上的標籤尋找：屬性名稱、`title`
+            或 `description`。答案在 `document_annotation`'
         task:
           anyOf:
           - enum:
@@ -263,36 +256,35 @@ components:
             type: string
           - type: 'null'
           default: null
-          description: 'Omitted: markdown, and text for apple-vision and auto-ocr. kv needs hybrid-ocr or sikadeer-ocr'
+          description: 省略時為 markdown，apple-vision 與 auto-ocr 為 text。kv 需要 hybrid-ocr 或 sikadeer-ocr
           title: Task
         dpi:
           default: 200
-          description: Resolution PDF pages are rendered at
+          description: PDF 頁面的渲染解析度
           maximum: 300
           minimum: 72
           title: Dpi
           type: integer
         banned_chars:
           default: ''
-          description: Characters no reader may write; pp-ocr and hybrid-ocr only
+          description: 任何讀取器都不得寫出的字元；僅 pp-ocr 與 hybrid-ocr
           maxLength: 20000
           title: Banned Chars
           type: string
         char_boxes:
           default: false
-          description: Add lines[].chars, a polygon a character; pp-ocr and hybrid-ocr only
+          description: 加上 lines[].chars，每個字元一個多邊形；僅 pp-ocr 與 hybrid-ocr
           title: Char Boxes
           type: boolean
         dewarp:
           default: true
-          description: A photographed page is made flat before it is read; false reads it as it was sent. false
-            works with pp-ocr and hybrid-ocr only
+          description: 拍照的頁面會先攤平再讀；false 時照原樣讀取。false 僅適用於 pp-ocr 與 hybrid-ocr
           title: Dewarp
           type: boolean
         stamp_fields:
           default: []
-          description: Labels of the places that should carry a red or blue stamp, as printed on the form. The answer
-            is in `stamp_checks`, and the stamps found are in `stamps`; pp-ocr and hybrid-ocr with markdown or json
+          description: 應蓋紅章或藍章位置的標籤，照表單上印的字。結果在 `stamp_checks`，找到的章在 `stamps`；pp-ocr 與 hybrid-ocr，task 為 markdown
+            或 json
           items:
             maxLength: 100
             minLength: 1
@@ -303,9 +295,8 @@ components:
           type: array
         redact_entities:
           default: []
-          description: Kinds of personal data to look for, such as `tw_id`, `arc` and `passport`; the names are
-            those of the `redact` model. Where they stand is in `redactions`; the text and the lines still hold
-            them. pp-ocr and hybrid-ocr with text, markdown or json
+          description: 要找的個資種類，例如 `tw_id`、`arc` 與 `passport`；名稱同 `redact` 模型。位置在 `redactions`；文字與各行仍保留原內容。pp-ocr
+            與 hybrid-ocr，task 為 text、markdown 或 json
           items:
             maxLength: 40
             type: string
@@ -331,7 +322,7 @@ components:
         file:
           type: string
           format: binary
-          description: PDF, PNG, JPEG, TIFF, WebP, BMP, or a single HEIC image
+          description: PDF、PNG、JPEG、TIFF、WebP、BMP，或單張 HEIC 影像
         pages:
           anyOf:
           - type: string
@@ -341,8 +332,7 @@ components:
             type: array
           - type: 'null'
           default: null
-          description: 'Pages to read, counted from 0: `[0, 2]` or `"0-2,4"`, up to 1000 numbers or characters.
-            Omitted: all'
+          description: 要讀的頁面，從 0 起算：`[0, 2]` 或 `"0-2,4"`，上限 1000 個數字或字元。省略時全部
           title: Pages
         page_range:
           anyOf:
@@ -350,7 +340,7 @@ components:
             type: string
           - type: 'null'
           default: null
-          description: Pages to read, counted from 1, such as "1-3,5", as /v1/documents takes them; instead of `pages`
+          description: 要讀的頁面，從 1 起算，例如 "1-3,5"，寫法同 /v1/documents；取代 `pages`
           title: Page Range
         document_annotation_format:
           type: object
@@ -369,8 +359,8 @@ components:
                   type: string
                 schema:
                   type: object
-          description: 'The fields wanted, as `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`.
-            A property is found by its label on the page: its name, `title` or `description`. The answer is in `document_annotation`'
+          description: '要擷取的欄位，寫成 `{"type": "json_schema", "json_schema": {"name": ..., "schema": {...}}}`。每個屬性依它在頁面上的標籤尋找：屬性名稱、`title`
+            或 `description`。答案在 `document_annotation`'
         task:
           anyOf:
           - enum:
@@ -381,36 +371,35 @@ components:
             type: string
           - type: 'null'
           default: null
-          description: 'Omitted: markdown, and text for apple-vision and auto-ocr. kv needs hybrid-ocr or sikadeer-ocr'
+          description: 省略時為 markdown，apple-vision 與 auto-ocr 為 text。kv 需要 hybrid-ocr 或 sikadeer-ocr
           title: Task
         dpi:
           default: 200
-          description: Resolution PDF pages are rendered at
+          description: PDF 頁面的渲染解析度
           maximum: 300
           minimum: 72
           title: Dpi
           type: integer
         banned_chars:
           default: ''
-          description: Characters no reader may write; pp-ocr and hybrid-ocr only
+          description: 任何讀取器都不得寫出的字元；僅 pp-ocr 與 hybrid-ocr
           maxLength: 20000
           title: Banned Chars
           type: string
         char_boxes:
           default: false
-          description: Add lines[].chars, a polygon a character; pp-ocr and hybrid-ocr only
+          description: 加上 lines[].chars，每個字元一個多邊形；僅 pp-ocr 與 hybrid-ocr
           title: Char Boxes
           type: boolean
         dewarp:
           default: true
-          description: A photographed page is made flat before it is read; false reads it as it was sent. false
-            works with pp-ocr and hybrid-ocr only
+          description: 拍照的頁面會先攤平再讀；false 時照原樣讀取。false 僅適用於 pp-ocr 與 hybrid-ocr
           title: Dewarp
           type: boolean
         stamp_fields:
           default: []
-          description: Labels of the places that should carry a red or blue stamp, as printed on the form. The answer
-            is in `stamp_checks`, and the stamps found are in `stamps`; pp-ocr and hybrid-ocr with markdown or json
+          description: 應蓋紅章或藍章位置的標籤，照表單上印的字。結果在 `stamp_checks`，找到的章在 `stamps`；pp-ocr 與 hybrid-ocr，task 為 markdown
+            或 json
           items:
             maxLength: 100
             minLength: 1
@@ -421,9 +410,8 @@ components:
           type: array
         redact_entities:
           default: []
-          description: Kinds of personal data to look for, such as `tw_id`, `arc` and `passport`; the names are
-            those of the `redact` model. Where they stand is in `redactions`; the text and the lines still hold
-            them. pp-ocr and hybrid-ocr with text, markdown or json
+          description: 要找的個資種類，例如 `tw_id`、`arc` 與 `passport`；名稱同 `redact` 模型。位置在 `redactions`；文字與各行仍保留原內容。pp-ocr
+            與 hybrid-ocr，task 為 text、markdown 或 json
           items:
             maxLength: 40
             type: string
@@ -434,7 +422,7 @@ components:
           $ref: '#/components/schemas/ExtraBody'
     DocumentV1:
       title: document.v1
-      description: See docs/zh-TW/document-format.md. Fields may be added; their meaning does not change.
+      description: 見 docs/zh-TW/document-format.md。欄位可能增加；既有欄位的意義不變。
       type: object
       required:
       - schema
@@ -590,8 +578,7 @@ components:
                       - type: number
                       - type: 'null'
                     status:
-                      description: How the two readers of hybrid-ocr compare; null with one reader. Whether a person
-                        has to look is in review
+                      description: hybrid-ocr 兩個讀取器比對的結果；只有一個讀取器時為 null。是否需要人看在 review
                       enum:
                       - agreed
                       - resolved
@@ -621,7 +608,7 @@ components:
                     chars:
                       type: array
                     sheet:
-                      description: 'Only where sheets of paper lie on one another: 1 is the lowest'
+                      description: 僅在紙張互相疊放時：1 是最底層
                       type: integer
                       minimum: 1
               blocks:
@@ -802,12 +789,12 @@ components:
                 items:
                   type: string
         redact_entities:
-          description: 'Only when the request has redact_entities: the kinds that were looked for'
+          description: 僅請求帶 redact_entities 時：找過的種類
           type: array
           items:
             type: string
         stamps:
-          description: Only when the request has stamp_fields
+          description: 僅請求帶 stamp_fields 時
           type: array
           items:
             type: object
@@ -837,7 +824,7 @@ components:
                 - type: number
                 - type: 'null'
         stamp_checks:
-          description: 'Only when the request has stamp_fields: one entry a field'
+          description: 僅請求帶 stamp_fields 時：每個欄位一筆
           type: array
           items:
             type: object
@@ -896,20 +883,20 @@ components:
               properties:
                 index:
                   type: integer
-                  description: Counted from 0; `page` counts from 1
+                  description: 從 0 起算；`page` 從 1 起算
                 markdown:
                   type: string
-                  description: 'Never null here: a task without Markdown gives the plain text'
+                  description: 這裡絕不為 null：沒有 Markdown 的 task 給純文字
                 images:
                   type: array
                   maxItems: 0
-                  description: 'Always empty: pictures are not cut out'
+                  description: 一律為空：不裁出圖片
                 dimensions:
                   type: object
                   properties:
                     dpi:
                       type: integer
-                      description: As asked for; an image is not rescaled to it
+                      description: 照請求的值；影像不會依它重新縮放
                     width:
                       type: integer
                     height:
@@ -929,13 +916,12 @@ components:
                         type: integer
                       content:
                         type: string
-                        description: The text of its lines, or the HTML of a table
+                        description: 其各行的文字，或表格的 HTML
           document_annotation:
             anyOf:
             - type: string
             - type: 'null'
-            description: The object that `document_annotation_format` asked for, as a JSON string; a field not found
-              is null
+            description: '`document_annotation_format` 要求的物件，以 JSON 字串表示；找不到的欄位為 null'
           usage_info:
             type: object
             properties:
@@ -949,28 +935,28 @@ components:
           title: Message
           type: string
         type:
-          description: rate_limit_error for 429, else invalid_request_error or, from 500 on, server_error
+          description: 429 為 rate_limit_error，其餘為 invalid_request_error，500 以上為 server_error
           title: Type
           type: string
         param:
           anyOf:
           - type: string
           - type: 'null'
-          description: The field at fault, when the gateway names one
+          description: 出錯的欄位（閘道有指明時）
           title: Param
         code:
-          description: Does not change between releases; branch on it, not on the message
+          description: 跨版本不變；請依它判斷，不要依訊息
           title: Code
           type: string
         retryable:
-          description: Whether the same request can work later
+          description: 同一請求之後能否成功
           title: Retryable
           type: boolean
         retry_after:
           anyOf:
           - type: integer
           - type: 'null'
-          description: Seconds, the same as Retry-After, which every retryable error has
+          description: 秒數，同 Retry-After；每個可重試的錯誤都有
           title: Retry After
       required:
       - message
@@ -993,4 +979,4 @@ components:
     HTTPBearer:
       type: http
       scheme: bearer
-      description: A virtual key of the gateway
+      description: 閘道的虛擬金鑰

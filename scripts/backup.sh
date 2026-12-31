@@ -1,5 +1,5 @@
 #!/bin/bash
-# Back up the database, keep the latest BACKUP_KEEP, and rotate logs larger than LOG_MAX_MB.
+# 備份資料庫、保留最新的 BACKUP_KEEP 份，並輪替大於 LOG_MAX_MB 的日誌。
 source "$(dirname "$0")/env.sh"
 umask 077
 
@@ -14,7 +14,7 @@ PGPASSWORD="${rest%%@*}" pg_dump -h "${address%:*}" -p "${address##*:}" -U litel
 mv "$file.partial" "$file"
 echo "backed up to $file"
 
-# after the backup, which no mistake in a setting should prevent, and before anything is deleted because of one
+# 放在備份之後：任何設定錯誤都不該阻止備份，但因設定錯誤而刪除任何東西之前要先檢查
 check_settings
 ls -1t "$BACKUP_DIR"/litellm-*.dump | tail -n +$((BACKUP_KEEP + 1)) | while read -r old; do rm -- "$old"; done
 

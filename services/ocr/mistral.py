@@ -1,9 +1,8 @@
-"""The OCR API of Mistral, which is what the gateway's own /v1/ocr speaks: LiteLLM turns an upload into a `document`,
-counts its pages from 0, and wants `index`, `markdown` and `usage_info` back. The answer stays a document.v1 object
-with those fields added, so callers of either API read the same lines, boxes and doubts.
+"""Mistral 的 OCR API，也就是閘道自己的 /v1/ocr 所講的格式：LiteLLM 把上傳轉成 `document`，頁碼從 0 起算，並期望取回
+`index`、`markdown` 與 `usage_info`。回應仍是加上這些欄位的 document.v1 物件，因此兩種 API 的呼叫端讀到相同的行、框與疑
+點。
 
-An option this service does not have is refused when the answer would lack a whole part, and otherwise named in
-`warnings` (lib/aigw/options.py).
+本服務沒有的選項，若缺少它會使回答少了整個部分則拒絕，否則在 `warnings` 中指名（lib/aigw/options.py）。
 """
 from __future__ import annotations
 
@@ -18,17 +17,17 @@ from pydantic import BaseModel, Field
 from annotation import Annotation
 
 _INDEXES = re.compile(r"\s*\d{1,9}(\s*-\s*\d{1,9})?\s*(,\s*\d{1,9}(\s*-\s*\d{1,9})?\s*)*")
-# `blocks` are in every answer that has a layout, and `id` only names the request
+# 有版面的每個回答都含 `blocks`，`id` 只是為請求命名
 KEPT = ("include_blocks", "id")
 
 
 class Source(BaseModel):
-    """`document`: the file as a data URI, in the field its type names."""
+    """`document`：data URI 形式的檔案，放在其型別指名的欄位。"""
     type: Literal["document_url", "image_url"]
     document_url: str | None = Field(default=None, description=(
-        "data:application/pdf;base64,... for a PDF. No http(s) address"))
+        "PDF 用 data:application/pdf;base64,...。不收 http(s) 位址"))
     image_url: str | None = Field(default=None, description=(
-        "data:image/png;base64,... for an image. No http(s) address"))
+        "影像用 data:image/png;base64,...。不收 http(s) 位址"))
 
     def uri(self) -> str:
         uri = self.document_url if self.type == "document_url" else self.image_url
@@ -38,7 +37,7 @@ class Source(BaseModel):
 
 
 def one_based(pages: str | int | list[int] | None) -> str | None:
-    """Mistral's page indexes, counted from 0 -> the same pages as this service writes them: [0, 2], "0-2,4" or 3."""
+    """Mistral 的頁面索引（從 0 起算）-> 本服務寫法的相同頁面：[0, 2]、"0-2,4" 或 3。"""
     if pages is None:
         return None
     if isinstance(pages, int):
@@ -58,13 +57,13 @@ def _block(block: Mapping[str, Any], texts: Mapping[str, str]) -> dict[str, Any]
 
 def answer(document: Mapping[str, Any], dpi: int, size: int, ignored: Sequence[str],
            annotation: Annotation | None = None) -> dict[str, Any]:
-    """`document.v1` with the fields of Mistral's answer; `ignored` are the options that had no effect."""
+    """帶 Mistral 回答欄位的 `document.v1`；`ignored` 是沒有作用的選項。"""
     read: Sequence[Mapping[str, Any]] = document["pages"]
     pages: list[dict[str, Any]] = []
     for page in read:
         texts = {line["id"]: line["text"] for line in page["lines"]}
         pages.append({**page, "index": page["page"] - 1, "images": [],
-                      # never null there: a task without Markdown gives the plain text
+                      # 那裡永不為 null：沒有 Markdown 的 task 給純文字
                       "markdown": page["markdown"] if page["markdown"] is not None else page["text"] or "",
                       "blocks": [_block(block, texts) for block in page["blocks"]],
                       "dimensions": {"dpi": dpi, "width": page["width"], "height": page["height"]}})
@@ -72,7 +71,7 @@ def answer(document: Mapping[str, Any], dpi: int, size: int, ignored: Sequence[s
     annotated = None
     if annotation:
         filled, noted = annotation.fill(read)
-        annotated = json.dumps(filled, ensure_ascii=False)  # a string there too
+        annotated = json.dumps(filled, ensure_ascii=False)  # 那裡也是字串
         warnings += noted
     return {**document, "pages": pages, "warnings": warnings, "document_annotation": annotated,
             "usage_info": {"pages_processed": len(pages), "doc_size_bytes": size}}

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install dependencies, create secrets and the database. Safe to repeat: existing keys and data stay.
+# 安裝相依套件、建立秘密與資料庫。可安全重複執行：既有金鑰與資料保留。
 source "$(dirname "$0")/env.sh"
 cd "$ROOT"
 
@@ -8,8 +8,8 @@ for tool in uv psql pg_isready node security openssl; do
 done
 pg_isready -q || die "PostgreSQL does not answer on port $PGPORT (brew services start postgresql@18)"
 
-# First, and no warning like the others below: the OCR service does not read without it, and during an update a process
-# of the running service that is replaced from here on already loads the new code
+# 放第一步，且不像下面其他項目只是警告：沒有它 OCR 服務無法讀取，而且更新期間，執行中服務自此之後被汰換的程序已經會載入
+# 新程式碼
 scripts/build-native.sh
 echo "== installing dependencies from the lockfiles"
 for name in $(services); do uv sync --locked --project "services/$name"; done
@@ -56,7 +56,7 @@ echo "== database"
 url="$(kc_get LITELLM_DATABASE_URL)"
 password="${url#postgresql://litellm:}"
 password="${password%%@*}"
-# only the SCRAM verifier reaches SQL, so the password stays out of the server log
+# 只有 SCRAM verifier 會進到 SQL，因此密碼不會出現在伺服器日誌
 verifier="$(printf '%s' "$password" | gateway/.venv/bin/python scripts/scram.py)"
 [ -n "$(psql -d postgres -Atc "select 1 from pg_roles where rolname = 'litellm'")" ] ||
   psql -d postgres -qc "create role litellm login nosuperuser nocreatedb nocreaterole"
@@ -64,7 +64,7 @@ printf "alter role litellm password '%s';\n" "$verifier" | psql -d postgres -q -
 [ -n "$db_exists" ] || psql -d postgres -qc "create database litellm owner litellm"
 psql -d postgres -q -v ON_ERROR_STOP=1 <<'SQL'
 revoke connect on database litellm from public;
--- LiteLLM recognises missing tables by the English error message
+-- LiteLLM 靠英文錯誤訊息辨認缺少的資料表
 alter database litellm set lc_messages = 'C';
 SQL
 PGPASSWORD="$password" psql -h 127.0.0.1 -U litellm -d litellm -Atqc "select 1" >/dev/null ||

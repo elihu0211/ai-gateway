@@ -1,4 +1,4 @@
-"""Find personal data on a page and paint it out: detectors for text, boxes for text and for what is not text."""
+"""找出頁面上的個資並塗掉：文字的偵測器，以及文字與非文字內容的框。"""
 from redaction.detect import ENTITIES, Hit, RuleError, Ruleset, find, load as load_rules, luhn, valid_tw_id
 from redaction.names import Looked, find_addresses, find_names
 from redaction.paint import SizeMismatch, analyze, paint, redact, upright

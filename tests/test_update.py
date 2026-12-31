@@ -1,7 +1,6 @@
-"""scripts/update.sh against a throwaway checkout: what it deploys, refuses and rolls back.
+"""以用後即丟的 checkout 測試 scripts/update.sh：部署什麼、拒絕什麼、回復什麼。
 
-setup, service and backup are stand-ins, and `curl` is a stub that plays GitHub and the health endpoints.
-Releases are signed with keys made for the test.
+setup、service 與 backup 為替身，`curl` 替身扮演 GitHub 與 health 端點。版本以為測試產生的金鑰簽章。
 """
 import fcntl
 import json
@@ -38,11 +37,11 @@ sleep "${LEAVES_BEHIND:-0}" >/dev/null 2>&1 &
 BACKUP = """#!/bin/bash
 [ -z "${BACKUP_FAILS:-}" ]
 """
-# install has to know that it is part of an update
+# install 必須知道自己是更新的一部分
 SERVICE = """#!/bin/bash
 [ "$1 $UPDATE_RUNNING" = "install yes" ]
 """
-# signs anything and calls every signature good, like a keyring that holds the signer's key
+# 什麼都簽、且把每個簽章都判為有效，如同持有簽署者金鑰的 keyring
 GPG = """#!/bin/bash
 case "$*" in
 *--verify*) printf '[GNUPG:] NEWSIG\\n[GNUPG:] GOODSIG 0123456789ABCDEF someone\\n[GNUPG:] TRUST_ULTIMATE 0 pgp\\n' ;;
@@ -88,10 +87,10 @@ class Checkout(unittest.TestCase):
         self.write(author / ".gitignore", ".venv/\n__pycache__/\nvar/\n")
         self.old = self.commit(author, "first")
         self.git(self.tmp, "clone", "-q", str(self.origin), str(self.server))
-        # the checkout names GitHub, and git reaches the local repository in its place
+        # checkout 指向 GitHub，git 以本機 repository 代替
         self.git(self.server, "config", "remote.origin.url", URL)
         self.git(self.server, "config", f"url.{self.origin}.insteadOf", URL)
-        # env.sh puts this folder first in PATH
+        # env.sh 把這個資料夾放在 PATH 最前面
         self.write(self.server / "gateway/.venv/bin/curl", CURL)
         self.write(self.server / "gateway/.venv/bin/python", f'#!/bin/bash\nexec "{sys.executable}" "$@"\n')
         self.author = author
@@ -192,11 +191,11 @@ class Update(Checkout):
 
 
 class Release(Checkout):
-    """update.sh --release, which nobody watches."""
+    """無人看管的 update.sh --release。"""
 
     def setUp(self):
         super().setUp()
-        self.signers = self.tmp / "allowed_signers"  # beside SETTINGS_FILE
+        self.signers = self.tmp / "allowed_signers"  # SETTINGS_FILE 旁邊
         self.key, self.stranger = self.new_key("trusted"), self.new_key("stranger")
         self.trust(self.key)
 
@@ -268,14 +267,14 @@ class Release(Checkout):
         self.release()
         self.tag("v1.0.0", "-a")
         self.refused("not signed by anyone in")
-        self.git(self.author, "push", "-q", "origin", "HEAD:refs/tags/v1.0.1")  # a name for a commit, no tag object
+        self.git(self.author, "push", "-q", "origin", "HEAD:refs/tags/v1.0.1")  # commit 的名稱，不是 tag 物件
         self.refused("not signed by anyone in")
 
     def test_refuses_another_signer(self):
         self.release()
         self.tag("v1.0.0", key=self.stranger)
         self.refused("not signed by anyone in")
-        # taking a key off the list and putting another one on it is all a change of keys needs
+        # 換金鑰只需要從清單移除一把、放上另一把
         self.trust(self.stranger)
         code, output = self.nightly(runs("success"))
         self.assertEqual(code, 0, output)
@@ -318,7 +317,7 @@ class Release(Checkout):
         self.git(self.author, "commit", "-qm", "topic")
         self.tag("v1.0.0")
         self.refused("did not land on origin/main itself")
-        # merging the branch does not change what ran for its commits; the merge itself can be released
+        # 合併分支不會改變其 commit 跑過什麼；合併本身可以發布
         self.git(self.author, "checkout", "-q", "-B", "main", "origin/main")
         self.git(self.author, "merge", "-q", "--no-ff", "-m", "merge", "topic")
         self.git(self.author, "push", "-q", "origin", "HEAD:main")
@@ -352,7 +351,7 @@ class Release(Checkout):
         self.assertEqual(self.applied.read_text().split(), tries)
         self.refused("it failed before and is not tried again")
         self.assertEqual(self.applied.read_text().split(), tries)
-        # the next release is tried
+        # 嘗試下一個版本
         (self.author / "broken").unlink()
         fixed = self.commit(self.author, "fixed")
         self.tag("v1.0.1")
@@ -366,12 +365,12 @@ class Release(Checkout):
         self.assertEqual((code, self.head()), (-9, new), output)
         self.assertRegex(self.result(), r"^unfinished .* v1\.0\.0: being applied")
         self.refused("the update to v1.0.0 was cut off")
-        # nothing has checked what runs now, so a newer release has nothing to go back to
+        # 目前執行中的版本沒被檢查過，所以較新版本沒有可回復之處
         (self.author / "cut").unlink()
         fixed = self.commit(self.author, "fixed")
         self.tag("v1.0.1")
         self.refused(f"the version before it: {self.old[:7]}")
-        (self.server / "var/release-attempt").unlink()  # finished by hand
+        (self.server / "var/release-attempt").unlink()  # 手動完成
         code, output = self.nightly(runs("success"))
         self.assertEqual((code, self.head()), (0, fixed), output)
 

@@ -1,6 +1,6 @@
-// Calls every image operation with images of any size, built with the sanitizers: scripts/build-native.sh --check.
-// A program of its own, not a library in Python: the sanitizer must be there from the start, and an interpreter that
-// is signed for the hardened runtime drops the variable that would load it.
+// 以任意大小的影像呼叫每個影像運算，並以 sanitizer 建置：scripts/build-native.sh --check。
+// 是獨立程式而不是 Python 中的函式庫：sanitizer 必須從一開始就存在，而為 hardened runtime 簽章的直譯器會丟掉載入它所需
+// 的變數。
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -15,7 +15,7 @@ std::mt19937 rng(0);
 int whole(int from, int to) { return std::uniform_int_distribution<int>(from, to)(rng); }
 float real(float from, float to) { return std::uniform_real_distribution<float>(from, to)(rng); }
 
-// Exactly the bytes an image needs: the last row ends with its last pixel, so one byte too far is noticed.
+// 恰好是影像需要的位元組數：最後一列以最後一個像素結束，多一個位元組就會被發現。
 struct Image {
   std::unique_ptr<uint8_t[]> bytes;
   ocr_image view{};

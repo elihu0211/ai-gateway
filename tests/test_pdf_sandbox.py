@@ -1,4 +1,4 @@
-"""PDFs are parsed in a process of their own (lib/aigw/pdf.py): what it gives back, what it may not do, and how it ends.
+"""PDF 在自己的程序中解析（lib/aigw/pdf.py）：它回傳什麼、不可做什麼，以及如何結束。
 
     uv run --locked --project services/ocr python -m unittest discover -s tests
 """
@@ -42,7 +42,7 @@ class Parsing(unittest.TestCase):
         with pdf.Document(two_pages(), load(Pdf, {})) as document:
             with self.assertRaises(pdf.Unreadable):
                 document.render(7, 1)
-            self.assertEqual(document.size(0), (200.0, 100.0))  # it still answers
+            self.assertEqual(document.size(0), (200.0, 100.0))  # 它仍會回應
 
     def test_it_is_ended_beyond_the_time_and_the_memory_it_may_take(self):
         for limits, word in ((Pdf(pdf_timeout=0, pdf_max_memory_mb=0), "seconds"),
@@ -53,7 +53,7 @@ class Parsing(unittest.TestCase):
 
 class Sandbox(unittest.TestCase):
     def test_what_parses_the_file_cannot_read_write_connect_or_start_anything(self):
-        # CTL_KERN, KERN_PROCARGS2: the arguments and the environment a process was started with, where the keys are
+        # CTL_KERN、KERN_PROCARGS2：程序啟動時的參數與環境變數，金鑰就在那裡
         attempts = """
 import ctypes, os, socket, subprocess, sys
 sys.path.insert(0, sys.argv[1])
@@ -102,7 +102,7 @@ pdfchild.main()
         with tempfile.TemporaryDirectory() as folder:
             child = pathlib.Path(folder, "refused.py")
             child.write_text(refused, encoding="utf-8")
-            large = two_pages() + bytes(1 << 20)  # more than a pipe holds: the parser is gone while this is written
+            large = two_pages() + bytes(1 << 20)  # 超過 pipe 容量：寫入時解析器已經不在
             with mock.patch.object(pdf, "CHILD", str(child)), self.assertLogs("aigw.pdf") as logged, \
                     self.assertRaisesRegex(pdf.Stopped, "could not close its sandbox"):
                 pdf.Document(large, load(Pdf, {}))
@@ -152,7 +152,7 @@ time.sleep(60)
         assert parent.stdout
         self.addCleanup(parent.stdout.close)
         child = int(parent.stdout.readline())
-        os.kill(child, 0)  # it is there
+        os.kill(child, 0)  # 它在那裡
         parent.kill()
         for _ in range(100):
             try:

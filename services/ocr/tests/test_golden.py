@@ -1,4 +1,4 @@
-"""Unit tests for services/ocr/comparison/golden.py."""
+"""services/ocr/comparison/golden.py 的單元測試。"""
 import importlib.util
 import pathlib
 import sys

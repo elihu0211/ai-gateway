@@ -1,8 +1,7 @@
-"""Stage 4: align the two readings character by character and decide, or ask a person.
+"""第 4 階段：逐字元對齊兩個讀法並裁定，或交給人。
 
-No guessing: where the two CTC readers differ without a clear winner, both readings are written out
-as ⟦A|B⟧. A third reading (the full model's decoder, for those lines only) settles a line when it is
-what reader A, PP-OCRv6, read; otherwise the line stays as the two readers left it, marked for a person.
+不猜測：兩個 CTC 讀取器不同且沒有明顯勝方時，兩個讀法都寫成 ⟦A|B⟧。第三個讀法（僅針對這些行的完整模型 decoder）在與讀取
+器 A（PP-OCRv6）讀到的一致時裁定該行；否則該行維持兩個讀取器的原狀，標記給人看。
 """
 from __future__ import annotations
 
@@ -13,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from recognizers.base import LineRead, is_simplified
 
-if TYPE_CHECKING:  # only for the annotation: this module needs the standard library alone
+if TYPE_CHECKING:  # 僅用於型別註記：本模組只需標準函式庫
     from config import Arbiter
 
 AGREED, RESOLVED, REVIEW = "agreed", "resolved", "review"
@@ -21,11 +20,11 @@ AGREED, RESOLVED, REVIEW = "agreed", "resolved", "review"
 
 @dataclass(frozen=True)
 class Difference:
-    """A stretch where the readers disagree."""
+    """讀取器意見不同的一段。"""
 
     a: str
     b: str
-    a_confidence: float | None  # None: this reader has no character here
+    a_confidence: float | None  # None：此讀取器在這裡沒有字元
     b_confidence: float | None
     chosen: str
     needs_review: bool
@@ -33,11 +32,11 @@ class Difference:
 
 @dataclass(frozen=True)
 class Verdict:
-    text: str  # best reading, no marks
-    marked: str  # with ⟦A|B⟧ where a person should look
+    text: str  # 最佳讀法，不含標記
+    marked: str  # 在需要人查看處標 ⟦A|B⟧
     status: str  # agreed | resolved | review
-    confidence: float  # weakest character of `text`
-    agreement: float  # share of aligned positions that match
+    confidence: float  # `text` 中最弱的字元
+    agreement: float  # 對齊位置中相符的比例
     differences: tuple[Difference, ...]
 
 
@@ -46,24 +45,24 @@ def load_common_characters(path: Path) -> frozenset[str]:
 
 
 def normal(character: str) -> str:
-    """Full and half width forms are the same reading."""
+    """全形與半形視為同一讀法。"""
     return unicodedata.normalize("NFKC", character)
 
 
 def simplified(text: str) -> int:
-    """How many Simplified forms the text holds."""
+    """文字中含多少簡體字形。"""
     return sum(map(is_simplified, text))
 
 
 def for_decoder(line: dict) -> bool:
-    """Is this line worth a third reading? Only a disputed line that is mostly Chinese: the decoder generates
-    its text, and on codes and numbers it swaps O and 0 and drops digits, so those stay marked for a person."""
+    """這一行值得第三次讀取嗎？只限以中文為主的爭議行：decoder 是生成文字，在代碼與數字上會混淆 O 與 0 並漏字，因此那些保留
+    標記給人看。"""
     body = "".join(line["text"].split())
     return line["status"] == REVIEW and 2 * sum("\u4e00" <= c <= "\u9fff" for c in body) >= len(body) > 0
 
 
 def align(a: str, b: str) -> list[tuple[int | None, int | None]]:
-    """Character-level Levenshtein alignment as pairs of positions; None is a gap."""
+    """字元層級的 Levenshtein 對齊，以位置對表示；None 為缺口。"""
     left, right = [normal(c) for c in a], [normal(c) for c in b]
     cost = [[i + j if i == 0 or j == 0 else 0 for j in range(len(right) + 1)] for i in range(len(left) + 1)]
     for i in range(1, len(left) + 1):
@@ -85,11 +84,10 @@ def align(a: str, b: str) -> list[tuple[int | None, int | None]]:
 
 
 def confirms(third: str, first: str) -> bool:
-    """Does the decoder's reading settle a disputed line in favour of PP-OCRv6's?
+    """decoder 的讀法能否讓爭議行裁定給 PP-OCRv6 的讀法？
 
-    Nothing else it says counts. Measured on real pages (docs/zh-TW/ocr-evaluation.md), a line it settled with reader B,
-    or with a mix of the two, was wrong three times as often as one it settled with PP-OCRv6; and its own text, which is
-    generated, was further from the page than what the two CTC readers had left."""
+    它說的其他任何內容都不算數。在真實頁面上量測（docs/zh-TW/ocr-evaluation.md），它用讀取器 B 或兩者混合裁定的行，出錯
+    率是用 PP-OCRv6 裁定者的三倍；而它自己生成的文字，比兩個 CTC 讀取器留下的結果離頁面更遠。"""
     def plain(text: str) -> str:
         return "".join(normal(text).split())
 
@@ -97,10 +95,10 @@ def confirms(third: str, first: str) -> bool:
 
 
 def apply_third_readings(result: dict, readings: list[str], banned: str = "", traditional_only: bool = False) -> dict:
-    """Fold the third reader's texts into the lines of for_decoder(), in the order first_pass() gave their crops.
+    """把第三個讀取器的文字併入 for_decoder() 的行，順序依 first_pass() 給出裁切圖的順序。
 
-    banned: characters the caller does not want; traditional_only: nor any Simplified form. The decoder generates
-    text and cannot be held to a list, so a reading that holds one is not reported."""
+    banned：呼叫端不要的字元；traditional_only：也不要任何簡體字形。decoder 生成文字而無法限制在清單內，因此含有這類字元
+    的讀法不予回報。"""
     disputed = [line for line in result["lines"] if for_decoder(line)]
     for line, reading in zip(disputed, readings):
         first = line["readings"]["pp_ocrv6"]["text"]
@@ -113,13 +111,12 @@ def apply_third_readings(result: dict, readings: list[str], banned: str = "", tr
 
 
 def covered(line: dict) -> bool:
-    """Whether part of the line may be hidden, under a stamp or under a sheet or a note that lies on it."""
+    """行是否有一部分可能被遮住，例如在印章下，或在壓著它的紙張或便條下。"""
     return line.get("stamp") == "over" or bool(line.get("cut_off"))
 
 
 def finalise(result: dict) -> dict:
-    """Page text and review count from the lines. A line that something covers is for a person to check whatever the
-    readers made of it."""
+    """由各行得出頁面文字與待複核數。被東西蓋住的行，不論讀取器怎麼讀，都交由人檢查。"""
     for line in result["lines"]:
         if covered(line):
             line["status"] = REVIEW
@@ -133,14 +130,14 @@ class Arbitrator:
         self.options, self.common = options, common
 
     def score(self, text: str, confidence: float) -> float:
-        """CTC confidence, plus a bonus for common Traditional characters; Simplified forms lose."""
+        """CTC 信心值，加上常用繁體字的加分；簡體字形扣分。"""
         han = [c for c in text if "\u4e00" <= c <= "\u9fff"]
         share = sum(c in self.common for c in han) / len(han) if han else 1.0
         return confidence + self.options.dictionary_weight * share - (1.0 if simplified(text) else 0.0)
 
     def resolve(self, a: str, b: str, a_confidence: float | None, b_confidence: float | None) -> Difference:
         if a_confidence is None or b_confidence is None:
-            # only one reader saw something: there is nothing to compare it with, so a person decides
+            # 只有一個讀取器看到東西：沒有可比對的對象，因此由人決定
             return Difference(a, b, a_confidence, b_confidence, a or b, True)
         first, second = self.score(a, a_confidence), self.score(b, b_confidence)
         chosen, confidence = (a, a_confidence) if first > second else (b, b_confidence)
@@ -163,7 +160,7 @@ class Arbitrator:
             right = [j for _, j in pending if j is not None]
             x, y = "".join(a.text[i] for i in left), "".join(b.text[j] for j in right)
             pending.clear()
-            if not x.strip() and not y.strip():  # spacing is not a disagreement
+            if not x.strip() and not y.strip():  # 空格差異不算分歧
                 text.append(max(x, y, key=len))
                 marked.append(max(x, y, key=len))
                 return
@@ -180,7 +177,7 @@ class Arbitrator:
             if i is not None and j is not None and normal(a.text[i]) == normal(b.text[j]):
                 flush()
                 matches += 1
-                text.append(b.text[j])  # reader B writes full-width punctuation, as on Taiwanese paper
+                text.append(b.text[j])  # 讀取器 B 寫全形標點，如台灣的紙本文件
                 marked.append(b.text[j])
                 weakest.append(max(a.confidences[i], b.confidences[j]))
             else:

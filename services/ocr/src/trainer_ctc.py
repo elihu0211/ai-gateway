@@ -1,17 +1,16 @@
-"""Stage 5: CTC fine-tuning on your own line crops. CPU by default.
+"""第 5 階段：用你自己的行裁切圖做 CTC 微調。預設用 CPU。
 
-Manifest (the format of the official SikaDeer-Flash finetune.py): one JSON object per line,
-    {"image": "crops/0001.png", "text": "第一條　本法所稱", "vertical": false}
-Paths are relative to the manifest. Each image holds ONE text line.
+manifest（官方 SikaDeer-Flash finetune.py 的格式）：每行一個 JSON 物件，
+{"image": "crops/0001.png", "text": "第一條　本法所稱", "vertical": false}
+路徑相對於 manifest。每張影像含一行文字。
 
-    python trainer_ctc.py sikadeer --train train.jsonl --valid valid.jsonl --out runs/my-flash
-    python trainer_ctc.py ppocr    --train train.jsonl --valid valid.jsonl --out runs/my-ppocr
+python trainer_ctc.py sikadeer --train train.jsonl --valid valid.jsonl --out runs/my-flash
+python trainer_ctc.py ppocr    --train train.jsonl --valid valid.jsonl --out runs/my-ppocr
 
-`sikadeer` trains in PyTorch and writes a model folder; to use it set models.sikadeer to that folder and
-recognizer.b_backend to torch. It needs model.safetensors (FETCH_TRAINING=1 services/ocr/fetch.sh).
+`sikadeer` 以 PyTorch 訓練並寫出模型資料夾；使用時把 models.sikadeer 設為該資料夾、recognizer.b_backend 設為 torch。需要
+model.safetensors（FETCH_TRAINING=1 services/ocr/fetch.sh）。
 
-`ppocr`: the shipped ONNX file cannot be trained. This writes PaddleOCR label files and prints the training
-command to run in a PaddleOCR checkout.
+`ppocr`：出廠的 ONNX 檔無法訓練。這會寫出 PaddleOCR 標籤檔並印出要在 PaddleOCR checkout 中執行的訓練指令。
 """
 from __future__ import annotations
 
@@ -119,7 +118,7 @@ def train_sikadeer(args: argparse.Namespace) -> None:
     for step in range(1, args.steps + 1):
         rows = random.sample(train, min(args.batch, len(train)))
         labels = [[classes[c] for c in row["text"] if c in classes] for row in rows]
-        model.eval()  # keep dropout and statistics as shipped; gradients still flow
+        model.eval()  # 維持出廠的 dropout 與統計值；梯度仍流動
         log_probs, lengths = forward(rows)
         target = torch.tensor([i for label in labels for i in label], dtype=torch.long)
         loss = torch.nn.functional.ctc_loss(log_probs.float(), target, lengths, torch.tensor([len(l) for l in labels]),
@@ -146,7 +145,7 @@ def prepare_ppocr(args: argparse.Namespace) -> None:
         labels = []
         for number, row in enumerate(read_manifest(manifest)):
             image = load_rgb(row["image"])
-            if row["vertical"]:  # PP-OCR reads left to right: the column is turned on its side, as at inference
+            if row["vertical"]:  # PP-OCR 由左至右讀：直欄橫躺，同推論時
                 image = np.rot90(image)
             name = f"images/{split}-{number:06d}.png"
             cv2.imwrite(str(out / name), cv2.cvtColor(np.ascontiguousarray(image), cv2.COLOR_RGB2BGR))

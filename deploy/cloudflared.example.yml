@@ -1,12 +1,10 @@
-# Publishing the API through Cloudflare Tunnel (docs/zh-TW/deploy-server.md, step 10).
-# Copy to ~/.cloudflared/config.yml and fill in the tunnel's UUID, your user name and the hostname. Also set in
-# settings.env:
+# 透過 Cloudflare Tunnel 發布 API（docs/zh-TW/deploy-server.md，步驟 10）。
+# 複製到 ~/.cloudflared/config.yml，填入 tunnel 的 UUID、你的使用者名稱與主機名稱。同時在 settings.env 設定：
 #   TRUST_LOCAL_PROXY=true
-# `service` below is the gateway at its default address: change it with GATEWAY_PORT.
+# 下面的 `service` 是預設位址上的閘道：用 GATEWAY_PORT 改它。
 #
-# Only the calling paths are published. The Admin UI and management routes stay off the internet:
-# reach them over an SSH tunnel. The document paths are spelled out because `/v1/documents/.*` would also let
-# `/v1/documents/../anything` through to the gateway.
+# 只發布呼叫用的路徑。Admin UI 與管理路由不上網際網路：請經 SSH tunnel 存取。document 路徑逐一列出，因為
+# `/v1/documents/.*` 也會讓 `/v1/documents/../anything` 通到閘道。
 tunnel: 00000000-0000-0000-0000-000000000000
 credentials-file: /Users/you/.cloudflared/00000000-0000-0000-0000-000000000000.json
 ingress:

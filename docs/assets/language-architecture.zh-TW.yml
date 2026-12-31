@@ -1,5 +1,5 @@
-# Source: services/, gateway/, lib/aigw/, deploy/, scripts/ (checked 2026-12-24)
-# Redraw: uv run <draw-layered-diagrams>/scripts/draw.py docs/assets
+# 來源：services/、gateway/、lib/aigw/、deploy/、scripts/（2026-12-24 核對）
+# 重繪：uv run <draw-layered-diagrams>/scripts/draw.py docs/assets
 title: 各語言在 macos-ai-gateway 的最佳位置
 subtitle: （Mac Studio M5 Max 48 GB 原生多語言分工目標架構）
 footer: 用對的語言扛瓶頸：高併發交給 Go、安全沙盒交給 Swift／Rust、GPU 推論交給 C++／Obj-C++、實驗留在 Python

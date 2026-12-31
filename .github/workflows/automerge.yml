@@ -1,9 +1,9 @@
-# Merges a Dependabot pull request once `ci` passed for it, which for those includes the macOS jobs (ci.yml).
-# The ruleset of main still has the last word: `ci` and CodeQL. No code of the pull request runs here.
+# Dependabot 的 pull request 一旦 `ci` 通過就合併；這類 PR 的 `ci` 包含 macOS job（ci.yml）。
+# main 的 ruleset 仍有最後決定權：`ci` 與 CodeQL。這裡不會執行 pull request 的任何程式碼。
 name: automerge
 
 on:
-  workflow_run: # GitHub reads this file from the default branch only
+  workflow_run: # GitHub 只從預設分支讀取這個檔案
     workflows: [ci]
     types: [completed]
 
@@ -11,7 +11,7 @@ permissions: {}
 
 jobs:
   merge:
-    # the actor is who pushed: a commit somebody else added to the branch is left for them to merge
+    # actor 是推送者：別人加到該分支的 commit 留給他們自己合併
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
@@ -22,12 +22,12 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      actions: write # start `ci` on main
+      actions: write # 在 main 上啟動 `ci`
     steps:
       - name: Merge, and check main
         env:
-          # AUTOMERGE_TOKEN is optional: the token of a workflow may not merge a change to a workflow, which is what
-          # an update of an action is. A fine-grained token with Contents, Pull requests and Workflows can.
+          # AUTOMERGE_TOKEN 為選用：workflow 的 token 可能無法合併對 workflow 的變更，而 action 的更新正是如此。具備
+          # Contents、Pull requests、Workflows 權限的 fine-grained token 則可以。
           OWN_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
           GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN || github.token }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -39,10 +39,10 @@ jobs:
             echo "No open pull request of Dependabot is at $HEAD_SHA: nothing to do."
             exit 0
           fi
-          # CodeQL may still be running, and the ruleset refuses until it has a result
+          # CodeQL 可能還在執行，ruleset 在它有結果前會拒絕
           for _ in $(seq 50); do
             if gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$HEAD_SHA"; then
-              # What this token merges starts no workflow by itself, and a release needs `ci` on the newest commit
+              # 用這個 token 合併的內容本身不會啟動任何 workflow，而發布版本需要最新 commit 上的 `ci`
               [ -n "$OWN_TOKEN" ] || GH_TOKEN="${{ github.token }}" gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main
               exit 0
             fi

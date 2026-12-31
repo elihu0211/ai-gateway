@@ -1,4 +1,4 @@
-"""Example client. Usage: client.py <model> <image or PDF> [text|markdown|json|kv]"""
+"""範例用戶端。用法：client.py <model> <圖片或 PDF> [text|markdown|json|kv]"""
 import base64
 import io
 import mimetypes
@@ -13,14 +13,14 @@ if len(sys.argv) < 3:
 client = OpenAI(
     base_url=os.environ.get("OCR_BASE_URL", "http://127.0.0.1:4000/v1"),
     api_key=os.environ["OCR_API_KEY"],
-    # a full queue answers 429, so let the SDK back off and retry; a page may wait minutes in the queue
+    # 佇列滿時會回 429，因此讓 SDK 退避後重試；一頁可能在佇列中等上數分鐘
     max_retries=8,
     timeout=600,
 )
 
 
 def pages(path):
-    """Data URIs. A PDF is rendered page by page (pages with a text layer do not need OCR)."""
+    """Data URI。PDF 逐頁算繪（有文字層的頁面不需要 OCR）。"""
     if path.lower().endswith(".pdf"):
         import pypdfium2
 

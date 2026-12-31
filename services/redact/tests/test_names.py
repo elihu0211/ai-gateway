@@ -1,6 +1,6 @@
-"""The names Apple's model finds: how the text is cut for it, what is taken from its answer, and what is painted.
+"""Apple 模型找出的姓名：文字如何切段送給它、從它的回答取用什麼，以及塗掉什麼。
 
-The helper is replaced by a script, so these run on a Mac without the model.
+輔助程式以一支腳本取代，所以這些測試在沒有該模型的 Mac 上也能執行。
 
     uv run --project services/redact python -m unittest discover -s services/redact/tests
 """
@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from test_service import FakeOcr, data_uri, page  # first: it puts the service on the path
+from test_service import FakeOcr, data_uri, page  # 最先匯入：它會把服務加入匯入路徑
 
 import jobs  # noqa: E402
 import redaction  # noqa: E402
@@ -68,7 +68,7 @@ class Placing(unittest.TestCase):
         text = "地點\n花蓮縣秀林鄉富世村1\n28號之3\n重量 5 公斤"
         both = [(1, "花蓮縣秀林鄉富世村1"), (2, "28號之3")]
         self.assertEqual(self.painted(text, "花蓮縣秀林鄉富世村128號之3"), both)
-        self.assertEqual(self.painted(text, "花蓮縣秀林鄉富世村1"), both)  # the model copied one line of it
+        self.assertEqual(self.painted(text, "花蓮縣秀林鄉富世村1"), both)  # 模型只抄了其中一行
         self.assertEqual(self.painted("花蓮縣秀\n林鄉富世村12號", "林鄉富世村12號"),
                          [(0, "花蓮縣秀"), (1, "林鄉富世村12號")])
 

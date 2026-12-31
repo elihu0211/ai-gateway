@@ -1,11 +1,11 @@
-# `api_base` and `timeout` come from the settings of the service that serves a model (config/defaults.env, through
-# gateway/run.sh); `api_key` is a placeholder, because services listen on loopback and have no authentication.
+# `api_base` 與 `timeout` 取自提供該模型之服務的設定（config/defaults.env，經由
+# gateway/run.sh）；`api_key` 只是佔位值，因為服務監聽 loopback，沒有驗證。
 #
-# An OCR model has two entries under one name, so that a key, its limits and its usage cover both ways to call it:
+# 一個 OCR 模型在同一名稱下有兩筆，讓金鑰、它的上限與用量涵蓋兩種呼叫方式：
 #   openai/   POST /v1/chat/completions
-#   mistral/  POST /v1/ocr, LiteLLM's own route: a file upload or Mistral's OCR API, which services/ocr/mistral.py answers
-# LiteLLM keeps chat calls off the second because of `supported_endpoints`. It does not check that for /v1/ocr, so there
-# the weights decide. Use weights, not `order`: with `order` a failed call is sent a second time.
+#   mistral/  POST /v1/ocr，LiteLLM 自己的路由：檔案上傳或 Mistral 的 OCR API，由 services/ocr/mistral.py 回應
+# LiteLLM 依 `supported_endpoints` 讓 chat 呼叫避開第二筆。它對 /v1/ocr 不做這項檢查，所以由權重決定。
+# 用權重，不要用 `order`：用 `order` 時，失敗的呼叫會再送第二次。
 model_list:
   - model_name: apple-vision
     litellm_params:
@@ -97,14 +97,14 @@ model_list:
       supported_endpoints: [/v1/ocr]
       enforce_supported_endpoints: true
       ocr_cost_per_page: 0
-  # de-identification: services/redact reads the page through the OCR service and paints the personal data out
+  # 去識別化：services/redact 透過 OCR 服務讀頁面，再把個資塗掉
   - model_name: redact
     litellm_params:
       model: openai/redact
       api_base: os.environ/REDACT_API_BASE
       api_key: unused
       timeout: os.environ/REDACT_REQUEST_TIMEOUT
-  # MLX VLM OCR: PaddleOCR-VL-1.8 BF16 on Apple Silicon unified memory (services/mlx-ocr)
+  # MLX VLM OCR：PaddleOCR-VL-1.8 BF16，使用 Apple Silicon 統一記憶體（services/mlx-ocr）
   - model_name: paddleocr-vl
     litellm_params:
       model: openai/paddleocr-vl
@@ -123,7 +123,7 @@ model_list:
       supported_endpoints: [/v1/ocr]
       enforce_supported_endpoints: true
       ocr_cost_per_page: 0
-  # Uzhi-OCR Luma 3.1 (0.85B qwen3_5 BF16) on Apple Silicon MLX (services/mlx-ocr)
+  # Uzhi-OCR Luma 3.1（0.85B qwen3_5 BF16），執行於 Apple Silicon MLX（services/mlx-ocr）
   - model_name: uzhi-ocr
     litellm_params:
       model: openai/uzhi-ocr
@@ -147,33 +147,33 @@ general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
   database_url: os.environ/DATABASE_URL
   database_connection_pool_limit: 10
-  # A request is held in memory whole, and the queues of the services only count it after its body has arrived.
-  # So the gateway takes this many at a time (gateway/run.sh sets the number); as many more wait for a second, their
-  # body unread, and the rest get a 503. An open /v1/documents/.../events stream counts as one.
+  # 請求整個放在記憶體中，而服務的佇列要到主體到齊後才把它算進去。
+  # 所以閘道一次只收這麼多個（數字由 gateway/run.sh 設定）；另有同樣多個可等一秒、主體先不讀，
+  # 其餘回 503。開啟中的 /v1/documents/.../events 串流算一個。
   max_in_flight_requests_per_worker: os.environ/GATEWAY_MAX_REQUESTS
-  # A caller who gives up ends the call to the service, which then drops the job if it is still queued. Off by default in
-  # LiteLLM: without it the abandoned page is read anyway, and a retry queues the same page again.
+  # 呼叫端放棄時，也結束對服務的呼叫；工作若還在佇列中，服務就丟掉它。LiteLLM 預設關閉：
+  # 沒有它，被放棄的頁面仍會照讀，而重試會把同一頁再排一次。
   # tests/test_gateway_disconnect.py
   cancel_on_disconnect: true
-  # Models come from this file only, so that nobody can add one in the Admin UI that sends documents elsewhere.
-  # Both lines are needed. The first refuses new models. The second ignores what the database already holds, which
-  # an old `true` in the database, STORE_MODEL_IN_DB or a settings change through the API would otherwise load.
+  # 模型只來自這個檔案，讓任何人都無法在 Admin UI 新增把文件送往別處的模型。
+  # 兩行都需要。第一行拒絕新模型。第二行忽略資料庫中既有的內容；否則資料庫裡舊的 `true`、
+  # STORE_MODEL_IN_DB 或經 API 的設定變更仍會載入它。
   store_model_in_db: false
   supported_db_objects: []
-  # inputs and results are sensitive: keep only usage and status
+  # 輸入與結果屬敏感資料：只保留用量與狀態
   store_prompts_in_spend_logs: false
-  # nor the error text of a service in the row of a failed request: its status stays, the text is in the gateway's log
+  # 失敗請求那一列也不保留服務的錯誤文字：狀態保留，文字在閘道紀錄中
   spend_logs_metadata_fields:
     exclude: [error_information]
   maximum_spend_logs_retention_period: 90d
-  # clients connect directly, so the login rate limit uses their address
-  # (gateway/run.sh replaces this when TRUST_LOCAL_PROXY is set)
+  # 用戶端直接連線，所以登入速率限制用它們的位址
+  # （設定 TRUST_LOCAL_PROXY 時，gateway/run.sh 會取代這一行）
   trusted_proxy_ranges: []
-  # The documents API of the OCR service. A key may use it when its `allowed_routes` cover /v1/documents
-  # (scripts/documents-key.sh). `auth: false` is not "open": the gateway still checks the key on every
-  # /v1/documents/... path (it exempts only the exact path, POST), and the service checks every request.
-  # `auth: true` would instead need `allowed_passthrough_routes`, a LiteLLM Enterprise feature.
-  # The added header lets the service refuse anything but documents arriving through this route.
+  # OCR 服務的文件 API。金鑰的 `allowed_routes` 涵蓋 /v1/documents 時才能使用它
+  # （scripts/documents-key.sh）。`auth: false` 不代表「開放」：閘道仍會檢查每個 /v1/documents/... 路徑的金鑰
+  # （只豁免完全相符的路徑 POST），服務也檢查每個請求。
+  # `auth: true` 則需要 `allowed_passthrough_routes`，那是 LiteLLM Enterprise 功能。
+  # 加上的標頭讓服務能拒絕經此路由進來、但不是文件 API 的請求。
   pass_through_endpoints:
     - path: /v1/documents
       target: os.environ/OCR_DOCUMENTS_URL
@@ -185,9 +185,9 @@ general_settings:
       timeout: 3600
 
 router_settings:
-  # one local backend per model: a retry would only repeat the same heavy work
+  # 每個模型只有一個本機後端：重試只會重做同樣繁重的工作
   num_retries: 0
-  # and a cooldown would turn a single 429 or 503 into rejecting everything for a while
+  # 而冷卻會讓一次 429 或 503 變成一段時間內全部拒絕
   disable_cooldowns: true
 
 litellm_settings:
@@ -195,13 +195,13 @@ litellm_settings:
   turn_off_message_logging: true
   request_timeout: 600
   json_logs: true
-  # For a key made without limits of its own, so that one caller cannot take the whole gateway. gateway/run.sh puts
-  # the numbers in and leaves out a 0; LiteLLM would pass what it reads from the environment on as text.
+  # 給建立時沒設自己上限的金鑰，避免單一呼叫端占滿整個閘道。gateway/run.sh 填入數字，0 則略去；
+  # LiteLLM 會把從環境讀到的值以文字往下傳。
   default_key_generate_params:
     max_parallel_requests: KEY_MAX_PARALLEL_REQUESTS
     rpm_limit: KEY_RPM_LIMIT
-  # A new account may use no model until an administrator gives it one. Without this, anyone who can log in to the
-  # Admin UI can make a key outside every team that calls all models. It does not apply to proxy_admin, to keys that
-  # belong to a team, or to accounts that already exist.
+  # 新帳號在管理者指派模型之前不能使用任何模型。沒有這項，任何能登入 Admin UI 的人都能在所有團隊之外
+  # 建立可呼叫全部模型的金鑰。它不適用於 proxy_admin、屬於團隊的金鑰，
+  # 或已經存在的帳號。
   default_internal_user_params:
     models: [no-default-models]

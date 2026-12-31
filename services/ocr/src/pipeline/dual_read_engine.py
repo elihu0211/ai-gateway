@@ -1,8 +1,7 @@
-"""Stage 3 and the main line: prepare, detect, read every line twice in parallel, arbitrate, and send
-only the disputed lines to a third reader.
+"""第 3 階段與主流程：前處理、偵測、每行平行讀兩次、裁定，只把爭議行送給第三個讀取器。
 
-One engine lives in each worker process. The two CTC readers run on the CPU. With `coreml` enabled (on by default)
-detection, reader A and reader B (MPS BF16) run on the GPU for its shapes, in the service's inference process.
+每個 worker 行程內有一個引擎。兩個 CTC 讀取器在 CPU 上執行。啟用 `coreml`（預設開啟）時，偵測、讀取器 A 與讀取器 B（MPS
+BF16）針對其形狀在服務的推論行程中以 GPU 執行。
 """
 from __future__ import annotations
 
@@ -35,46 +34,45 @@ from recognizers.base import LineRead, ReadOptions
 
 log = logging.getLogger("uvicorn.error")
 
-# A tall line is read as a column, from the top down, unless PP-OCRv6 is this sure of it as a line that runs up the page
-# and surer by this much than of the column. A piece this many times as long as it is wide is enough to tell
+# 高的行視為直欄由上往下讀，除非 PP-OCRv6 對它作為向上行的把握有這麼高，且比直欄讀法高出這麼多。長為寬這麼多倍的一段就
+# 足以判斷
 UPWARD, UPWARD_LEAD, UPWARD_PIECE = 0.75, 0.25, 10
 
-# crops -> the decoder's text for each, "" where it has none
+# 裁切圖 -> 各自的 decoder 文字，沒有時為 ""
 ThirdReader = Callable[[list[np.ndarray]], list[str]]
-# a page, or a part of one -> the lines found on it
+# 頁面或其一部分 -> 在其上找到的行
 Detect = Callable[[np.ndarray], list[np.ndarray]]
 
-# how sure of a faint line reader A has to be, on the average of its characters: measured on synthetic pages, faded
-# print reads at 0.99 and more, and half of what shows through from the back under 0.63
+# 讀取器 A 對淡行字元平均需要多少把握：在合成頁面上量測，褪色印刷可讀到 0.99 以上，背面透出的字有一半低於 0.63
 FAINT_SURE = 0.9
-# points along each side of a line's polygon that give its bbox on a page that was made flat: the line is bent there
+# 已攤平頁面上，行多邊形每邊用於給出其 bbox 的點數：行在那裡是彎的
 SIDE_POINTS = 32
 
 
 @dataclass
 class Segmented:
     page: PreparedPage
-    turn: int  # degrees the page was turned counterclockwise to stand upright
-    regions: Regions  # the sheets and notes that lie on the page
-    plain: tuple[np.ndarray, np.ndarray]  # the page, and the page without what lies on it
-    lifted: tuple[np.ndarray, np.ndarray]  # the same two without the ink of the red stamps
+    turn: int  # 頁面為轉正而逆時針旋轉的度數
+    regions: Regions  # 壓在頁面上的紙張與便條
+    plain: tuple[np.ndarray, np.ndarray]  # 頁面，以及去除其上物品的頁面
+    lifted: tuple[np.ndarray, np.ndarray]  # 同樣兩者但去掉紅色印章墨跡
     polygons: list[np.ndarray] = field(default_factory=list)
     crops: list[np.ndarray] = field(default_factory=list)
     vertical: list[bool] = field(default_factory=list)
-    stamped: list[stamps.Part | None] = field(default_factory=list)  # what a stamp is to each line
-    upward: list[bool] = field(default_factory=list)  # lies on its side, runs up; the polygon starts at the first character
-    # what a page that was made flat does not hold, read from the picture as it was sent: above and below it
+    stamped: list[stamps.Part | None] = field(default_factory=list)  # 印章與各行的關係
+    upward: list[bool] = field(default_factory=list)  # 橫躺、向上延伸；多邊形從第一個字元起
+    # 攤平頁面未包含、從原始照片讀取的部分：其上方與下方
     before: Segmented | None = None
     after: Segmented | None = None
 
     def in_order(self) -> list[Segmented]:
-        """Everything that is read for this page, each with coordinates of its own, in reading order."""
+        """為此頁讀取的所有內容，各有自己的座標，依閱讀順序。"""
         return [part for part in (self.before, self, self.after) if part is not None]
 
     def add(self, polygon: np.ndarray, part: stamps.Part | None) -> None:
-        """A line, unless nothing is written in it. Under a stamp it is cut from the page without the red ink."""
+        """一行，除非其中沒有任何文字。在印章下的行從去除紅墨的頁面裁切。"""
         whole, lowest = self.lifted if part == "over" else self.plain
-        # a line that is cut off must not take in the edge of what covers it
+        # 被截斷的行不得吃進覆蓋它的東西的邊緣
         above = self.regions and self.regions.place(polygon) != (1, None)
         crop = crop_line(whole if above else lowest, polygon)
         if not is_blank(crop, FAINT):
@@ -85,7 +83,7 @@ class Segmented:
             self.upward.append(False)
 
     def only(self, places: list[int]) -> Segmented:
-        """The same page with these lines alone."""
+        """同一頁面只含這些行。"""
         return replace(self, **{name: [getattr(self, name)[at] for at in places] for name in LINES})
 
     def with_lines(self, other: Segmented) -> Segmented:
@@ -96,7 +94,7 @@ LINES = ("polygons", "crops", "vertical", "stamped", "upward")
 
 
 class DualReadEngine:
-    dewarp: Dewarp | None = None  # without its model photographed pages are read as they are
+    dewarp: Dewarp | None = None  # 沒有其模型時，拍攝頁面照原樣讀取
 
     def __init__(self, config: Config, third_reader: ThirdReader | None = None):
         self.third_reader = third_reader
@@ -115,7 +113,7 @@ class DualReadEngine:
 
     @property
     def reader_b(self):
-        """Loaded on first use: processes that only run PP-OCRv6 never import PyTorch."""
+        """首次使用時載入：只跑 PP-OCRv6 的行程永不匯入 PyTorch。"""
         if self._reader_b is None:
             from recognizers.sikadeer_flash_reader import SikaDeerFlashReader
 
@@ -127,19 +125,19 @@ class DualReadEngine:
         return self._reader_b
 
     def versions(self) -> dict[str, str | None]:
-        """The weights every reading of this engine goes through, for the result of a page."""
+        """本引擎每次讀取所經過的權重，供頁面結果使用。"""
         found = {"pp_ocrv6_det": self.detector.version, "pp_ocrv6_rec": self.reader_a.version}
         if self.orientation:
             found["orientation"] = self.orientation.version
         return found
 
     def _also_read_with(self, page: PreparedPage) -> dict[str, str | None]:
-        """The weights this page went through beyond those."""
+        """此頁除上述之外經過的權重。"""
         return {"dewarp": self.dewarp.version} if self.dewarp and page.warp is not None else {}
 
     @staticmethod
     def _rotate_prepared(page: PreparedPage, turn: int) -> PreparedPage:
-        """Rotate an already-prepared page by a quarter turn while preserving exact inverse mapping."""
+        """將已處理頁面旋轉四分之一轉，同時保留精確的反向映射。"""
         if not turn:
             return page
         k = turn // 90
@@ -176,12 +174,10 @@ class DualReadEngine:
         _page: PreparedPage | None = None,
         lone: bool = False,
     ) -> tuple[PreparedPage, Regions, Detect, list[np.ndarray]]:
-        """The page as it is read, the sheets and notes that lie on it, how lines are looked for on it, and the lines
-        that were found. A `lone` page is known to have nothing lying on it, and none is looked for.
+        """讀取用的頁面、壓在上面的紙張與便條、在其上尋找行的方式，以及找到的行。`lone` 頁面已知其上沒有任何東西，不做尋找。
 
-        The lines tell what the page still lacks: where they run aslant, it is prepared again turned by that; where
-        the detector saw them too small to be read well, it is to look closer, and a page it already saw in full is
-        enlarged. Only such a page is looked at a second time."""
+        這些行顯示頁面還缺什麼：行傾斜時，依該角度重新處理；偵測器看到的行太小難以讀好時，需看得更近，已完整看過的頁面則
+        放大。只有這種頁面會看第二次。"""
         options = self.config.preprocess
         page = _page if _page is not None else prepare(image, options, turn)
         find = (lambda _: Regions()) if lone else Regions.of
@@ -201,8 +197,7 @@ class DualReadEngine:
         return page, regions, partial(regions.detect, detector=detector), lines
 
     def _upright(self, image: np.ndarray) -> tuple[PreparedPage | None, int]:
-        """The page prepared and turned the way up it should be -> (page, degrees turned counterclockwise); no page
-        where nothing judges the direction."""
+        """處理並轉到應有朝向的頁面 -> (page, 逆時針旋轉度數)；沒有東西可判斷方向時不回傳頁面。"""
         if not self.orientation:
             return None, 0
         page = prepare(image, self.config.preprocess, 0)
@@ -210,8 +205,7 @@ class DualReadEngine:
         return self._rotate_prepared(page, turn), turn
 
     def _warp(self, image: np.ndarray, page: PreparedPage | None, turn: int) -> tuple[Warp, np.ndarray] | None:
-        """How the photographed document in a picture is made flat, and the corners of the document; None for every page
-        that is read as it is."""
+        """照片中拍攝的文件如何攤平，以及文件四角；照原樣讀取的頁面一律為 None。"""
         height, width = image.shape[:2]
         if not self.dewarp or not 1 < min(width, height) <= max(width, height) <= LONGEST:
             return None
@@ -219,28 +213,26 @@ class DualReadEngine:
             found = document_quad(image)
             if not found or not looks_photographed(*found, width, height):
                 return None
-            # what lies on a page is flat on a page of its own, and the model knows of one
+            # 壓在頁面上的東西在自己的頁面上是平的，而模型只知道一個
             if Regions.of((page or prepare(image, self.config.preprocess, turn)).image):
                 return None
             upright = np.ascontiguousarray(np.rot90(image, turn // 90))
             warp = self.dewarp.warp(upright, np.linalg.inv(quarter_turn(turn, width, height)))
             return None if spreads(warp.outline(), found[1]) else (warp, found[1])
-        except Exception as error:  # the page can still be read as it is; nothing of it goes into the log
+        except Exception as error:  # 頁面仍可照原樣讀取；其內容不寫入日誌
             log.warning("a page is read without flattening it: %s", type(error).__name__)
             return None
 
     def segment(self, image: np.ndarray, dewarp: bool = True) -> Segmented:
-        """RGB page -> straightened line crops; boxes with nothing written in them are dropped. The lines under a
-        stamp are cut from the page without its ink, and a line that lies on its side is turned upright here.
-        A photographed page is made flat first, unless `dewarp` says to read it as it is."""
+        """RGB 頁面 -> 拉直的行裁切圖；沒有任何文字的框被丟棄。印章下的行從去除印墨的頁面裁切，橫躺的行在此轉正。拍攝的頁面
+        先攤平，除非 `dewarp` 指示照原樣讀。"""
         upright, turn = self._upright(image)
         found = self._warp(image, upright, turn) if dewarp else None
         if found is None:
             return self._segment(image, turn, upright)
         warp, document = found
-        # what is written around the document is read from the picture as it was sent: a line is the flat page's only
-        # where both see it, on the document and on what the grid takes in. The picture was searched for sheets and notes
-        # already, the longest step of a first look
+        # 文件周圍的文字從原始照片讀取：一行只有在兩者都看到時（在文件上且在網格涵蓋範圍內）才僅屬攤平頁面。照片已搜尋
+        # 過紙張與便條，那是第一次查看中最久的步驟
         sent = self._segment(image, turn, upright, lone=True)
         outline = warp.outline()
         quads = [sent.page.original_points(polygon) for polygon in sent.polygons]
@@ -249,19 +241,19 @@ class DualReadEngine:
         above = [at for at in beyond if sent.polygons[at][:, 1].mean() < middle]
         before, after = (sent.only(places) if places else None
                          for places in (above, [at for at in beyond if at not in above]))
-        del sent  # its pictures are held on to only where something of them is still to be read
+        del sent  # 只有其中仍有內容待讀時才保留其影像
         flat = warp.flatten(np.ascontiguousarray(np.rot90(image, turn // 90)))
-        upright, again = self._upright(flat)  # judged again on the flat page, where the lines run straight
+        upright, again = self._upright(flat)  # 在行已拉直的攤平頁面上重新判斷
         segmented = self._segment(flat, again, upright, lone=True)
         segmented = replace(segmented, page=replace(segmented.page, warp=warp), turn=(turn + again) % 360,
                             before=before, after=after)
-        # a line that reaches off the flat page is on it in part: it is read once, whole, from the picture
+        # 超出攤平頁面的行只有部分在其上：整行從原照片讀一次
         whole = [quads[at] for at in beyond]
         return segmented.only([at for at, polygon in enumerate(segmented.polygons)
                                if not runs_within(segmented.page.original_points(polygon), whole)])
 
     def _segment(self, image: np.ndarray, turn: int, upright: PreparedPage | None, lone: bool = False) -> Segmented:
-        """segment() of one picture as it is, `turn` degrees from upright."""
+        """對單張原樣照片執行 segment()，偏離正立 `turn` 度。"""
         page, regions, detect, lines = self.prepared(image, turn, _page=upright, lone=lone)
         lifted, *found = stamps.separate(page.image, lines, detect, roi=not regions)
         segmented = Segmented(page, turn, regions, (page.image, regions.lowest(page.image)), (lifted, regions.lowest(lifted)))
@@ -269,15 +261,14 @@ class DualReadEngine:
             segmented.add(polygon, part)
         segmented.upward = self._run_up(segmented.crops, segmented.vertical)
         for at in np.flatnonzero(segmented.upward):
-            # its bottom left corner is the top left one of the text: every reader gets the line as it is read
+            # 其左下角是文字的左上角：每個讀取器拿到的都是照閱讀方向的行
             segmented.polygons[at] = np.roll(segmented.polygons[at], 1, axis=0)
             segmented.crops[at] = np.ascontiguousarray(np.rot90(segmented.crops[at], 3))
             segmented.vertical[at] = False
         return self._without_show_through(segmented)
 
     def _without_show_through(self, segmented: Segmented) -> Segmented:
-        """Faint lines are kept only where reader A is sure of them: what shows through from the back of the sheet is
-        mirrored and reads as nothing in particular, faded writing reads as well as any other."""
+        """淡行只在讀取器 A 有把握時保留：背面透出的字是鏡像的，讀出來不成內容，而褪色的字讀得和其他一樣好。"""
         faint = [at for at, crop in enumerate(segmented.crops) if is_blank(crop)]
         if not faint:
             return segmented
@@ -288,9 +279,8 @@ class DualReadEngine:
         return segmented.only([at for at in range(len(segmented.crops)) if at not in unsure])
 
     def _set_right(self, segmented: Segmented, reads: list[LineRead], banned: str) -> tuple[Segmented, list[LineRead], list[int]]:
-        """Lines that run across the words are cut again along them. -> the lines, reader A's readings of them and
-        which of the lines before are left; the new ones follow those. Every sheet and note is looked at alone, so that
-        no line is put together from two of them, and without the lines that run up the page."""
+        """橫跨詞彙走向的行沿詞彙方向重新裁切。-> 行、讀取器 A 對它們的讀法，以及原本哪些行保留；新行接在其後。每張紙與便條
+        單獨查看，使任何行都不會由兩者拼成，且不含向上的行。"""
         papers: dict[tuple[int, int | None], list[int]] = {}
         for at, polygon in enumerate(segmented.polygons):
             if not segmented.upward[at]:
@@ -311,7 +301,7 @@ class DualReadEngine:
         return segmented.only(kept).with_lines(new), [reads[at] for at in kept] + self._read_a(new, banned), kept
 
     def _run_up(self, crops: list[np.ndarray], vertical: list[bool]) -> list[bool]:
-        """Which tall lines are text that lies on its side and runs up the page, as on a note stuck to the margin."""
+        """哪些高行其實是橫躺、向上延伸的文字，如貼在頁邊的便條。"""
         upward = [False] * len(crops)
         tall = [at for at, column in enumerate(vertical) if column]
         if not tall:
@@ -321,12 +311,12 @@ class DualReadEngine:
         up = self.reader_a.read([np.rot90(piece, 3) for piece in pieces])
         for at, column, line in zip(tall, down, up):
             sure, other = (float(np.mean(read.confidences)) if read.confidences else 0.0 for read in (line, column))
-            # one character says little, and a dot or a dash reads the same either way
+            # 一個字元說明不了什麼，點或橫線兩邊讀起來一樣
             upward[at] = sum(map(str.isalnum, line.text)) > 1 and sure >= UPWARD and sure - other >= UPWARD_LEAD
         return upward
 
     def _read_a(self, segmented: Segmented, banned: str = "") -> list[LineRead]:
-        # PP-OCRv6 reads left to right only, so a column is turned on its side
+        # PP-OCRv6 只由左至右讀，因此直欄要橫躺
         crops = [np.rot90(c) if v else c for c, v in zip(segmented.crops, segmented.vertical)]
         under_stamp = [at for at, part in enumerate(segmented.stamped) if part == "over"]
         return reread(crops, self.reader_a.read(crops, banned), under_stamp, lambda again: self.reader_a.read(again, banned))
@@ -354,7 +344,7 @@ class DualReadEngine:
 
     @staticmethod
     def _parts(segmented: Segmented, shape: tuple[int, ...]) -> dict[str, list[dict]]:
-        """Where the sheets on top and the notes lie on the original image; nothing for a page without them."""
+        """上層紙張與便條在原始影像上的位置；沒有時，頁面無任何項目。"""
         def points(polygon: np.ndarray) -> list[list[int]]:
             original = np.clip(segmented.page.original_points(polygon), 0, np.array([shape[1], shape[0]]))
             return [[round(float(x)), round(float(y))] for x, y in original]
@@ -365,13 +355,13 @@ class DualReadEngine:
 
     @staticmethod
     def _boxes(line: dict, reading: LineRead) -> None:
-        """Remember what the character boxes of this line are made from: what PP-OCRv6 read and where."""
+        """記下此行字元框的來源：PP-OCRv6 讀到了什麼、在哪裡。"""
         if reading.spans:
             line["_chars"] = (reading.text, reading.confidences, reading.spans)
 
     @staticmethod
     def _finish(segmented: Segmented, lines: list[dict], shape: tuple[int, ...]) -> list[dict]:
-        """Reading order on the straightened page, coordinates on the original image."""
+        """在拉直頁面上的閱讀順序，座標在原始影像上。"""
         tables: list = []
         if lines:
             heights = sorted(line["bbox"][3] - line["bbox"][1] for line in lines)
@@ -381,15 +371,15 @@ class DualReadEngine:
         flattened = segmented.page.warp is not None
         for line in lines:
             polygon = line.pop("polygon")
-            if "_chars" in line:  # the line's own polygon is cut in the original coordinates when the text is final
+            if "_chars" in line:  # 文字定稿時，行自身的多邊形在原始座標中切分
                 reading, confidences, spans = line.pop("_chars")
-                # on a flattened page the flat line is cut, and every quad is led back on its own, along the bend
+                # 攤平頁面上切的是平的行，每個四邊形各自沿彎曲帶回
                 frame, *back = ((polygon, segmented.page.to_page) if flattened
                                 else (segmented.page.original_points(polygon),))
                 line["_place"] = (reading, confidences, spans, frame, line["vertical"], (shape[1], shape[0]), *back)
             points = np.clip(segmented.page.original_points(polygon), 0, limit)
             line["polygon"] = [[round(float(x)), round(float(y))] for x, y in points]
-            if flattened:  # the sides are curves on the original image, and the box holds all of them
+            if flattened:  # 邊在原始影像上是曲線，框包住全部
                 sides = np.linspace(0, 1, SIDE_POINTS, endpoint=False)[:, None]
                 around = np.concatenate([a + sides * (b - a) for a, b in zip(polygon, np.roll(polygon, -1, axis=0))])
                 points = np.clip(segmented.page.original_points(around), 0, limit)
@@ -397,7 +387,7 @@ class DualReadEngine:
         return lines
 
     def read_single(self, image: np.ndarray, options: ReadOptions = ReadOptions()) -> dict:
-        """PP-OCRv6 alone: fast, no second opinion. Only a line that something covers is marked for a person."""
+        """只用 PP-OCRv6：快速，沒有第二意見。只有被東西蓋住的行標記給人。"""
         segmented = self.segment(image, options.dewarp)
         lines = [line for part in segmented.in_order() for line in self._lines_of_one(part, options, image.shape)]
         return attach({"text": "\n".join(line["text"] for line in lines), "lines": lines,
@@ -420,9 +410,8 @@ class DualReadEngine:
         return self._finish(segmented, lines, shape)
 
     def first_pass(self, image: np.ndarray, options: ReadOptions = ReadOptions()) -> tuple[dict, list[np.ndarray]]:
-        """Both CTC readers and arbitration. Also returns the crops of the lines that are still disputed;
-        pass their third readings to apply_third_readings(), or call finalise() if there is no third reader;
-        then chars.attach() gives the lines their character boxes."""
+        """兩個 CTC 讀取器與裁定。同時回傳仍有爭議行的裁切圖；把它們的第三讀法交給 apply_third_readings()，沒有第三讀取器則
+        呼叫 finalise()；之後 chars.attach() 給行加上字元框。"""
         reader_b = self.reader_b
         clock = [time.perf_counter()]
         segmented = self.segment(image, options.dewarp)
@@ -440,7 +429,7 @@ class DualReadEngine:
         return result, crops
 
     def _lines_of_two(self, segmented: Segmented, options: ReadOptions, shape: tuple[int, ...]) -> list[dict]:
-        """Both CTC readers and arbitration; the lines still hold their crops."""
+        """兩個 CTC 讀取器與裁定；行仍持有其裁切圖。"""
         reader_b = self.reader_b
         future = self.parallel.submit(self._read_a, segmented, options.banned)
         second = reader_b.read(segmented.crops, segmented.vertical, options.banned)
@@ -470,7 +459,7 @@ class DualReadEngine:
         return self._finish(segmented, lines, shape)
 
     def read(self, image: np.ndarray, options: ReadOptions = ReadOptions()) -> dict:
-        """The whole cascade in one process."""
+        """單一行程中的完整串接流程。"""
         result, crops = self.first_pass(image, options)
         if self.third_reader is None or not crops:
             return attach(finalise(result))

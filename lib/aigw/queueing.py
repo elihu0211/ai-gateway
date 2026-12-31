@@ -1,10 +1,10 @@
-"""Bounded admission and supervised worker processes for a service running on one machine.
+"""單機服務的有界准入與受監督的 worker 程序。
 
-`Bodies` decides whether there is memory for the body of a request, before it is read.
-`Lane` decides whether a request may come in.
-`Cores` shares the processor cores between pools, so that each pool may have processes for all of them.
-`WorkerPool` feeds worker processes from one queue, merges compatible jobs, and replaces a process
-that hangs, dies, takes too much memory or cannot load what it needs without disturbing the others.
+`Bodies` 在讀取請求主體之前，決定有沒有記憶體容納它。
+`Lane` 決定請求能不能進來。
+`Cores` 讓各 pool 共用處理器核心，使每個 pool 都能有用到全部核心的程序數。
+`WorkerPool` 從一個佇列餵工作給 worker 程序、合併相容的工作，並替換卡住、終止、占用太多記憶體或載入不了
+所需內容的程序，不影響其他程序。
 """
 import asyncio
 import collections
@@ -27,14 +27,14 @@ from aigw.memory import MB, footprint, memory_pressure_level
 
 log = logging.getLogger("uvicorn.error")
 
-# seconds between two looks at the memory of a process that is working
+# 兩次查看工作中程序記憶體之間的秒數
 WATCH_EVERY = 0.1
-# seconds before a process that could not load what it needs is started again: one number for each further try
+# 載入不了所需內容的程序，隔多少秒再啟動一次：每多試一次各有一個數字
 RELOAD_AFTER = (5.0, 30.0)
 
 
 class Overloaded(Exception):
-    """There is no place for the request now. `retry_after` estimates, in seconds, when one frees up."""
+    """目前沒有位置給這個請求。`retry_after` 估計幾秒後會空出一個。"""
 
     def __init__(self, message: str, retry_after: int) -> None:
         super().__init__(message)
@@ -42,45 +42,45 @@ class Overloaded(Exception):
 
 
 class Rejected(Exception):
-    """A job found the request itself unacceptable. Raised inside a worker process; `status` is HTTP."""
+    """工作發現請求本身無法接受。在 worker 程序內拋出；`status` 是 HTTP 狀態碼。"""
 
     def __init__(self, status: int, message: str) -> None:
-        super().__init__(status, message)  # both arguments, so that it survives pickling
+        super().__init__(status, message)  # 兩個引數都要給，pickle 之後才能還原
         self.status, self.message = status, message
 
 
 class WorkerFailed(Exception):
-    """A worker process hung, exited or took too much memory. It has been replaced, so the request can be retried.
+    """worker 程序卡住、結束或占用太多記憶體。已經替換掉，所以請求可以重試。
 
-    A job raises it, or a kind of it, when a process it started itself did: the worker stays then."""
+    當工作自己啟動的程序發生這些事時，由工作拋出它（或它的子類別）：此時 worker 保留。"""
 
 
 class _TooLarge(Exception):
-    """A worker process went over the memory limit of its pool."""
+    """worker 程序超過所屬 pool 的記憶體上限。"""
 
 
 class JobFailed(Exception):
-    """A job raised something nobody expected. It names the kind of error and never its message: that may quote
-    the page, and what an exception says ends up in logs."""
+    """工作拋出了沒有人預期的例外。只寫錯誤種類，絕不寫訊息：訊息可能引用頁面內容，而例外的內容最後會進到
+    紀錄檔。"""
 
     def __init__(self, kind: str) -> None:
         super().__init__(f"the job failed ({kind})")
         self.kind = kind
 
 
-# one call in a formatted traceback; the lines of the message do not look like this
+# 格式化 traceback 中的一次呼叫；訊息的行不會長這樣
 _FRAME = re.compile(r'  File "(.+)", line (\d+), in (\S+)')
 
 
 def _where(error: BaseException) -> str:
-    """The last calls before an error in a worker process, which sends its traceback home as text."""
+    """worker 程序出錯前的最後幾次呼叫；worker 把 traceback 以文字送回。"""
     lines = getattr(error.__cause__, "tb", "").splitlines()
     frames = [found.expand(r"\1:\2 \3") for line in lines if (found := _FRAME.fullmatch(line))]
     return " > ".join(frames[-4:]) or "an unknown place"
 
 
 class Abandoned(Exception):
-    """The caller went away while the job was still waiting, so it was never run."""
+    """工作還在等待時呼叫端就離開了，所以從未執行。"""
 
 
 _TENANT_HEADERS = ("x-project-id", "x-tenant-id", "x-litellm-user-id", "x-forwarded-user")
@@ -90,7 +90,7 @@ PRIORITY_LOW = 2
 
 
 class FairLock:
-    """Async exclusive lock with priority bands and per-tenant DRR fairness for GPU services."""
+    """GPU 服務用的非同步互斥鎖，含優先權級距與各租戶間的 DRR 公平排程。"""
 
     def __init__(self) -> None:
         self._busy = False
@@ -124,7 +124,7 @@ class FairLock:
     @contextlib.asynccontextmanager
     async def hold(self, tenant: str = "default", priority: int = PRIORITY_NORMAL,
                    max_wait: float = 0) -> AsyncGenerator[None]:
-        """Raises Overloaded when the lock is not free within `max_wait` seconds; 0 waits as long as it takes."""
+        """`max_wait` 秒內鎖沒空出來就拋出 Overloaded；0 表示一直等。"""
         band = priority if priority in (PRIORITY_HIGH, PRIORITY_NORMAL, PRIORITY_LOW) else PRIORITY_NORMAL
         if not self._busy:
             self._busy = True
@@ -143,7 +143,7 @@ class FairLock:
         queue.append(fut)
         try:
             if max_wait and not (await asyncio.wait([fut], timeout=max_wait))[0]:
-                fut.cancel()  # _wake_next passes over it
+                fut.cancel()  # _wake_next 會略過它
                 raise _waited_too_long(max_wait)
             await fut
         except BaseException:
@@ -161,7 +161,7 @@ def _waited_too_long(max_wait: float) -> Overloaded:
 
 
 def priority_from_headers(headers: Mapping[str, str]) -> int:
-    """Resolve request priority band (0=high, 1=normal, 2=low) from X-Priority."""
+    """從 X-Priority 決定請求的優先權級距（0=高，1=一般，2=低）。"""
     raw = ""
     for key, value in headers.items():
         if key.lower() == "x-priority":
@@ -175,7 +175,7 @@ def priority_from_headers(headers: Mapping[str, str]) -> int:
 
 
 def tenant_from_headers(headers: Mapping[str, str]) -> str:
-    """Derive a stable, non-secret tenant identifier from HTTP headers for DRR fair queueing."""
+    """從 HTTP 標頭推導穩定且非機密的租戶識別碼，供 DRR 公平排隊用。"""
     lowered = {k.lower(): v for k, v in headers.items()}
     for name in _TENANT_HEADERS:
         if value := lowered.get(name, "").strip():
@@ -186,7 +186,7 @@ def tenant_from_headers(headers: Mapping[str, str]) -> str:
 
 
 class Lane:
-    """Admission control: `slots` jobs run and `queue` more wait; anything beyond is rejected at once."""
+    """准入控制：`slots` 件工作執行、另有 `queue` 件等待；超出的一律立即拒絕。"""
 
     def __init__(
         self,
@@ -200,13 +200,13 @@ class Lane:
         self.pressure_limit = pressure_limit
         self._pressure_fn = pressure_fn or memory_pressure_level
         self.pending = self.done = self.rejected = 0
-        self.seconds = 1.0  # moving average of one job, used to estimate Retry-After
-        self.patient = 0  # places held by background work
+        self.seconds = 1.0  # 單件工作耗時的移動平均，用來估計 Retry-After
+        self.patient = 0  # 背景工作占住的位置
         self.freed = asyncio.Event()
 
     @contextlib.contextmanager
     def admit(self) -> Generator[None]:
-        """Take a place before doing any expensive work; reject when full or memory pressure is critical."""
+        """做任何昂貴的工作之前先占位；額滿或記憶體壓力嚴重時拒絕。"""
         if self.pressure_limit and self._pressure_fn() >= self.pressure_limit:
             self.rejected += 1
             raise Overloaded("system memory pressure critical, retry later", 10)
@@ -222,10 +222,10 @@ class Lane:
 
     @contextlib.asynccontextmanager
     async def background(self) -> AsyncGenerator[None]:
-        """A place for work that can wait, which is never rejected.
+        """給可以等待的工作用的位置，絕不拒絕。
 
-        It is taken only while a process is free, so callers waiting for an answer come first. One
-        piece of background work may also queue behind them, so that it cannot be starved for ever.
+        只在有程序閒置時才取得，讓正在等回應的呼叫端優先。另允許一件背景工作排在他們後面，使它不會永遠
+        輪不到。
         """
         while self.pending >= self.slots and (self.patient or self.pending >= self.slots + self.queue):
             self.freed.clear()
@@ -252,7 +252,7 @@ class Lane:
 
 
 class Incoming(Protocol):
-    """A request whose body has not been read. Starlette's Request is one."""
+    """主體尚未讀取的請求。Starlette 的 Request 就是一種。"""
 
     @property
     def headers(self) -> Mapping[str, str]: ...
@@ -261,34 +261,34 @@ class Incoming(Protocol):
 
 
 class Place:
-    """The memory one request body holds. Set `size` once it is known."""
+    """一個請求主體占用的記憶體。知道大小後設定 `size`。"""
 
     def __init__(self, size: int) -> None:
         self.size = size
 
 
 class Bodies:
-    """Memory for the bodies of all requests being served, `budget` bytes together; 0 is no limit.
+    """所有服務中請求主體合計可用的記憶體，共 `budget` 位元組；0 表示不限。
 
-    A lane cannot do this: it counts requests, not bytes, and is asked only after a body has been read.
+    lane 做不到這件事：它計算的是請求數而非位元組，而且要到主體讀完後才被詢問。
     """
 
     def __init__(self, largest: int, budget: int) -> None:
-        self.largest, self.budget = largest, budget  # `largest`: the service keeps no more than this of one body
+        self.largest, self.budget = largest, budget  # `largest`：服務保留的單一主體不超過這個大小
         self.places: set[Place] = set()
         self.rejected = 0
 
     @contextlib.asynccontextmanager
     async def admit(self, request: Incoming) -> AsyncGenerator[Place]:
-        """Set the memory aside before the body is read, until the request ends; reject when there is none.
+        """讀取主體前先預留記憶體，直到請求結束；沒有時拒絕。
 
-        A request alone always comes in, so a budget smaller than one body does not refuse that body for ever.
+        單獨一個請求一定進得來，所以預算小於單一主體時，不會讓那個主體永遠被拒絕。
         """
         size = self._expected(request.headers)
         used = self.used()
         if self.budget and self.places and used + size > self.budget:
             self.rejected += 1
-            # read it and keep nothing: answering early only shows the caller a broken pipe
+            # 讀進來但不保留：提早回應只會讓呼叫端看到 broken pipe
             async for _ in request.stream():
                 pass
             raise Overloaded(f"request bodies already take {used // MB} of {self.budget // MB} MB, retry later", 5)
@@ -300,7 +300,7 @@ class Bodies:
             self.places.remove(place)
 
     def _expected(self, headers: Mapping[str, str]) -> int:
-        """The size a request announces. One that does not, because it comes in chunks, may be the largest."""
+        """請求宣告的大小。分塊傳送而沒有宣告者，視為可能是最大值。"""
         length = headers.get("content-length", "")
         if "transfer-encoding" in headers or not length.isdecimal():
             return self.largest
@@ -315,7 +315,7 @@ class Bodies:
 
 
 class _Turn:
-    """A process waiting for cores."""
+    """等待核心的程序。"""
 
     def __init__(self, pool: str, cores: int) -> None:
         self.pool, self.cores = pool, cores
@@ -323,11 +323,11 @@ class _Turn:
 
 
 class Cores:
-    """The processor cores that several pools share. They are counted, not bound: macOS places the threads.
+    """多個 pool 共用的處理器核心。只計數、不綁定：執行緒由 macOS 安排。
 
-    A pool may always run one job, so quick work never waits for the slow work of another pool to end. Beyond that one
-    a job starts when its cores are free, first come, first served. So a pool alone gets the whole machine, and pools
-    that are busy together do not start more threads than there are cores to run them.
+    每個 pool 一定能執行一件工作，所以快速工作永遠不必等另一個 pool 的慢工作結束。超出這一件之後，工作要等
+    所需核心空出才開始，先到先做。因此單獨一個 pool 可用整台機器，而多個 pool 同時忙碌時，也不會啟動超過
+    核心數所能執行的執行緒。
     """
 
     def __init__(self, total: int) -> None:
@@ -344,7 +344,7 @@ class Cores:
             await turn.granted
             yield
         finally:
-            if turn in self.waiting:  # cancelled before its turn came
+            if turn in self.waiting:  # 輪到之前就取消了
                 self.waiting.remove(turn)
             else:
                 self.used -= cores
@@ -352,7 +352,7 @@ class Cores:
             self._grant()
 
     def _grant(self) -> None:
-        full = False  # once somebody has to wait for cores, nobody behind may take them
+        full = False  # 一旦有人在等核心，後面的就不能先拿走
         for turn in list(self.waiting):
             if self.running[turn.pool] and (full or self.used + turn.cores > self.total):
                 full = True
@@ -368,25 +368,25 @@ class Cores:
 
 
 def _die_with_parent() -> None:
-    """A worker of a service that was killed must go too: nothing tells it, and it would keep its models
-    in memory beside those of the restarted service."""
+    """服務被終止時，它的 worker 也必須結束：沒有人會通知它，它會帶著模型留在記憶體中，和重啟後服務的模型
+    並存。"""
     parent = multiprocessing.parent_process()
-    if parent is None:  # not a child: nothing to follow
+    if parent is None:  # 不是子程序：沒有要跟隨的對象
         return
     threading.Thread(target=lambda: (parent.join(), os._exit(1)), daemon=True).start()
 
 
 class _Process:
-    """One worker process. Its own executor, so that a crash or a kill affects nothing else."""
+    """一個 worker 程序。有自己的 executor，當機或終止不影響其他東西。"""
 
     def __init__(self, preload: Callable[[], object] | None, retried: bool) -> None:
         self.executor = ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn"),
                                             initializer=_die_with_parent)
         self.state = "absent"
-        self.retried = retried  # whether another process is started in its place if this one cannot load
+        self.retried = retried  # 這個程序載入失敗時，是否再啟動一個取代它
         self.loading: Future[object] | None = None
         if preload:
-            # load whatever it needs now so that the first requests do not wait for it
+            # 現在就載入所需內容，讓頭幾個請求不必等
             self.state = "loading"
             self.loading = self.executor.submit(preload)
             self.loading.add_done_callback(self._loaded)
@@ -400,8 +400,8 @@ class _Process:
             log.error("worker failed to start: %s", error)
 
     async def failed_to_load(self, timeout: float | None = None) -> bool:
-        """Wait for what it loads when it starts. True when that failed; False when it worked, when there is
-        nothing to load, or when it is not over after `timeout` seconds."""
+        """等它完成啟動時的載入。失敗回傳 True；成功、沒有東西要載入，或 `timeout` 秒後仍未結束則回傳
+        False。"""
         if not self.loading:
             return False
         waiting = asyncio.wrap_future(self.loading)
@@ -412,11 +412,11 @@ class _Process:
             waiting.cancel()
 
     def _children(self) -> dict[int, Any]:
-        # before Python 3.14 there is no public way to reach the child of an executor
+        # Python 3.14 之前沒有公開方式取得 executor 的子程序
         return dict(getattr(self.executor, "_processes", None) or {})
 
     def footprint(self) -> int:
-        """Bytes of memory it takes now."""
+        """目前占用的記憶體位元組數。"""
         return sum(footprint(pid) for pid in self._children())
 
     def kill(self) -> None:
@@ -426,8 +426,7 @@ class _Process:
 
 
 class _Job:
-    """A call that is waiting. What it takes and gives is the caller's business, so it is `Any` in here; `run`
-    is typed for the caller."""
+    """等待中的呼叫。它收什麼、回什麼由呼叫端決定，所以這裡是 `Any`；型別由 `run` 為呼叫端標註。"""
 
     def __init__(self, function: Callable[[Any], Any], payload: Any, batch: bool,
                  wanted: Callable[[], Awaitable[bool]] | None, tenant: str = "default",
@@ -436,25 +435,23 @@ class _Job:
         self.tenant = tenant
         self.priority = priority if priority in (PRIORITY_HIGH, PRIORITY_NORMAL, PRIORITY_LOW) else PRIORITY_NORMAL
         self.future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-        self.taken = False  # a process has it: it can no longer wait too long
+        self.taken = False  # 已有程序接手：不再可能等太久
 
 
 class WorkerPool:
-    """`size` worker processes fed first in, first out from one queue.
+    """`size` 個 worker 程序，從一個佇列先進先出地取工作。
 
-    Jobs submitted with `batch=True` carry a list. While they wait, neighbours calling the same function
-    are concatenated (up to `batch_limit` items) and run as one call; each caller gets its own part back.
+    以 `batch=True` 送出的工作帶著一個清單。等待期間，呼叫同一函式的相鄰工作會串接起來（上限 `batch_limit`
+    項）當成一次呼叫執行；每個呼叫端拿回自己的部分。
 
-    A process that takes more than `memory_limit` bytes while it works is killed like one that hangs, because a
-    small file can unfold into gigabytes. The limit covers the models too; 0 is no limit.
+    工作中占用超過 `memory_limit` 位元組的程序，會像卡住的程序一樣被終止，因為小檔案可能展開成數 GB。
+    上限包含模型；0 表示不限。
 
-    A process whose `preload` fails is "failed" until another is started in its place, after a while and as often as
-    RELOAD_AFTER says. Till then it leaves the jobs to processes that are not "failed"; when there is none it runs
-    them itself, and one that succeeds makes it "ready" but does not call the new start off: not every job uses what
-    could not load. After the last try it takes jobs like any other.
+    `preload` 失敗的程序是 "failed"，直到過一段時間後另啟一個取代它，次數依 RELOAD_AFTER。在那之前，工作
+    留給非 "failed" 的程序；若一個都沒有，就由它自己執行，成功一次會讓它變 "ready"，但不取消重新啟動：
+    不是每件工作都會用到載入失敗的東西。最後一次嘗試之後，它和其他程序一樣接工作。
 
-    With `share` a job starts only when `hold` of `Cores` lets it: the cores, the name of this pool and what one job
-    takes of them.
+    有 `share` 時，工作要 `Cores` 的 `hold` 放行才開始：分別是核心、本 pool 的名稱、一件工作占用的核心數。
     """
 
     def __init__(self, size: int, preload: Callable[[], object] | None = None, batch_limit: int = 0,
@@ -462,8 +459,8 @@ class WorkerPool:
                  share: tuple[Cores, str, int] | None = None) -> None:
         self.preload, self.batch_limit, self.timeout, self.memory_limit = preload, batch_limit, timeout, memory_limit
         self.share = share
-        self.record = record  # called with the duration of the call, once per job, waiting time excluded
-        self.working = [asyncio.Lock() for _ in range(size)]  # held while the process in that place runs a job
+        self.record = record  # 以呼叫耗時為引數呼叫，每件工作一次，不含等待時間
+        self.working = [asyncio.Lock() for _ in range(size)]  # 該位置的程序執行工作期間持有
         self.reloading = asyncio.Lock()
         self.reloads: set[asyncio.Task[None]] = set()
         self.processes = [self._start(index) for index in range(size)]
@@ -496,9 +493,9 @@ class WorkerPool:
     async def run(self, function: Callable[[Any], Any], payload: Any, batch: bool = False,
                   wanted: Callable[[], Awaitable[bool]] | None = None,
                   tenant: str = "default", priority: int = PRIORITY_NORMAL, max_wait: float = 0) -> Any:
-        """Queue `function(payload)` with priority bands and per-tenant round-robin fairness.
+        """以優先權級距與各租戶輪流的公平性，將 `function(payload)` 排入佇列。
 
-        Raises Overloaded when no process has taken it within `max_wait` seconds; 0 waits as long as it takes."""
+        `max_wait` 秒內沒有程序接手就拋出 Overloaded；0 表示一直等。"""
         band = priority if priority in (PRIORITY_HIGH, PRIORITY_NORMAL, PRIORITY_LOW) else PRIORITY_NORMAL
         job = _Job(function, payload, batch, wanted, tenant=tenant, priority=band)
         key = (band, tenant)
@@ -514,7 +511,7 @@ class WorkerPool:
 
         def expire() -> None:
             if not job.taken and not job.future.done():
-                job.future.set_exception(_waited_too_long(max_wait))  # _take passes over it
+                job.future.set_exception(_waited_too_long(max_wait))  # _take 會略過它
 
         timer = asyncio.get_running_loop().call_later(max_wait, expire)
         try:
@@ -531,18 +528,18 @@ class WorkerPool:
             process.kill()
 
     def state(self) -> str:
-        """'ready' when any process can serve, else the most hopeful state among them."""
+        """任一程序能服務時為 'ready'，否則取各程序中最有希望的狀態。"""
         states = {process.state for process in self.processes}
         return next(state for state in ("ready", "loading", "absent", "failed") if state in states)
 
     def _leaves_jobs(self, index: int) -> bool:
-        """Whether the process in this place is to be replaced and another one may serve meanwhile."""
+        """這個位置的程序是否即將被替換、期間可由另一個服務。"""
         process = self.processes[index]
         return (process.retried and process.state == "failed"
                 and any(other.state != "failed" for other in self.processes))
 
     def _low_allowed(self) -> bool:
-        """Reserve one worker slot for high/normal interactive jobs when pool has multiple workers."""
+        """pool 有多個 worker 時，保留一個位置給高／一般優先權的互動工作。"""
         return len(self.processes) <= 1 or self._in_flight < len(self.processes) - 1
 
     def _next_eligible_priority(self) -> int | None:
@@ -555,16 +552,16 @@ class WorkerPool:
         return None
 
     async def _waiting(self, index: int) -> None:
-        """Until there is an eligible job for the process in this place."""
+        """等到這個位置的程序有可接的工作為止。"""
         while self._next_eligible_priority() is None or self._leaves_jobs(index):
             if self._next_eligible_priority() is not None:
-                await asyncio.sleep(WATCH_EVERY)  # look again: there may be another process in this place by then
+                await asyncio.sleep(WATCH_EVERY)  # 重新查看：到時這個位置可能已換成另一個程序
             else:
                 self.arrived.clear()
                 await self.arrived.wait()
 
     async def _take(self) -> list[_Job]:
-        """The next job via priority + deficit round-robin across active tenants, plus compatible neighbours."""
+        """依優先權加上活躍租戶間的差額輪詢取下一件工作，連同相容的相鄰工作。"""
         band = self._next_eligible_priority()
         if band is None:
             return []
@@ -597,7 +594,7 @@ class WorkerPool:
         return wanted
 
     def _start(self, index: int) -> _Process:
-        """A process for one place in the pool, watched until it has loaded."""
+        """pool 中某個位置的程序，監看到它載入完成。"""
         process = _Process(self.preload, bool(RELOAD_AFTER))
         if self.preload:
             task = asyncio.create_task(self._reload(index, process))
@@ -611,16 +608,16 @@ class WorkerPool:
         return self.processes[index]
 
     async def _reload(self, index: int, process: _Process) -> None:
-        """While the process in this place cannot load what it needs, start another after a while, a few times."""
+        """這個位置的程序載入不了所需內容時，隔一段時間另啟一個，最多幾次。"""
         for retry, delay in enumerate(RELOAD_AFTER, 1):
             if not await process.failed_to_load():
                 return
             await asyncio.sleep(delay)
-            # one at a time: processes that failed while loading together must not meet again
+            # 一次一個：同時載入而失敗的程序不能再撞在一起
             async with self.reloading:
-                async with self.working[index]:  # never under a job
+                async with self.working[index]:  # 絕不在工作進行中
                     if self.processes[index] is not process:
-                        return  # a job has had it replaced
+                        return  # 已經有工作讓它被替換了
                     log.warning("starting the worker process again, retry %d of %d", retry, len(RELOAD_AFTER))
                     process.kill()
                     process = self.processes[index] = _Process(self.preload, retry < len(RELOAD_AFTER))
@@ -634,7 +631,7 @@ class WorkerPool:
         return True
 
     async def _result(self, process: _Process, future: Future[Any]) -> Any:
-        """Wait for a call, but not beyond the timeout and not while its process grows over the memory limit."""
+        """等待呼叫完成，但不超過逾時，也不在其程序超過記憶體上限時繼續等。"""
         waiting = asyncio.wrap_future(future)
         try:
             async with asyncio.timeout(self.timeout):
@@ -649,7 +646,7 @@ class WorkerPool:
         while True:
             await self._waiting(index)
             async with self._cores():
-                # another process may have taken the job while this one waited for cores
+                # 這件工作等核心時，可能已被另一個程序接走
                 if self._next_eligible_priority() is not None and not self._leaves_jobs(index) and (jobs := await self._take()):
                     async with self.working[index]:
                         self._in_flight += 1
@@ -666,7 +663,7 @@ class WorkerPool:
         return cores.hold(name, one)
 
     async def _call(self, index: int, jobs: list[_Job]) -> None:
-        """Run the jobs as one call in the process of this place, and give each its answer."""
+        """在這個位置的程序中把各工作當成一次呼叫執行，並把答案分給每一件。"""
         payload = jobs[0].payload
         if jobs[0].batch:
             payload = list(itertools.chain.from_iterable(job.payload for job in jobs))
@@ -677,7 +674,7 @@ class WorkerPool:
             try:
                 future = process.executor.submit(jobs[0].function, payload)
             except BrokenProcessPool:
-                # it died while idle: nothing has run yet, so replace it and carry on
+                # 它在閒置時終止：還沒執行任何東西，所以替換後繼續
                 log.error("worker process exited while idle, replacing it")
                 process = self._replace(index)
                 future = process.executor.submit(jobs[0].function, payload)
@@ -688,7 +685,7 @@ class WorkerPool:
             log.error("worker process %s, replacing it", reason)
             self._replace(index)
             self._fail(jobs, WorkerFailed(f"worker process {reason} and was restarted, please retry"))
-        except Exception as error:  # the job itself failed; the process is still usable
+        except Exception as error:  # 是工作本身失敗；程序仍可使用
             if not isinstance(error, (Rejected, WorkerFailed)):
                 kind = type(error).__name__
                 log.error("job failed: %s at %s", kind, _where(error))
@@ -707,7 +704,7 @@ class WorkerPool:
                     part = result
                 if not job.future.done():
                     job.future.set_result(part)
-        if self._too_large(self.processes[index]):  # what this job left behind must not fail the next one
+        if self._too_large(self.processes[index]):  # 這件工作留下的東西不能讓下一件失敗
             self._replace(index)
 
     @staticmethod

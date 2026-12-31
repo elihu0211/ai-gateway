@@ -1,4 +1,4 @@
-"""The documents API over real HTTP, with stand-ins for the gateway and for the worker pools.
+"""透過真實 HTTP 測試 documents API，閘道與 worker pool 用替身。
 
     services/ocr/.venv/bin/python -m unittest discover -s services/ocr/tests
 """
@@ -38,16 +38,16 @@ EVERY = ["hybrid-ocr", "pp-ocr", "sikadeer-ocr", "apple-vision"]
 GRANT = ["llm_api_routes", "info_routes", "/v1/documents", "/v1/documents/*"]
 KEYS = {"sk-alice": ("alice", EVERY), "sk-alice-2": ("alice", EVERY), "sk-bob": (None, EVERY),
         "sk-limited": ("carol", ["apple-vision"])}
-# keys for which the gateway lists no model: (user, does the user have a record)
+# 閘道未列出任何模型的金鑰：(user, does the user have a record)
 NO_LIST = {"sk-ui-admin": ("default_user_id", False), "sk-ghost": ("ghost", False), "sk-barred": ("dave", True)}
-# valid keys that may not use documents: an unrestricted one, and one that cannot read its own record
+# 有效但不可使用 documents 的金鑰：一把不受限的，一把讀不到自己紀錄的
 UNGRANTED = {"sk-plain": [], "sk-llm-only": None}
 
 
 def gateway_answers(path, headers):
-    """What LiteLLM would say about the key."""
+    """LiteLLM 對該金鑰會怎麼說。"""
     key = headers.get("authorization", "").removeprefix("Bearer ")
-    if key == "sk-master":  # accepted, but not a key in the database
+    if key == "sk-master":  # 被接受，但不是資料庫中的金鑰
         return (200, {"data": [{"id": m} for m in EVERY]}) if path == "/v1/models" else (404, {})
     if key in UNGRANTED:
         if path == "/v1/models":
@@ -164,7 +164,7 @@ class Api(unittest.IsolatedAsyncioTestCase):
     async def test_upload_follow_and_fetch(self):
         status, headers, job = await self.upload()
         self.assertEqual((status, headers["Location"]), (202, f"/v1/documents/{job['id']}"))
-        self.assertEqual(job["filename"], "scan.png")  # no path from the caller survives
+        self.assertEqual(job["filename"], "scan.png")  # 呼叫端給的路徑一律不保留
         done = await self.finished(job["id"])
         self.assertEqual((done["status"], done["pages"]), ("completed", {"total": 2, "completed": 2, "failed": 0}))
         self.assertEqual(done["review_lines"], 2)
@@ -260,7 +260,7 @@ class Api(unittest.IsolatedAsyncioTestCase):
         await self.finished(job["id"])
         _, headers, state = await self.call("GET", path)
         self.assertEqual((state["status"], headers["Retry-After"]), ("completed", None))
-        self.reader.pages = 9  # over the limit of 5: the document fails
+        self.reader.pages = 9  # 超過上限 5：文件失敗
         _, _, job = await self.upload()
         await self.finished(job["id"])
         _, headers, state = await self.call("GET", f"/v1/documents/{job['id']}")
@@ -279,14 +279,14 @@ class Api(unittest.IsolatedAsyncioTestCase):
     async def test_a_bad_page_selection(self):
         status, _, body = await self.upload(pages="3-1")
         self.assertEqual((status, body["error"]["code"]), (400, "invalid_request"))
-        _, _, job = await self.upload(pages="9")  # the file has 2
+        _, _, job = await self.upload(pages="9")  # 檔案有 2
         self.assertEqual((await self.finished(job["id"]))["status"], "failed")
 
     async def test_events_replay_and_end(self):
         self.reader.release.clear()
         _, _, job = await self.upload()
         stream = asyncio.create_task(self.call("GET", f"/v1/documents/{job['id']}/events"))
-        async with asyncio.timeout(10):  # a stream that connects after the pages are read replays them first
+        async with asyncio.timeout(10):  # 頁面讀完後才連上的串流會先重播它們
             while job["id"] not in self.scheduler.watchers:
                 await asyncio.sleep(0.01)
         self.reader.release.set()
@@ -312,7 +312,7 @@ class Api(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(page["data"][0]["metadata"], {"number": "2"})
         self.assertNotIn("page_status", page["data"][0])
         self.assertNotIn(other["id"], json.dumps(page))
-        await self.call("DELETE", f"/v1/documents/{page['last_id']}")  # the cursor may be gone by the next call
+        await self.call("DELETE", f"/v1/documents/{page['last_id']}")  # 游標可能在下次呼叫前就消失
         _, _, rest = await self.call("GET", f"/v1/documents?limit=2&after={page['last_id']}")
         self.assertEqual(([item["id"] for item in rest["data"]], rest["has_more"]), ([ids[0]], False))
         _, _, oldest = await self.call("GET", "/v1/documents?order=asc&limit=1&status=completed")
@@ -347,7 +347,7 @@ class Api(unittest.IsolatedAsyncioTestCase):
         for method, path in (("GET", ""), ("GET", "/result"), ("GET", "/events"), ("DELETE", "")):
             status, _, body = await self.call(method, f"/v1/documents/{job['id']}{path}", "sk-bob")
             self.assertEqual((status, body["error"]["message"]), (404, "no such document"))
-        # a second key of the same user shares the documents
+        # 同一使用者的第二把金鑰共享文件
         status, _, _ = await self.call("GET", f"/v1/documents/{job['id']}", "sk-alice-2")
         self.assertEqual(status, 200)
 
@@ -441,7 +441,7 @@ class Api(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 409)
 
     async def test_a_document_that_could_not_be_opened_has_no_empty_result(self):
-        self.reader.pages = 9  # over the limit of 5
+        self.reader.pages = 9  # 超過上限 5
         _, _, job = await self.upload()
         done = await self.finished(job["id"])
         self.assertEqual(done["status"], "failed")
@@ -477,7 +477,7 @@ class Api(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((status, body["deleted"], folder.exists()), (200, True, False))
 
     def verifies(self, record: dict) -> bool:
-        """As the receiver of a record would check it, with only the public key."""
+        """依紀錄接收端會做的方式驗證，只用公鑰。"""
         folder = self.signer.key.parent
         kind, public = self.signer.key.with_suffix(".pub").read_text().split()[:2]
         (folder / "signers").write_text(f"documents {kind} {public}\n")
@@ -529,7 +529,7 @@ class Rendering(unittest.TestCase):
         return str(self.folder / name)
 
     def test_pdf_pages_at_the_requested_resolution(self):
-        path = self.save("a.pdf", resolution=100)  # 200 px at 100 dpi is a 2 inch wide page
+        path = self.save("a.pdf", resolution=100)  # 100 dpi 下 200 px 是 2 吋寬的頁面
         self.assertEqual(render.count_pages(path, "application/pdf"), 3)
         page = render.render(render.PageRef(path, "application/pdf", 3, 200), 50_000_000)
         self.assertEqual(page.size, (400, 200))
@@ -550,7 +550,7 @@ class Rendering(unittest.TestCase):
             render.render(render.PageRef(str(bad), "image/png", 1, 200), 1_000_000)
 
     def test_filled_form_fields_are_drawn(self):
-        """A form whose only ink is the value of a field."""
+        """唯一墨跡是欄位值的表單。"""
         ink = b"0 0 0 rg 0 0 100 30 re f"
         objects = [
             b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",

@@ -26,9 +26,9 @@ local function clean_inlines(inlines)
     local out = pandoc.Inlines({})
     for _, inl in ipairs(inlines) do
       if inl.t == "Code" and inl.text == "Expired" then
-        -- drop
+        -- 移除
       elseif inl.t == "Str" and inl.text == "或" then
-        -- drop
+        -- 移除
       else
         out:insert(inl)
       end

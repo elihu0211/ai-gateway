@@ -1,4 +1,4 @@
-"""Unit tests for services/ocr/regression.py and baselines/m5-max-48gb.json."""
+"""services/ocr/regression.py 與 baselines/m5-max-48gb.json 的單元測試。"""
 import pathlib
 import sys
 import unittest

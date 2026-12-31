@@ -1,8 +1,7 @@
-"""The full SikaDeer-OCR: vision encoder, projector and Barbet 1B decoder.
+"""完整版 SikaDeer-OCR：視覺 encoder、projector 與 Barbet 1B decoder。
 
-It generates text token by token, so it can write what a sentence ought to say instead of what is on
-the paper. The cascade therefore gives it only the lines the CTC readers dispute, and marks its
-reading unless one of them agrees. Page-level reading is for layout and field extraction.
+它逐 token 生成文字，因此能寫出句子應該說什麼而非紙上寫了什麼。串接流程因此只給它 CTC 讀取器有爭議的行，除非其中之一同意
+否則標記其讀法。整頁讀取用於版面與欄位擷取。
 """
 from __future__ import annotations
 
@@ -37,17 +36,17 @@ class SikaDeerFullReader:
         self.device = device
         if device == "cpu":
             torch.set_num_threads(threads)
-        # on the Apple GPU BF16 needs less memory and time than FP32; on the CPU it is the other way round
+        # 在 Apple GPU 上 BF16 比 FP32 省記憶體與時間；在 CPU 上相反
         self.dtype = torch.bfloat16 if device == "mps" else torch.float32
-        self.version = version_of(folder / "model.safetensors")  # every weight of the release is in this one file
+        self.version = version_of(folder / "model.safetensors")  # 此版本所有權重都在這一個檔案
         self.model, self.charset = load(str(folder), device=device, dtype=self.dtype)
         if device == "mps":
             barbet_speed.speed_up(self.model)
 
     @contextlib.contextmanager
     def _job(self):
-        """Around every call of the model. Images arrive as FP32, so BF16 weights need autocast; and PyTorch keeps the
-        GPU buffers of every size it has used, so without giving them back the process grows with each new page."""
+        """圍繞模型的每次呼叫。影像以 FP32 到達，因此 BF16 權重需要 autocast；且 PyTorch 保留用過的各尺寸 GPU 緩衝區，不歸
+        還則行程隨每個新頁面增長。"""
         if self.device != "mps":
             yield
             return
@@ -58,14 +57,13 @@ class SikaDeerFullReader:
             torch.mps.empty_cache()
 
     def read_lines(self, crops: list[np.ndarray]) -> list[str]:
-        """Third reader for disputed line crops; crops of the same size share a batch.
-        "" where the decoder ran into its limit or looped."""
+        """爭議行裁切圖的第三個讀取器；相同尺寸裁切圖共批。decoder 撞到上限或迴圈時為 ""。"""
         with self._job():
             results = cast("list[tuple[str, dict[str, Any]]]", llm_read(self.model, [np.ascontiguousarray(crop) for crop in crops], "text"))
         return [text.strip() if info["stop"] == "eos" else "" for text, info in results]
 
     def read_kv_fast(self, image: np.ndarray) -> dict:
-        """Form fields without the slow line-by-line LLM reread. Caller verifies values with verify_kv()."""
+        """不做緩慢逐行 LLM 重讀的表單欄位。由呼叫端用 verify_kv() 驗證值。"""
         with self._job():
             text, info = cast("list[tuple[str, dict[str, Any]]]", llm_read(self.model, [image], "kv"))[0]
         obj, status = parse_structured("kv", text)
@@ -82,11 +80,10 @@ class SikaDeerFullReader:
                 "stop": info["stop"], "status": status}
 
     def read(self, image: np.ndarray, task: str = "text") -> dict:
-        """RGB page -> {text, stop, status?}."""
+        """RGB 頁面 -> {text, stop, status?}。"""
         with self._job():
             if task == "text":
-                # not read(task="text"): on white paper it re-checks line by line and splits widely
-                # spaced handwriting into single characters
+                # 不用 read(task="text")：在白紙上它會逐行複查並把寬間距手寫拆成單字
                 text, info = cast("list[tuple[str, dict[str, Any]]]", llm_read(self.model, [image], "text"))[0]
                 return {"text": text, "stop": info["stop"]}
             result = read(self.model, self.charset, image, task=task)
@@ -98,8 +95,7 @@ class SikaDeerFullReader:
         return output
 
     def _keep_whole_fields(self, result: dict, image: np.ndarray) -> dict:
-        """The model also lists lines that have no value, and the package then refuses every field with them, before it
-        has checked any. Leave those lines out, and mark the values that the page read line by line does not have."""
+        """模型也列出沒有值的行，套件便在檢查任何欄位前因它們拒絕全部欄位。去掉那些行，並標記逐行讀頁沒有的值。"""
         try:
             listed = [field for field in json.loads(result["text"])["fields"] if "value" in field]
         except (ValueError, KeyError, TypeError):
@@ -109,7 +105,7 @@ class SikaDeerFullReader:
             return result
         written = _bare(str(read_page_lines(self.model, image, self.charset)["text"]))
         for field in found["fields"]:
-            field["source"] = "unknown"  # as the package does: its handwritten or printed is not reliable
+            field["source"] = "unknown"  # 如套件的做法：其手寫或印刷判斷不可靠
             if _bare(field["value"]) not in written:
                 field["value"] = f"⟦{field['value']}|?⟧"
         return {**result, "text": json.dumps(found, ensure_ascii=False), "status": "repaired"}
@@ -132,8 +128,7 @@ def _edit_distance(a: str, b: str) -> int:
 
 
 def verify_kv(result: dict, reference_lines: Sequence[str]) -> dict:
-    """Verify kv fields against reference OCR lines (e.g. from PP-OCRv6).
-    Repairs invalid-with-valueless-entries outputs if possible; flags unconfirmed values with ⟦value|?⟧."""
+    """依參考 OCR 行（如來自 PP-OCRv6）驗證 kv 欄位。盡可能修復含無值項目而無效的輸出；未確認值標 ⟦value|?⟧。"""
     text = result.get("text", "")
     status = result.get("status", "valid")
     obj = None

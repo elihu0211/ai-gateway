@@ -1,14 +1,13 @@
-"""Measure what the de-identification service finds, on pages with invented personal data.
+"""在含虛構個資的頁面上，量測去識別化服務找到了什麼。
 
     uv run --project services/redact python services/redact/evaluate.py generate --out var/redact-eval
     uv run --project services/redact python services/redact/evaluate.py score var/redact-eval/labels.jsonl --port 8002
 
-`generate` draws Traditional Chinese pages, filled with made-up data, as `label: value` lines, as tables and as
-sentences, and notes where every value is. `score` sends each page to the running service with `dry_run` and checks,
-value by value, whether the boxes it would paint cover the whole value.
+`generate` 畫出填滿虛構資料的繁體中文頁面，資料以 `標籤：值` 的行、表格與句子呈現，並記下每個值的位置。
+`score` 以 `dry_run` 把每一頁送給執行中的服務，逐值檢查它要塗的框是否蓋住整個值。
 
-The numbers from generated pages show gaps in the rules and the reading; they are not the accuracy on real paperwork.
-For that, write labels.jsonl for your own pages, one page a line, with the box of every value in pixels:
+產生頁面得到的數字顯示規則與讀取的缺口；它們不是實際公文上的準確率。要量實際準確率，請為自己的頁面寫
+labels.jsonl，每行一頁，附上每個值的框（像素）：
 
     {"image": "page.png", "values": [{"kind": "phone", "box": [120, 340, 410, 372]}]}
 """
@@ -32,11 +31,11 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-SIZE = (1240, 1754)  # A4 at 150 dpi
-FOUND = 0.99  # a value is found when boxes cover this share of its ink
-TOUCHED = 0.01  # a box is on a value, or a kept field was erased, from this share
+SIZE = (1240, 1754)  # 150 dpi 的 A4
+FOUND = 0.99  # 框蓋住某個值的墨跡達到此比例時，視為找到
+TOUCHED = 0.01  # 達到此比例時，框算落在某個值上，或應保留的欄位算被抹掉
 
-# fonts of macOS that have Traditional Chinese: (file name, face). The ones that are not installed are left out.
+# macOS 中有繁體中文的字型：（檔名, 字面）。未安裝的略過。
 FONTS = [("PingFang.ttc", 2), ("Songti.ttc", 7), ("BiauKai.ttc", 1), ("STHeiti Light.ttc", 0)]
 FONT_PLACES = ["/System/Library/Fonts/{}", "/System/Library/Fonts/Supplemental/{}", "/Library/Fonts/{}",
                "/System/Library/AssetsV2/com_apple_MobileAsset_Font*/*/AssetData/{}"]
@@ -45,9 +44,9 @@ LAYOUTS = ("line", "table", "sentence")
 LOOKS = ("clean", "scan", "lowres")
 
 
-# ---------------------------------------------------------------------------------------------- invented data
+# ---------------------------------------------------------------------------------------------- 虛構資料
 
-ID_LETTERS = "ABCDEFGHJKLMNPQRSTUVXYWZIO"  # in the order of their values, from 10
+ID_LETTERS = "ABCDEFGHJKLMNPQRSTUVXYWZIO"  # 依其值的順序，從 10 起
 SURNAMES = "陳林黃張李王吳劉蔡楊許鄭謝郭洪曾邱廖賴周"
 GIVEN = "怡君雅婷志明俊傑淑芬美玲家豪建宏佳蓉欣妤宗翰冠宇詩涵柏翰承恩淑惠文彥"
 PLACES = [("臺北市", "信義區", "松仁路"), ("新北市", "板橋區", "文化路"), ("桃園市", "中壢區", "中正路"),
@@ -58,8 +57,8 @@ VILLAGES = [("花蓮縣", "秀林鄉", "富世村", "富世"), ("南投縣", "�
 
 
 def national_id(rng: random.Random, second: str) -> str:
-    """A letter and nine more characters with a valid check; `second` is the choices of the second one, a digit or, on
-    an old resident certificate, a letter that counts as the units of its value."""
+    """一個字母加九個字元，檢查碼有效；`second` 是第二個字元的可選值，數字，或（舊式居留證號）以其代表值的
+    個位計算的字母。"""
     letter = rng.choice(ID_LETTERS)
     value = 10 + ID_LETTERS.index(letter)
     body = rng.choice(second) + "".join(rng.choice(string.digits) for _ in range(7))
@@ -109,8 +108,8 @@ def address(rng: random.Random, road: bool) -> str:
 
 
 def fields(rng: random.Random, index: int) -> list[tuple[str, str, str, str]]:
-    """The personal data of one page: (kind, case, label, value). `case` says what stands beside the value: a label
-    the rules know, another label, or for an address whether it has a road."""
+    """一頁的個資：（種類, 情況, 標籤, 值）。`情況` 說明值旁邊放什麼：規則認得的標籤、其他標籤，或對地址而言
+    是否有路名。"""
     arc = national_id(rng, "ABCD" if index % 2 == 0 else "89")
     account = digits(rng, rng.choice([12, 13, 14]))
     card = luhn_number(rng)
@@ -132,14 +131,14 @@ def fields(rng: random.Random, index: int) -> list[tuple[str, str, str, str]]:
 
 
 def kept(rng: random.Random) -> list[tuple[str, str]]:
-    """What is not personal data and should stay: (label, value)."""
+    """不屬於個資、應該保留的內容：（標籤, 值）。"""
     return [("公司名稱", "大安環保股份有限公司"), ("統一編號", digits(rng, 8)),
             ("金額", f"NT$ {rng.randint(1, 9)},{digits(rng, 3)},{digits(rng, 3)}"),
             ("清運日期", f"2026年{rng.randint(1, 12)}月{rng.randint(1, 28)}日"),
             ("訂單編號", "PO" + digits(rng, 12)), ("重量", f"{rng.randint(100, 9000):,} 公斤")]
 
 
-SENTENCES = {  # kind, case -> the text before and after the value: no label a rule knows
+SENTENCES = {  # 種類、情況 -> 值前後的文字：沒有任何規則認得的標籤
     ("name", "label"): ("本案由", "先生負責辦理。"), ("name", "other-label"): ("現場由", "小姐簽收。"),
     ("tw_id", "label"): ("經查 ", " 資料無誤。"), ("phone", "label"): ("有問題請撥 ", " 洽詢。"),
     ("email", "label"): ("文件請寄到 ", " 信箱。"), ("card", "label"): ("款項由 ", " 扣繳。"),
@@ -149,7 +148,7 @@ SENTENCES = {  # kind, case -> the text before and after the value: no label a r
 }
 
 
-# ---------------------------------------------------------------------------------------------- drawing
+# ---------------------------------------------------------------------------------------------- 繪製
 
 def fonts(size: int) -> list[ImageFont.FreeTypeFont]:
     found: list[ImageFont.FreeTypeFont] = []
@@ -165,7 +164,7 @@ def fonts(size: int) -> list[ImageFont.FreeTypeFont]:
 
 
 class Page:
-    """A page being drawn, with a second picture that says which pixels belong to which value."""
+    """正在繪製的頁面，另有一張圖記錄哪個像素屬於哪個值。"""
 
     def __init__(self, font: ImageFont.FreeTypeFont, paper: int):
         self.image = Image.new("L", SIZE, paper)
@@ -174,7 +173,7 @@ class Page:
         self.font = font
 
     def text(self, x: float, y: float, text: str, mark: int = 0) -> float:
-        """Draw, mark the ink with `mark` when it is not 0, and return where the text ends."""
+        """繪製；`mark` 不為 0 時用它標記墨跡，並回傳文字結束位置。"""
         self.draw.text((x, y), text, font=self.font, fill=25)
         if mark:
             ink = Image.new("L", SIZE, 0)
@@ -184,7 +183,7 @@ class Page:
 
 
 def lay_out(page: Page, layout: str, rows: list[tuple[str, str, int]], rng: random.Random) -> None:
-    """rows: (label or text before, value or nothing, mark of the value), and for sentences the text after."""
+    """rows：（標籤或前置文字, 值或空, 值的標記），句子型另有後置文字。"""
     y = 150
     page.text(100, 70, "事業廢棄物清運登記表（測試資料，內容全部虛構）")
     if layout == "table":
@@ -217,7 +216,7 @@ def draw_page(layout: str, look: str, font: ImageFont.FreeTypeFont, rng: random.
             before, after = SENTENCES[kind, case]
             x, y = 100 + rng.randint(0, 40), 150 + (number - 1) * 84
             x = page.text(x, y, before)
-            # the start of the value on the same baseline
+            # 同一基線上值的起點
             x = page.text(x, y, value, number)
             page.text(x, y, after)
             values.append({"id": number, "kind": kind, "case": "no-label" if case != "no-road" else case,
@@ -288,10 +287,10 @@ def generate(out: Path, repeats: int, seed: int) -> int:
     return index
 
 
-# ---------------------------------------------------------------------------------------------- scoring
+# ---------------------------------------------------------------------------------------------- 評分
 
 def ink_of(item: dict[str, Any], mask: np.ndarray | None, size: tuple[int, int]) -> np.ndarray:
-    """The pixels of a value: its own in the mask, or without a mask the whole labelled box."""
+    """一個值的像素：遮罩中屬於它的部分；沒有遮罩時為整個標註框。"""
     if mask is not None and "id" in item:
         return mask == item["id"]
     ink = np.zeros((size[1], size[0]), bool)
@@ -302,7 +301,7 @@ def ink_of(item: dict[str, Any], mask: np.ndarray | None, size: tuple[int, int])
 
 def judge(page: dict[str, Any], findings: list[dict[str, Any]], mask: np.ndarray | None,
           size: tuple[int, int]) -> dict[str, list[dict[str, Any]]]:
-    """For one page: what share of every value and kept field the boxes cover, and which boxes are on a value."""
+    """單一頁面：框蓋住每個值與應保留欄位的比例，以及哪些框落在某個值上。"""
     painted = np.zeros((size[1], size[0]), bool)
     for finding in findings:
         x0, y0, x1, y1 = finding["box"]
@@ -329,7 +328,7 @@ def f2(precision: float, recall: float) -> float:
 
 
 def report(results: list[dict[str, Any]]) -> str:
-    """Markdown tables: per kind, per case, per layout and look, and what should have stayed."""
+    """Markdown 表格：依種類、依情況、依版面與外觀，以及應保留的內容。"""
     values = [{**value, "layout": r["layout"], "look": r["look"]} for r in results for value in r["values"]]
     boxes = [box for r in results for box in r["boxes"]]
     out = [f"{len(results)} pages, {len(values)} values, {len(boxes)} boxes", "",

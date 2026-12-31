@@ -1,7 +1,7 @@
 #!/bin/bash
-# launchd services: one per model service, the gateway, the daily backup and, when asked for, WireGuard.
-# Usage: scripts/service.sh install | uninstall [--documents] | restart | status
-#   --documents also deletes the uploads and results of the documents API, which nothing expires any more
+# launchd 服務：每個模型服務一個、閘道、每日備份，以及在要求時的 WireGuard。
+# 用法：scripts/service.sh install | uninstall [--documents] | restart | status
+#   --documents 同時刪除 documents API 的上傳檔與結果，之後不再有東西讓它們到期
 source "$(dirname "$0")/env.sh"
 
 AGENT_DIR="${AGENT_DIR:-$HOME/Library/LaunchAgents}"
@@ -9,9 +9,9 @@ PREFIX=local.macos-ai-gateway
 DOMAIN="gui/$(id -u)"
 
 long_running="$(services) gateway"
-# last, because it waits for the gateway: see scripts/wireguard.sh
+# 放最後，因為它要等閘道：見 scripts/wireguard.sh
 [ "$WIREGUARD" != true ] || long_running="$long_running wireguard"
-# the daily jobs; the update to the newest signed release only when settings.env asks for it
+# 每日 job；只有 settings.env 要求時才更新到最新的已簽章版本
 scheduled=backup
 [ "$AUTO_UPDATE" != true ] || scheduled="backup update"
 
@@ -35,8 +35,7 @@ write_plist() {
   if [ -n "$hour" ]; then
     extra="<key>StartCalendarInterval</key><dict><key>Hour</key><integer>$hour</integer><key>Minute</key><integer>30</integer></dict>"
   else
-    # Interactive: without it launchd throttles the CPU and I/O of a job. The default limit of
-    # 256 open files is too low for a server.
+    # Interactive：沒有它，launchd 會限制 job 的 CPU 與 I/O。預設 256 個開啟檔案的上限對伺服器太低。
     extra="<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>30</integer>
   <key>ProcessType</key><string>Interactive</string>
   <key>SoftResourceLimits</key><dict><key>NumberOfFiles</key><integer>8192</integer></dict>"
@@ -66,7 +65,7 @@ XML
 
 unload() {
   launchctl bootout "$DOMAIN/$PREFIX.$1" 2>/dev/null || return 0
-  # bootout is asynchronous; wait until it is gone before bootstrapping again
+  # bootout 是非同步的；等它消失後才能再次 bootstrap
   while launchctl print "$DOMAIN/$PREFIX.$1" >/dev/null 2>&1; do sleep 1; done
 }
 
@@ -81,7 +80,7 @@ remove_all() { # [job to leave alone]
   done
 }
 
-# by name, not the whole folder: DOCUMENTS_DIR is a setting and may point at a folder with other things in it
+# 依名稱刪，不刪整個資料夾：DOCUMENTS_DIR 是設定值，可能指向放有其他東西的資料夾
 remove_documents() {
   rm -rf -- "$DOCUMENTS_DIR/files" "$DOCUMENTS_DIR/incoming" "$DOCUMENTS_DIR"/documents.db{,-wal,-shm} \
     "$DOCUMENTS_DIR"/record-key{,.pub} "$DOCUMENTS_DIR"/webhooks.json
@@ -98,19 +97,18 @@ install)
   [ -x "$ROOT/gateway/.venv/bin/litellm" ] || die "not installed, run scripts/setup.sh first"
   check_settings
   keep=""
-  # update.sh holds the lock and says so; the one of the version before does not, and is known by its name
+  # 持有鎖的 update.sh 會表明身分；前一版的不會，只能依名稱辨認
   case "$(ps -o command= -p "$PPID")" in
   *update.sh | *"update.sh --release") UPDATE_RUNNING=yes ;;
   esac
   if [ -z "${UPDATE_RUNNING:-}" ]; then
     take_lock
   elif running update; then
-    # The update job came through here itself, and unloading it would kill the update halfway. It stays loaded
-    # as it is; a changed definition counts from the next install or login.
+    # 更新 job 自己走到了這裡，卸載它會在中途殺掉更新。它保持原樣載入；改動過的定義從下次安裝或登入起生效。
     keep=update
   fi
   mkdir -p "$AGENT_DIR" "$LOG_DIR"
-  # start from nothing, so that a removed service leaves no job behind
+  # 從零開始，讓被移除的服務不留下任何 job
   remove_all "$keep"
   for name in $long_running $scheduled; do
     write_plist "$name"
@@ -123,7 +121,7 @@ uninstall)
   "" | --documents) ;;
   *) die "usage: scripts/service.sh uninstall [--documents]" ;;
   esac
-  # the update job first: one that is under way would install the others again
+  # 更新 job 先處理：正在進行中的更新會把其他 job 又裝回去
   [ ! -f "$(plist update)" ] || unload update
   remove_all
   echo "Services removed; the database, secrets and backups stay."
@@ -136,7 +134,7 @@ uninstall)
   fi
   ;;
 restart)
-  # launchd would start a service that refuses its settings again and again
+  # launchd 會一再啟動一個拒絕自身設定的服務
   check_settings
   take_lock
   for name in $long_running; do launchctl kickstart -k "$DOMAIN/$PREFIX.$name"; done

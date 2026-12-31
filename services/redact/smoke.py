@@ -1,8 +1,7 @@
-"""Redact one real page and one real PDF against the running service; exit non-zero if either fails.
+"""對執行中的服務塗抹一頁真實頁面與一個真實 PDF；任一失敗就以非零結束。
 
-A health endpoint only proves the process answers. This proves the whole chain still works: the OCR service
-reads the page, the layout and Apple Vision look for what is not text, pdfium renders and rebuilds the PDF, and
-a result of the same size comes back. `scripts/update.sh` rolls back an update that breaks it.
+健康檢查端點只證明程序有回應。本腳本證明整條鏈路仍可運作：OCR 服務讀頁面，版面與 Apple Vision 尋找非文字
+內容，pdfium 渲染並重建 PDF，回來的結果大小相同。`scripts/update.sh` 會回復弄壞它的更新。
 """
 import base64
 import io

@@ -1,4 +1,4 @@
-"""The memory limits of the OCR service: the budget for request bodies over ASGI, and a limit for every pool."""
+"""OCR 服務的記憶體限制：ASGI 上要求內容的預算，以及每個 pool 的上限。"""
 import asyncio
 import dataclasses
 import json
@@ -24,7 +24,7 @@ ASKED = json.dumps({"model": "no-such-model", "messages": []}).encode()
 
 
 async def post(*messages, length: int | None = len(ASKED)):
-    """POST a chat completion to the app -> (status, headers, body, messages left unread)."""
+    """POST 一個 chat completion 到 app -> (status, headers, body, messages left unread)。"""
     sent, left = [], list(messages)
 
     async def receive():
@@ -44,7 +44,7 @@ async def post(*messages, length: int | None = len(ASKED)):
 
 
 def use_and_free(sizes):
-    """Fill and free one block of each size in MB, as the layers of a model do -> MB the process still takes for them."""
+    """像模型各層那樣，配置並釋放每種 MB 大小各一塊 -> 程序仍為它們佔用的 MB。"""
     before = footprint(os.getpid())
     for size in sizes:
         np.ones(size * MB, np.uint8)
@@ -74,7 +74,7 @@ class RequestBodies(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((status, body["error"]["type"], left), (429, "rate_limit_error", []))
         self.assertGreaterEqual(int(headers["retry-after"]), 1)
         self.assertIn("request bodies", body["error"]["message"])
-        self.assertEqual((await post(part(ASKED)))[0], 404)  # there is room again: the model name is looked at
+        self.assertEqual((await post(part(ASKED)))[0], 404)  # 又有空間了：會檢查模型名稱
 
     async def test_the_memory_is_given_back_after_an_answer_an_error_and_a_disconnect(self):
         seen = []
@@ -112,7 +112,7 @@ class Pools(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(limits, [worker.MEMORY[name] * MB for name in ("fast", "dual", "full")])
 
     async def test_a_worker_process_gives_freed_memory_back(self):
-        """What malloc keeps counts towards the limit, and grows from page to page."""
+        """malloc 保留的記憶體計入上限，且逐頁增長。"""
         pool = WorkerPool(1)
         try:
             kept = await pool.run(use_and_free, [64, 96, 128, 160, 192])

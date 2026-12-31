@@ -1,7 +1,7 @@
-"""The results file: Markdown tables to read, and every number behind them as JSON at the end.
+"""結果檔：供閱讀的 Markdown 表格，最後附上背後所有數字的 JSON。
 
-A step is one start of the service: {"phase": prepare | memory | timing | flash | soak, "setup": name, ...}. The file holds
-numbers only, no text that was read from a page.
+一個步驟是服務的一次啟動：{"phase": prepare | memory | timing | flash | soak, "setup": name, ...}。檔案只含數字，不含任
+何從頁面讀出的文字。
 """
 from __future__ import annotations
 
@@ -141,7 +141,7 @@ def accuracy_tables(steps: list[Step], phase: str, setups: list[str], readings: 
 
 
 def soak_table(steps: list[Step], setups: list[str]) -> list[str]:
-    """The memory at five moments, and how fast it grew in the second half, when every shape has long been used."""
+    """五個時間點的記憶體，以及下半段（所有形狀早已用過）的成長速度。"""
     rows = []
     for step in sorted((s for s in steps if s["phase"] == "soak" and s.get("curve")),
                        key=lambda s: setups.index(s["setup"])):
@@ -156,7 +156,7 @@ def soak_table(steps: list[Step], setups: list[str]) -> list[str]:
 
 
 def slope(points: list[Step], role: str) -> float:
-    """MB an hour, by least squares."""
+    """每小時 MB 數，以最小平方法計算。"""
     if len(points) < 2:
         return 0.0
     xs, ys = [p["minute"] / 60 for p in points], [p[role] / 1e6 for p in points]

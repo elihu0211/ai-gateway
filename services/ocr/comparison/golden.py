@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""Taiwan Traditional Chinese enterprise hard golden benchmark suite.
+"""台灣繁體中文企業高難度黃金基準測試集。
 
-Synthesizes 11 challenging accounting / official-document scenarios in memory (zero external files):
-  1. clean_tw_invoice               - Uniform invoice + itemized table
-  2. shadow_tw_voucher              - Strong diagonal shadow gradient
-  3. faint_carbon_receipt           - Low-contrast carbon-copy receipt
-  4. red_stamp_over_amount          - Red official stamp overlapping total amount
-  5. black_border_skewed_doc        - Thick scanner border + 5-degree skew
-  6. checkbox_form                  - Multi-option checkbox application form
-  7. low_res_fax_blur               - Downsampled + Gaussian-blurred fax scan
-  8. diagonal_watermark             - Semi-transparent diagonal watermark overlay
-  9. merged_header_accounting_table - Multi-column statement with merged header
- 10. vertical_roc_official_doc      - Right-to-left vertical ROC official notice
- 11. uneven_ink_handwritten_receipt - Uneven ink + jittered handwritten receipt
+在記憶體中合成 11 種具挑戰性的會計／公文情境（不需任何外部檔案）：
+1. clean_tw_invoice               - 統一發票＋品項表格
+2. shadow_tw_voucher              - 強烈的對角陰影漸層
+3. faint_carbon_receipt           - 低對比的複寫收據
+4. red_stamp_over_amount          - 紅色關防蓋住總金額
+5. black_border_skewed_doc        - 粗掃描黑邊＋5 度歪斜
+6. checkbox_form                  - 多選項核取方塊申請表
+7. low_res_fax_blur               - 降取樣＋高斯模糊的傳真掃描
+8. diagonal_watermark             - 半透明對角浮水印覆蓋
+9. merged_header_accounting_table - 合併表頭的多欄對帳單
+10. vertical_roc_official_doc     - 由右至左直書的民國公文
+11. uneven_ink_handwritten_receipt - 墨色不均＋抖動的手寫收據
 
-Measures CER, critical accounting Field EMR (exact match rate), and Simplified Chinese leakage rate.
+量測 CER、重要會計欄位 EMR（完全相符率）與簡體字滲漏率。
 
-Usage:
-    uv run --project services/ocr python services/ocr/comparison/golden.py --offline
-    uv run --project services/ocr python services/ocr/comparison/golden.py --models hybrid-ocr,paddleocr-vl,uzhi-ocr
+用法：
+uv run --project services/ocr python services/ocr/comparison/golden.py --offline
+uv run --project services/ocr python services/ocr/comparison/golden.py --models hybrid-ocr,paddleocr-vl,uzhi-ocr
 """
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ FONT_CANDIDATES = (
     "/System/Library/Fonts/Helvetica.ttc",
 )
 
-# Unambiguous Simplified-only characters that must never appear in Taiwan Traditional Chinese output.
+# 明確僅屬簡體的字元，絕不可出現在台灣繁體中文輸出中。
 SIMPLIFIED_ONLY = frozenset("万发证务单号总计税备账记体国为里这着么观华营业额签细项")
 MLX_MODELS = frozenset({"paddleocr-vl", "uzhi-ocr"})
 _NORMALIZE_RE = re.compile(r"[\s|｜\t\r\n]+")
@@ -125,14 +125,14 @@ def _draw_base_tw_doc(paper: int = 255, ink: int = 20) -> tuple[Image.Image, str
 
 
 def build_golden_suite() -> list[GoldenCase]:
-    """Build all 11 deterministic Taiwan enterprise OCR test scenarios."""
+    """建立全部 11 個具決定性的台灣企業 OCR 測試情境。"""
     cases: list[GoldenCase] = []
 
-    # 1. Clean Taiwan uniform invoice + table
+    # 1. 乾淨的台灣統一發票＋表格
     base_img, ref, fields = _draw_base_tw_doc()
     cases.append(GoldenCase("clean_tw_invoice", "標準台灣繁中發票與明細表", base_img, ref, fields))
 
-    # 2. Strong diagonal shadow gradient
+    # 2. 強烈的對角陰影漸層
     arr = np.asarray(base_img, dtype=np.float32)
     h, w = arr.shape[:2]
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
@@ -140,24 +140,24 @@ def build_golden_suite() -> list[GoldenCase]:
     shadow_img = Image.fromarray(np.clip(arr * shade[:, :, None], 0, 255).astype(np.uint8))
     cases.append(GoldenCase("shadow_tw_voucher", "強斜射陰影台灣會計傳票", shadow_img, ref, fields))
 
-    # 3. Faint low-contrast carbon receipt
+    # 3. 淡且低對比的複寫收據
     faint_img, faint_ref, faint_fields = _draw_base_tw_doc(paper=222, ink=142)
     cases.append(GoldenCase("faint_carbon_receipt", "淡墨複寫聯收據", faint_img, faint_ref, faint_fields))
 
-    # 4. Red official stamp overlapping total amount
+    # 4. 紅色關防蓋住總金額
     stamped = base_img.copy()
     sdraw = ImageDraw.Draw(stamped, "RGBA")
     sdraw.ellipse((610, 195, 790, 315), outline=(210, 30, 30, 190), width=6)
     sdraw.ellipse((624, 209, 776, 301), outline=(210, 30, 30, 160), width=2)
     cases.append(GoldenCase("red_stamp_over_amount", "紅章壓在總計金額上", stamped, ref, fields))
 
-    # 5. Thick black scanner border + 5-degree skew
+    # 5. 粗黑掃描邊框＋5 度歪斜
     bordered = Image.new("RGB", (base_img.width + 60, base_img.height + 60), (15, 15, 15))
     bordered.paste(base_img, (30, 30))
     skewed = bordered.rotate(5, resample=Image.Resampling.BICUBIC, fillcolor=(15, 15, 15))
     cases.append(GoldenCase("black_border_skewed_doc", "掃描機厚黑邊＋5度歪斜", skewed, ref, fields))
 
-    # 6. Checkbox form
+    # 6. 核取方塊表單
     cb_img = Image.new("RGB", (1000, 420), (255, 255, 255))
     cdraw = ImageDraw.Draw(cb_img)
     f_body = _load_font(30)
@@ -178,12 +178,12 @@ def build_golden_suite() -> list[GoldenCase]:
         )
     )
 
-    # 7. Low-res fax blur
+    # 7. 低解析度傳真模糊
     fax = base_img.resize((base_img.width // 2, base_img.height // 2), Image.Resampling.BILINEAR)
     fax = fax.resize(base_img.size, Image.Resampling.BILINEAR).filter(ImageFilter.GaussianBlur(radius=1.1))
     cases.append(GoldenCase("low_res_fax_blur", "低解析傳真模糊件", fax, ref, fields))
 
-    # 8. Semi-transparent diagonal watermark
+    # 8. 半透明對角浮水印
     wm_layer = Image.new("RGBA", base_img.size, (0, 0, 0, 0))
     wm_draw = ImageDraw.Draw(wm_layer)
     wm_font = _load_font(76)
@@ -192,7 +192,7 @@ def build_golden_suite() -> list[GoldenCase]:
     wm_img = Image.alpha_composite(base_img.convert("RGBA"), wm_layer).convert("RGB")
     cases.append(GoldenCase("diagonal_watermark", "半透明斜向浮水印壓字", wm_img, ref, fields))
 
-    # 9. Merged header accounting table
+    # 9. 合併表頭的會計表格
     tbl = Image.new("RGB", (1240, 720), (255, 255, 255))
     tdraw = ImageDraw.Draw(tbl)
     f_title = _load_font(36)
@@ -235,7 +235,7 @@ def build_golden_suite() -> list[GoldenCase]:
         )
     )
 
-    # 10. Right-to-left vertical ROC official document
+    # 10. 由右至左直書的民國公文
     vimg = Image.new("RGB", (900, 1100), (255, 255, 255))
     vdraw = ImageDraw.Draw(vimg)
     f_vert = _load_font(34)
@@ -258,7 +258,7 @@ def build_golden_suite() -> list[GoldenCase]:
         )
     )
 
-    # 11. Uneven ink / jittered handwritten-style receipt
+    # 11. 墨色不均／抖動的手寫風格收據
     hw = Image.new("RGB", (1100, 560), (250, 248, 242))
     hdraw = ImageDraw.Draw(hw)
     f_hw = _load_font(34)
@@ -292,7 +292,7 @@ def build_golden_suite() -> list[GoldenCase]:
 
 
 def cer(reference: str, hypothesis: str) -> float:
-    """Normalized Character Error Rate (ignoring whitespace and table pipes)."""
+    """正規化字元錯誤率（忽略空白與表格豎線）。"""
     ref = _NORMALIZE_RE.sub("", reference)
     hyp = _NORMALIZE_RE.sub("", hypothesis)
     if not ref:
@@ -308,7 +308,7 @@ def cer(reference: str, hypothesis: str) -> float:
 
 
 def field_emr(expected_fields: dict[str, str], text: str) -> tuple[float, dict[str, bool]]:
-    """Exact Match Rate for critical accounting tokens (whitespace-insensitive)."""
+    """重要會計詞元的完全相符率（不計空白）。"""
     compact = _NORMALIZE_RE.sub("", text)
     hits = {k: (_NORMALIZE_RE.sub("", v) in compact) for k, v in expected_fields.items()}
     rate = sum(hits.values()) / max(1, len(hits))
@@ -316,7 +316,7 @@ def field_emr(expected_fields: dict[str, str], text: str) -> tuple[float, dict[s
 
 
 def simplified_leakage(text: str) -> tuple[float, list[str]]:
-    """Detect unambiguous Simplified-only characters leaked into Traditional Chinese output."""
+    """偵測滲漏到繁體中文輸出中、明確僅屬簡體的字元。"""
     leaked = sorted({ch for ch in text if ch in SIMPLIFIED_ONLY})
     chars = _NORMALIZE_RE.sub("", text)
     rate = (sum(ch in SIMPLIFIED_ONLY for ch in chars) / len(chars)) if chars else 0.0

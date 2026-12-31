@@ -1,12 +1,12 @@
-"""Tell a caller's own server that a document has finished, as Standard Webhooks describes it, which is also what
-OpenAI sends: https://github.com/standard-webhooks/standard-webhooks
+"""依 Standard Webhooks 的描述通知呼叫端自己的伺服器文件已完成，這也是 OpenAI 傳送的格式：
+https://github.com/standard-webhooks/standard-webhooks
 
-Addresses are registered on the server by the administrator, one for a user of the gateway:
+位址由管理者在伺服器上註冊，閘道的每個使用者一個：
 
-    scripts/webhook.sh set|list|remove|test
+scripts/webhook.sh set|list|remove|test
 
-No request can name one, so a caller cannot make this service call anything. An event says which document and what
-became of it, never what was read. Standard library only.
+任何請求都不能指定位址，因此呼叫端無法讓本服務呼叫任何東西。事件說明哪份文件以及結果如何，絕不包含讀到的內容。僅用標準函
+式庫。
 """
 from __future__ import annotations
 
@@ -32,20 +32,20 @@ from pathlib import Path
 from documents.results import document
 from documents.store import Store
 
-FILE = "webhooks.json"  # in the documents folder: it holds the signing secrets, and only its owner reads it
-# seconds before each further try; after the last one the event is given up, the document can still be asked about
+FILE = "webhooks.json"  # 放在 documents 資料夾：它保存簽署密鑰，只有擁有者可讀
+# 每次再嘗試前的秒數；最後一次之後放棄該事件，文件仍可查詢
 BACKOFF = (5, 30, 120, 600, 3600, 10800)
 TIMEOUT = 10.0
-AT_ONCE, EACH = 8, 2  # deliveries of one round, and of those the most for one user, so a dead address holds up few
+AT_ONCE, EACH = 8, 2  # 一輪的投遞數，以及其中單一使用者的上限，因此一個失效位址拖不住多少
 log = logging.getLogger("uvicorn.error")
 
 
 def check_url(url: str) -> str:
-    """https, or http to this machine for a test."""
+    """https，或測試時指向本機的 http。"""
     try:
         parts = urllib.parse.urlsplit(url)
         host = parts.hostname
-        parts.port  # raises for one that is no number
+        parts.port  # 非數字時丟例外
     except ValueError:
         raise ValueError(f"not an address: {url}") from None
     local = host in ("127.0.0.1", "::1", "localhost")
@@ -62,7 +62,7 @@ def signature(secret: str, event_id: str, timestamp: int, body: bytes) -> str:
 
 
 class Endpoints:
-    """The registrations. Read again when the file changes, so that registering needs no restart."""
+    """註冊清單。檔案變動時重新讀取，因此註冊不需重新啟動。"""
 
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -85,22 +85,22 @@ class Endpoints:
         return self.read[1]
 
     def of(self, owner: str) -> dict[str, str] | None:
-        """`owner`: as a job names it. A key without a user of its own has no webhook."""
+        """`owner`：與工作指稱的方式相同。沒有自己使用者的金鑰沒有 webhook。"""
         return self.all().get(owner.removeprefix("user:")) if owner.startswith("user:") else None
 
     def _write(self, entries: Mapping[str, Mapping[str, str]]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        handle, name = tempfile.mkstemp(dir=self.path.parent)  # made readable by its owner only
+        handle, name = tempfile.mkstemp(dir=self.path.parent)  # 只有擁有者可讀
         with os.fdopen(handle, "w", encoding="utf-8") as file:
             json.dump(entries, file, indent=2)
         os.replace(name, self.path)
 
     def _entries(self) -> dict[str, dict[str, str]]:
-        """What the file holds, to change it. A broken one is an error here, not an empty list to write over it."""
+        """檔案內容，供修改用。損壞的檔案在此是錯誤，而非可覆寫的空清單。"""
         return json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
 
     def set(self, user: str, url: str, rotate: bool = False) -> str:
-        """Returns the secret to give to the receiver. A changed address keeps it unless `rotate`."""
+        """回傳要交給接收方的密鑰。位址變更時保留密鑰，除非 `rotate`。"""
         entries = self._entries()
         kept = None if rotate else entries.get(user, {}).get("secret")
         secret = kept or "whsec_" + base64.b64encode(secrets.token_bytes(32)).decode()
@@ -118,22 +118,22 @@ class Endpoints:
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *_args, **_more):
-        return None  # a signed event goes to the registered address and nowhere it points
+        return None  # 簽章事件只送到註冊的位址，不送往它指向的任何地方
 
 
-# no proxy from the environment either: the address is the one that was registered
+# 也不用環境變數中的 proxy：位址就是註冊的那一個
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
 
 
 def send(url: str, headers: Mapping[str, str], body: bytes, timeout: float = TIMEOUT) -> int:
-    """The status of the answer, whose body is not read; 0 when there was none."""
+    """回應的狀態，不讀本文；沒有回應時為 0。"""
     request = urllib.request.Request(url, data=body, headers=dict(headers), method="POST")
     try:
         with _OPENER.open(request, timeout=timeout) as reply:
             return reply.status
     except urllib.error.HTTPError as error:
         return error.code
-    except Exception:  # a name that does not resolve, a refused or reset connection, a bad certificate
+    except Exception:  # 無法解析的名稱、拒絕或重置的連線、不良憑證
         return 0
 
 
@@ -149,7 +149,7 @@ def post(endpoint: Mapping[str, str], event: Mapping, clock: Callable[[], float]
 
 
 class Notifier:
-    """Sends what the store has queued, until it is received or given up."""
+    """送出儲存區排入佇列的事件，直到收到或放棄。"""
 
     def __init__(self, store: Store, endpoints: Endpoints, deliver: Callable[..., int] = send,
                  interval: float = 2.0, backoff: Sequence[float] = BACKOFF):
@@ -186,7 +186,7 @@ class Notifier:
     async def _one(self, event: dict) -> None:
         endpoint = self.endpoints.of(event["owner"])
         job = self.store.get(event["job_id"], event["owner"])
-        if not endpoint or not job:  # no longer registered, or the document is gone
+        if not endpoint or not job:  # 已不再註冊，或文件已消失
             self.store.forget_event(event["id"])
             return
         status = await asyncio.to_thread(post, endpoint, self._body(event, job), self.store.clock, self.deliver)
@@ -217,7 +217,7 @@ def main(arguments: Sequence[str]) -> int:
                 if user in ("", "default_user_id"):
                     raise ValueError("give the user_id of the caller's keys")
                 endpoints.set(user, url, rotate=bool(more))
-                # the secret itself is not printed: it would stay in scrollback and in whatever records this output
+                # 密鑰本身不印出：它會留在捲動紀錄以及任何記錄此輸出的地方
                 print("registered. Read the signing secret with this and give it to the receiver over a safe channel:\n"
                       f"jq -r --arg user {shlex.quote(user)} '.[$user].secret' {shlex.quote(str(endpoints.path))}")
             case ["list"]:

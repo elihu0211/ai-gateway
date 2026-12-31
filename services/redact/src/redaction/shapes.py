@@ -1,4 +1,4 @@
-"""The types the modules of this package share."""
+"""本套件各模組共用的型別。"""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -7,9 +7,9 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
-Box = tuple[int, int, int, int]  # x0, y0, x1, y1 in pixels; the right and bottom edges are not part of the box
-Polygon = tuple[tuple[int, int], ...]  # the corners of a character, as the reading gives them
-Gray = NDArray[np.int16]  # the brightness of every pixel of a page, signed so that differences do not wrap
+Box = tuple[int, int, int, int]  # 像素的 x0, y0, x1, y1；不含右緣與下緣
+Polygon = tuple[tuple[int, int], ...]  # 讀取結果給出的字元四角
+Gray = NDArray[np.int16]  # 頁面每個像素的亮度，帶正負號使差值不會繞回
 Mask = NDArray[np.bool_]
-Ink = NDArray[np.uint8]  # a mask as OpenCV makes it: 255 where there is ink, 0 where there is not
-Detector = Callable[[Image.Image, list[str]], list[tuple[str, Box]]]  # the faces and barcodes of a picture
+Ink = NDArray[np.uint8]  # OpenCV 產生的遮罩：有墨處 255，無墨處 0
+Detector = Callable[[Image.Image, list[str]], list[tuple[str, Box]]]  # 一張圖中的人臉與條碼

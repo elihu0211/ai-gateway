@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Upload a PDF or an image, follow its progress, print the result and delete it. Standard library only.
+"""上傳 PDF 或圖片、追蹤進度、印出結果並刪除。僅用標準函式庫。
 
-    export OCR_API_KEY=sk-...   # a key that may use documents: scripts/documents-key.sh
-    python3 services/ocr/examples/documents.py scan.pdf --format markdown
+export OCR_API_KEY=sk-...   # 可使用文件功能的金鑰：scripts/documents-key.sh
+python3 services/ocr/examples/documents.py scan.pdf --format markdown
 
-Running it again after an interruption picks up the same document (Idempotency-Key). For a gateway
-whose certificate comes from an authority of your own, give the root with --ca-file: it is then the only one trusted.
+中斷後再次執行會接續同一份文件（Idempotency-Key）。閘道憑證由你自有的憑證機構簽發時，用 --ca-file 提供根憑證：屆時它是唯
+一受信任的。
 """
-from __future__ import annotations  # also runs on the Python 3.9 that ships with macOS
+from __future__ import annotations  # 也能在 macOS 內附的 Python 3.9 上執行
 
 import argparse
 import hashlib
@@ -32,7 +32,7 @@ class Client:
             self.context.load_cert_chain(client_cert, client_key)
 
     def open(self, method: str, path: str, body: bytes | None = None, headers: dict | None = None):
-        """An open response. A 429 is waited out as long as the server asks."""
+        """一個開啟中的回應。遇到 429 依伺服器要求的時間等待。"""
         request = urllib.request.Request(self.base + path, data=body, method=method,
                                          headers={"Authorization": f"Bearer {self.key}", **(headers or {})})
         while True:
@@ -46,7 +46,7 @@ class Client:
                 cause = error.reason if isinstance(error, urllib.error.URLError) else error
                 if isinstance(cause, ssl.SSLCertVerificationError):
                     sys.exit(f"nothing sent, the certificate did not verify: {cause.verify_message}")
-                # TLS 1.3 refuses a client certificate after the handshake, so this may come outside of URLError
+                # TLS 1.3 會在 handshake 之後才拒絕用戶端憑證，因此這可能在 URLError 之外出現
                 alert = str(getattr(cause, "reason", ""))
                 if "ALERT" in alert and ("CERTIFICATE" in alert or "UNKNOWN_CA" in alert):
                     sys.exit("the gateway did not accept the client certificate, or none was given: --client-cert")
@@ -68,13 +68,13 @@ class Client:
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
                      "Content-Type: application/octet-stream\r\n\r\n".encode() + data + b"\r\n")
         parts.append(f"--{boundary}--\r\n".encode())
-        # the same file and settings give the same key, so a retry does not read the document twice
+        # 相同檔案與設定得到相同的 key，因此重試不會把文件讀兩次
         key = hashlib.sha256(data + json.dumps(fields, sort_keys=True).encode()).hexdigest()
         return self.json("POST", "/v1/documents", b"".join(parts),
                          {"Content-Type": f"multipart/form-data; boundary={boundary}", "Idempotency-Key": key})
 
     def follow(self, document_id: str) -> dict:
-        """Report progress until the document is finished; reconnect if the stream drops."""
+        """持續回報進度直到文件完成；串流中斷時重新連線。"""
         while True:
             try:
                 with self.open("GET", f"/v1/documents/{document_id}/events") as stream:
@@ -117,7 +117,7 @@ def main() -> None:
         parser.error("--client-key needs --client-cert")
     key = os.environ.get("OCR_API_KEY") or sys.exit("set OCR_API_KEY")
 
-    client = Client(args.base.rstrip("/").removesuffix("/v1"), key, args.ca_file,  # client.py wants /v1
+    client = Client(args.base.rstrip("/").removesuffix("/v1"), key, args.ca_file,  # client.py 需要 /v1
                     args.client_cert, args.client_key)
     document = client.upload(args.file, {"model": args.model, "task": args.task, "dpi": str(args.dpi)})
     document_id = document["id"]

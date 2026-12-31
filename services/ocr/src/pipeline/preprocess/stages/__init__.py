@@ -1,1 +1,1 @@
-"""The stages, one file for each subject. Which of them run, and in what order, is STAGES in runner.py."""
+"""各階段，每個主題一個檔案。執行哪些、順序為何，由 runner.py 的 STAGES 決定。"""

@@ -1,8 +1,8 @@
-"""How well the pages were read, against the exact text they were generated with.
+"""以產生頁面時使用的確切文字為準，衡量頁面讀得多好。
 
-Two page sets, both fictional paperwork, each with its printed text and where it sits:
-pages/gt.json lists strings, pages80/truth.json lists printed lines. A reading is what the service returns:
-{"text": ..., "lines": [{"text": ..., "polygon": [[x, y], ...]}]}.
+兩組頁面，都是虛構的文件，各自附有印刷文字與其位置：pages/gt.json 列出字串，pages80/truth.json 列出印刷行。讀取結果即服
+務回傳的內容：
+{"text": ..., "lines": [{"text": ..., "polygon": [[x, y], ...]}]}。
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def squash(text: str) -> str:
 
 
 def distance_within(pattern: str, text: str) -> int:
-    """Fewest edits that find `pattern` somewhere in `text` (Myers' bit vectors)."""
+    """在 `text` 某處找出 `pattern` 所需的最少編輯次數（Myers 位元向量）。"""
     m = len(pattern)
     peq: dict[str, int] = collections.defaultdict(int)
     for i, c in enumerate(pattern):
@@ -56,14 +56,14 @@ def distance(a: str, b: str) -> int:
 
 
 def variant(name: str) -> str:
-    """"pages/form0_scan.jpg" and "pages80/form-0-scan.jpg" are both the scan of their set."""
+    """ "pages/form0_scan.jpg" 與 "pages80/form-0-scan.jpg" 都是各自組別的掃描版。"""
     folder, file = name.split("/", 1)
     stem = file.rsplit(".", 1)[0]
     return f"{folder} {stem.replace('-', '_').rsplit('_', 1)[-1]}"
 
 
 def page_files(data: Path, limit: int | None = None) -> dict[str, Path]:
-    """Every page with its name, "pages/form0_clean.png"; `limit` takes the first ones of each set."""
+    """每一頁及其名稱，例如 "pages/form0_clean.png"；`limit` 取每組的前幾頁。"""
     found: dict[str, Path] = {}
     for folder in SETS:
         files = sorted(p for p in (data / folder).iterdir() if p.suffix in (".png", ".jpg"))
@@ -72,7 +72,7 @@ def page_files(data: Path, limit: int | None = None) -> dict[str, Path]:
 
 
 def score_strings(truth: list[dict[str, Any]], results: dict[str, Any]) -> dict[str, dict[str, int]]:
-    """pages/: strings found exactly and wrong characters of the best place each string has in its page's text."""
+    """pages/：完全找到的字串數，以及各字串在其頁面文字中最佳位置的錯字數。"""
     totals: dict[str, collections.Counter[str]] = collections.defaultdict(collections.Counter)
     for page in truth:
         name = "pages/" + page["file"]
@@ -91,8 +91,7 @@ def score_strings(truth: list[dict[str, Any]], results: dict[str, Any]) -> dict[
 
 
 def score_rows(truth: list[dict[str, Any]], results: dict[str, Any]) -> dict[str, dict[str, int]]:
-    """pages80/: a reading goes to the printed line it overlaps most; wrong characters, lines read exactly and
-    number fields read exactly."""
+    """pages80/：讀取結果歸給重疊最多的印刷行；統計錯字數、完全讀對的行數，以及完全讀對的數字欄位數。"""
     totals: dict[str, collections.Counter[str]] = collections.defaultdict(collections.Counter)
     for page in truth:
         name = "pages80/" + page["file"]
@@ -126,7 +125,7 @@ def score(data: Path, results: dict[str, Any]) -> dict[str, dict[str, dict[str, 
 
 
 def difference(base: dict[str, Any], other: dict[str, Any]) -> dict[str, dict[str, int]]:
-    """Pages both have read: how many have the same text, and the lines only one side has."""
+    """雙方都讀過的頁面：有幾頁文字相同，以及只有其中一方有的行。"""
     totals: dict[str, collections.Counter[str]] = collections.defaultdict(collections.Counter)
     for page in sorted(set(base) & set(other)):
         a = [line["text"] for line in base[page]["lines"]]

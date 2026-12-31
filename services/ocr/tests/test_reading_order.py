@@ -1,4 +1,4 @@
-"""The order a ruled table is read in: cell by cell, row by row.
+"""框線表格的讀取順序：一格一格、一列一列。
 
     uv run --project services/ocr python -m unittest discover -s services/ocr/tests
 """
@@ -15,7 +15,7 @@ import numpy as np  # noqa: E402
 from pipeline.layout import page_order  # noqa: E402
 from pipeline.structure import ruled_tables  # noqa: E402
 
-# two columns and two rows of cells; the left cell of the first row holds two lines, the right one a line between them
+# 兩欄兩列的儲存格；第一列左格有兩行，右格有一行落在兩者之間
 CELLS = [(100, 100, 400, 200), (400, 100, 700, 200), (100, 200, 400, 300), (400, 200, 700, 300)]
 
 

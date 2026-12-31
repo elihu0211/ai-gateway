@@ -1,5 +1,5 @@
-"""The work of one request, in a worker process: read the page through the OCR service, find the personal data,
-paint it out. Nothing here is written to disk or logged: the page and what is on it stay in memory."""
+"""一個請求在 worker 程序中的工作：透過 OCR 服務讀頁面、找出個資、塗掉。
+這裡不寫任何東西到磁碟或紀錄：頁面與上面的內容只留在記憶體。"""
 import base64
 import importlib
 import io
@@ -19,18 +19,18 @@ from PIL import Image, UnidentifiedImageError
 settings = load(Redact)
 OCR_URL = settings.redact_ocr_url
 OCR_TIMEOUT = settings.redact_ocr_timeout
-NAME_MODEL = settings.redact_name_model  # and the addresses
+NAME_MODEL = settings.redact_name_model  # 以及地址
 MAX_PIXELS = settings.redact_max_megapixels * 1_000_000
 MAX_PAGES = settings.redact_max_pages
 PDF_DPI = settings.redact_pdf_dpi
 
 
 class Report(TypedDict):
-    """One box that was painted: what it is and where. Never what it said."""
+    """一個已塗的框：它是什麼、在哪裡。絕不含原文。"""
     type: str
     source: str
     box: list[int]
-    page: NotRequired[int]  # in a PDF
+    page: NotRequired[int]  # 在 PDF 中
 
 
 class PageReport(TypedDict):
@@ -44,8 +44,8 @@ class PageReport(TypedDict):
 
 
 class Result(TypedDict):
-    image: str | None  # the painted page as a data URI, for an image
-    pdf: str | None  # the painted pages as a data URI, for a PDF
+    image: str | None  # 塗過的頁面（data URI），用於影像
+    pdf: str | None  # 塗過的各頁（data URI），用於 PDF
     findings: list[Report]
     counts: dict[str, int]
     width: int | None
@@ -53,11 +53,11 @@ class Result(TypedDict):
     pages: list[PageReport] | None
     dpi: int | None
     ocr_model: str
-    review: int  # lines hybrid-ocr could not settle, and with either engine those under a red stamp
-    truncated: bool  # the reading ran too long, so lines may be missing
-    # whether Apple's model looked for names in all of the text; None when names were not asked for
+    review: int  # hybrid-ocr 無法判定的行，以及任一引擎中位於紅章下的行
+    truncated: bool  # 讀取超時，所以可能缺行
+    # Apple 的模型是否在全部文字中找過姓名；未要求姓名時為 None
     name_model: bool | None
-    address_model: bool | None  # the same for addresses
+    address_model: bool | None  # 地址同上
 
 
 class Answer(Result):
@@ -68,16 +68,16 @@ class Answer(Result):
 
 @dataclass(frozen=True)
 class Job:
-    url: str  # the page or the PDF, as an inline data URI
-    ocr_model: str  # the OCR model that reads it
+    url: str  # 頁面或 PDF，內嵌的 data URI
+    ocr_model: str  # 讀它的 OCR 模型
     options: redaction.Options
-    dry_run: bool  # find, but do not paint
-    dpi: int = 0  # the resolution PDF pages are rendered at; 0 is PDF_DPI
+    dry_run: bool  # 只找，不塗
+    dpi: int = 0  # PDF 頁面的渲染解析度；0 表示 PDF_DPI
 
 
 def warm() -> None:
-    """Load Apple Vision's bindings now, so that the first request with faces or barcodes does not wait for them.
-    If they are missing the text track still works, and a request that needs them is refused when it comes."""
+    """現在就載入 Apple Vision 的綁定，讓第一個要找人臉或條碼的請求不必等。
+    缺少它們時文字部分仍可用，需要它們的請求到來時會被拒絕。"""
     try:
         importlib.import_module("Quartz")
         importlib.import_module("Vision")
@@ -86,13 +86,13 @@ def warm() -> None:
 
 
 def open_uri(url: str) -> tuple[bytes, str]:
-    """(the bytes, their media type) of an inline data URI. The service never fetches an address."""
+    """內嵌 data URI 的（位元組, 媒體類型）。服務絕不抓取任何位址。"""
     head, _, payload = url.partition(",")
     if not (head.startswith("data:") and head.endswith(";base64")):
         raise Rejected(400, "image_url must be an inline data:...;base64, URI")
     try:
         return base64.b64decode(payload, validate=True), head[len("data:"):-len(";base64")] or "image/png"
-    except ValueError as error:  # binascii.Error is one; text that is not ASCII raises another
+    except ValueError as error:  # binascii.Error 是其中一種；非 ASCII 的文字會引發另一種
         raise Rejected(400, f"cannot decode image: {error}") from error
 
 
@@ -120,14 +120,14 @@ def data_uri(media_type: str, data: bytes) -> str:
 
 
 def upstream(error: Exception) -> Rejected:
-    """What the caller is told when the page could not be read or the detectors could not run."""
+    """頁面讀不了或偵測器無法執行時，告訴呼叫端的內容。"""
     if isinstance(error, redaction.NoVision):
         return Rejected(503, str(error))
     if isinstance(error, (aigw_client.RateLimited, aigw_client.Unavailable)):
         return Rejected(503, f"the OCR service cannot read the page now: {error}")
     if isinstance(error, aigw_client.Rejected) and error.status in (400, 413, 422):
         return Rejected(error.status, error.message)
-    # not `str(error)`: the message of an invalid reading quotes a line of the page
+    # 不用 `str(error)`：無效讀取的訊息會引用頁面中的一行
     return Rejected(502, "the OCR service gave no usable reading")
 
 
@@ -139,7 +139,7 @@ def report(finding: redaction.Finding, page: int | None = None) -> Report:
 
 
 def run(job: Job) -> Answer:
-    """One page or PDF -> {image or pdf, findings, ...}. Findings say what and where, never what it said."""
+    """一頁或一個 PDF -> {影像或 pdf, findings, ...}。findings 只說是什麼、在哪裡，絕不說原文。"""
     started = time.perf_counter()
     raw, media_type = open_uri(job.url)
     client = aigw_client.OcrClient(OCR_URL, "unused", model=job.ocr_model, timeout=OCR_TIMEOUT, max_retries=2)
@@ -150,7 +150,7 @@ def run(job: Job) -> Answer:
         else:
             result = run_image(job, raw, media_type, client)
     except (aigw_client.GatewayError, redaction.NoVision) as error:
-        raise upstream(error) from None  # no chain: a traceback would carry the message of the original
+        raise upstream(error) from None  # 不串接例外：traceback 會帶出原例外的訊息
     except redaction.SizeMismatch as error:
         raise Rejected(502, f"the OCR service read another picture: {error}") from None
     except redaction.PdfRefused as error:
@@ -160,8 +160,8 @@ def run(job: Job) -> Answer:
 
 
 def readings(client: aigw_client.OcrClient, job: Job, raw: bytes, media_type: str) -> list[aigw_client.Reading]:
-    """What the page is painted from. A photographed page is made flat before it is read, which reads more of most
-    pages and less of some, so it is also read as it was sent: what either reading holds is painted."""
+    """頁面要依什麼塗。拍照的頁面會先攤平再讀，這讓多數頁面讀到更多、有些讀到更少，所以也照原樣讀一次：
+    任一次讀到的內容都塗掉。"""
     layout = any(kind in redaction.REGION_KINDS for kind in job.options.visual)
 
     def read(dewarp: bool) -> aigw_client.Reading:
@@ -174,9 +174,8 @@ def readings(client: aigw_client.OcrClient, job: Job, raw: bytes, media_type: st
 
 def told_of(job: Job, read: list[aigw_client.Reading]
             ) -> tuple[list[dict[str, tuple[str, ...]]], bool | None, bool | None]:
-    """(what the model finds in the text of each reading, by kind, whether it looked for names in all of them, and
-    for addresses). Each reading keeps its own: a name misread in one must not take the place of the one read right
-    in the other."""
+    """（模型在各次讀取文字中依種類找到的內容、是否在全部文字中找過姓名、地址亦同）。每次讀取各自保留：某次
+    讀錯的姓名不能取代另一次讀對的那個。"""
     told: list[dict[str, tuple[str, ...]]] = [{} for _ in read]
 
     def look(kind: str, finder: Callable[[str], redaction.Looked]) -> bool | None:
@@ -211,14 +210,14 @@ def run_image(job: Job, raw: bytes, media_type: str, client: aigw_client.OcrClie
         pages=None, dpi=None,
         ocr_model=reading.engine,
         review=max(r.review for r in read),
-        truncated=any(r.truncated for r in read),  # a reading ran too long, so lines may be missing
+        truncated=any(r.truncated for r in read),  # 某次讀取超時，所以可能缺行
         name_model=name_model,
         address_model=address_model,
     )
 
 
 def run_pdf(job: Job, raw: bytes, client: aigw_client.OcrClient) -> Result:
-    """Each page is rendered, read and painted in turn; the painted pages become a new PDF with no text layer."""
+    """逐頁渲染、讀取、塗抹；塗過的頁面組成沒有文字層的新 PDF。"""
     dpi = job.dpi or PDF_DPI
     findings: list[Report] = []
     pages: list[PageReport] = []

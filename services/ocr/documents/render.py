@@ -1,5 +1,5 @@
-"""Uploaded files to page images. Runs in the worker processes: a damaged or hostile file can then
-only take down the process that was reading it. A PDF is parsed one process further, in a sandbox (aigw/pdf.py).
+"""把上傳的檔案轉成頁面影像。在 worker 行程中執行：損壞或惡意的檔案因此只能拖垮正在讀它的行程。PDF 還要再隔一個行程，在沙箱
+中解析（aigw/pdf.py）。
 """
 from __future__ import annotations
 
@@ -17,12 +17,12 @@ from aigw.images import FORMATS
 from aigw.queueing import Rejected
 from pipeline.pixels import to_rgb
 
-# characters of a list of pages, or numbers in it: taking apart one as long as a request may be takes gigabytes
+# 頁碼清單的字元數或其中數字的個數上限：拆解一份和請求上限一樣長的清單要耗掉數 GB
 MAX_SELECTION = 1000
 
 
 class PageRef(NamedTuple):
-    """One page of a stored upload; small enough to hand to a worker process."""
+    """已儲存上傳檔的一頁；夠小，可交給 worker 行程。"""
 
     path: str
     media_type: str
@@ -43,7 +43,7 @@ def parse_pages(spec: str) -> list[tuple[int, int]]:
 
 
 def select_pages(spec: str | None, count: int) -> list[int]:
-    """The page numbers asked for, in order and once each; None: all `count` pages."""
+    """要求的頁碼，依序且不重複；None：全部 `count` 頁。"""
     if spec is None:
         return list(range(1, count + 1))
     chosen: set[int] = set()
@@ -87,11 +87,11 @@ def _open_pdf(path: str, max_pixels: int = 0) -> pdf.Document:
         raise Rejected(400, "cannot open the PDF: it is damaged or needs a password") from error
 
 
-PDF_CACHE_TTL = 15.0  # seconds an idle sandboxed PDF parser stays open in a worker process
+PDF_CACHE_TTL = 15.0  # 閒置的沙箱 PDF 解析器在 worker 行程中保持開啟的秒數
 
 
 class _PdfCache:
-    """Keeps at most one sandboxed PDF parser open per worker so multi-page renders reuse it."""
+    """每個 worker 最多保留一個沙箱 PDF 解析器開啟，讓多頁算繪能重用。"""
 
     def __init__(self, ttl: float = PDF_CACHE_TTL) -> None:
         self.ttl = ttl
@@ -129,7 +129,7 @@ class _PdfCache:
 
 
 _pdf_cache = _PdfCache()
-# One parser answers one question at a time, and the answering process renders from several threads.
+# 一個解析器一次只回答一個問題，而回答的行程會從多個執行緒算繪。
 _pdf_turn = threading.Lock()
 atexit.register(_pdf_cache.close)
 
@@ -142,10 +142,10 @@ def _render_pdf(page: PageRef, max_pixels: int) -> Image.Image:
     with _pdf_turn:
         try:
             document = _pdf_cache.get(page.path, max_pixels)
-            width, height = document.size(page.number - 1)  # in points, 72 to the inch
-            # a very large sheet is rendered smaller rather than refused
+            width, height = document.size(page.number - 1)  # 單位為點，72 點 = 1 英吋
+            # 超大紙張縮小算繪，而非拒絕
             scale = min(page.dpi / 72, math.sqrt(max_pixels / (width * height)))
-            # lib/ is type-checked against the Pillow of another environment
+            # lib/ 是依另一個環境的 Pillow 做型別檢查
             return cast("Image.Image", document.render(page.number - 1, scale))
         except pdf.Unreadable as error:
             _pdf_cache.discard()

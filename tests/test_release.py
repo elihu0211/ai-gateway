@@ -1,6 +1,6 @@
-"""scripts/release.sh: what it signs, what it refuses, and how it has the server deploy.
+"""scripts/release.sh：簽什麼、拒絕什麼，以及如何讓伺服器部署。
 
-`gh`, `ssh` and `launchctl` are stubs: ssh runs the command here, and launchctl plays the server's `update` job.
+`gh`、`ssh` 與 `launchctl` 為替身：ssh 在本機執行命令，launchctl 扮演伺服器的 `update` job。
 """
 import re
 import subprocess
@@ -18,7 +18,7 @@ echo "$1" >>"$SSH_LOG"
 shift
 exec "$@"
 """
-# the job runs for two looks, and leaves the line it was told to
+# job 執行兩輪查看，留下被指定的那一行
 LAUNCHCTL = """#!/bin/bash
 [ -n "$JOB_INSTALLED" ] || exit 113
 case "$1" in
@@ -42,7 +42,7 @@ class ReleaseScript(Checkout):
         self.write(self.author / "scripts/release.sh", (ROOT / "scripts/release.sh").read_text())
         self.main = self.commit(self.author, "the release script")
         for name, text in (("gh", GH), ("ssh", SSH), ("launchctl", LAUNCHCTL)):
-            self.write(self.author / "gateway/.venv/bin" / name, text)  # env.sh puts this folder first in PATH
+            self.write(self.author / "gateway/.venv/bin" / name, text)  # env.sh 把這個資料夾放在 PATH 最前面
         self.key = self.tmp / "key"
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(self.key)], check=True)
         self.git(self.author, "config", "gpg.format", "ssh")
@@ -68,14 +68,14 @@ class ReleaseScript(Checkout):
         self.assertIn(reason, output)
 
     def test_signs_the_newest_commit_of_main_and_the_server_takes_it(self):
-        self.git(self.author, "switch", "-qc", "something-else")  # what is checked out does not matter
+        self.git(self.author, "switch", "-qc", "something-else")  # 簽出什麼不重要
         self.write(self.author / "unfinished", "x\n")
         code, output = self.run_it("v1.0.0")
         self.assertEqual((code, self.tags()), (0, ["v1.0.0"]), output)
         self.assertEqual(self.git(self.origin, "rev-parse", "v1.0.0^{commit}"), self.main)
         self.assertIn(self.main, self.gh_log.read_text())
         self.assertFalse(self.ssh_log.exists(), "no server was named")
-        # the other half, with the real update.sh and nothing but the key in common
+        # 另一半，用真正的 update.sh，兩邊只共用金鑰
         (self.tmp / "allowed_signers").write_text(f'release namespaces="git" {self.key.with_suffix(".pub").read_text()}')
         code, output = self.update({"check_runs": [{"conclusion": "success"}]}, "--release")
         self.assertEqual((code, self.head()), (0, self.main), output)
@@ -110,7 +110,7 @@ class ReleaseScript(Checkout):
         self.assertEqual(self.git(self.author, "tag", "--list"), "")
 
     def bank(self, **read_by):
-        """A question bank with one suite of each kind, read by the commits named for each group of engines."""
+        """每類各一個 suite 的題庫，由各引擎群組所指名的 commit 讀取。"""
         golden = self.tmp / "golden"
         for suite, measure, split in (("forms", "lines", "dev"), ("pages", "text", "open"), ("redact", "values", "dev"),
                                       ("held", "lines", "test")):
@@ -135,7 +135,7 @@ class ReleaseScript(Checkout):
         self.write(self.author / "services/ocr/tests/test_x.py", "x")
         self.write(self.author / "lib/aigw/settings.py", "x")
         self.main = self.commit(self.author, "nothing that reads a page")
-        self.released("v1.0.1")  # no bank is needed
+        self.released("v1.0.1")  # 不需要題庫
         self.write(self.author / "services/ocr/uv.lock", "x")
         self.main = self.commit(self.author, "a new library")
 
@@ -156,11 +156,11 @@ class ReleaseScript(Checkout):
         reading = self.tmp / "golden/runs" / first[:7] / "forms/pp-ocr.jsonl"
         reading.write_text('{"image": "a.png", "error": "503"}\n')
         code, output = self.run_it("v1.1.0")
-        self.assertIn("forms/pp-ocr", output)  # a page that failed is a page not read
+        self.assertIn("forms/pp-ocr", output)  # 失敗的頁面就是沒讀到的頁面
         self.assertEqual(code, 1, output)
-        reading.write_text(reading.read_text() + '{"image": "a.png"}\n')  # read again
+        reading.write_text(reading.read_text() + '{"image": "a.png"}\n')  # 重讀一次
         self.released("v1.1.0")
-        # v1.0.0 stands for v1.0.1, which changed nothing that reads; `held` has only questions that are kept back
+        # v1.0.0 代表 v1.0.1，後者沒有改動任何影響讀取的東西；`held` 只有保留題
         said = (self.tmp / "uv.log").read_text()
         self.assertIn(f"compare {first[:7]} {self.main[:7]} --engines pp-ocr,hybrid-ocr --suites forms,pages", said)
         self.assertIn(f"compare {first[:7]} {self.main[:7]} --engines pp-ocr --suites redact", said)
@@ -183,7 +183,7 @@ class ReleaseScript(Checkout):
         self.assertEqual(output.splitlines()[-1], good)
 
         for said, shown in (("failed 2026-01-03 12:00:00 v1.0.1: rolled back to abc1234", "rolled back to"),
-                            ("", "ended without a result")):  # what the run before it left is not its result
+                            ("", "ended without a result")):  # 前一次執行留下的不是它的結果
             with self.subTest(said):
                 self.release(f"change-{shown[:5].strip()}")
                 code, output = self.run_it(f"v1.0.{len(self.tags())}", "me@server", JOB_SAYS=said)

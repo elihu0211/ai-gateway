@@ -1,7 +1,6 @@
-"""Feeds the pages of waiting documents to the readers, a few at a time. Standard library only.
+"""把等待中文件的頁面分批少量送給讀取器。僅用標準函式庫。
 
-Each lane (fast, dual, full) has its own runners, so a slow document never holds up a quick one.
-The reader decides how a page is read and waits for a free place in the service's queues.
+每條佇列道（fast、dual、full）有自己的 runner，因此慢的文件不會拖住快的。由讀取器決定頁面怎麼讀，並等待服務佇列出現空位。
 """
 from __future__ import annotations
 
@@ -18,8 +17,8 @@ from documents.store import Store
 
 log = logging.getLogger("uvicorn.error")
 
-# A page that takes its worker process down (a crash, the timeout, too much memory) is tried once more. After this
-# many such pages in a row the rest of the document is given up: each of them may hold a process until the timeout.
+# 拖垮 worker 行程的頁面（當機、逾時、記憶體過多）會再試一次。連續這麼多頁如此之後，文件其餘部分便放棄：每一頁都可能佔
+# 住一個行程直到逾時。
 MAX_LOST = 2
 
 
@@ -37,8 +36,8 @@ class Scheduler:
         self.work: dict[str, asyncio.Event] = {}
         self.watchers: dict[str, asyncio.Event] = {}
         self.running: dict[str, set[asyncio.Task]] = {}
-        self.crashed: dict[str, set[int]] = {}  # per job, the pages that took a worker process down once
-        self.lost: collections.Counter[str] = collections.Counter()  # per job, pages lost that way since one was read
+        self.crashed: dict[str, set[int]] = {}  # 依工作記錄，曾讓 worker 行程倒下一次的頁面
+        self.lost: collections.Counter[str] = collections.Counter()  # 依工作記錄，自上次成功讀到一頁後以此方式損失的頁數
         self.tasks: list[asyncio.Task] = []
         self.stopping = False
 
@@ -61,7 +60,7 @@ class Scheduler:
             event.set()
 
     def changed(self, job_id: str) -> asyncio.Event:
-        """Set at the next change of the job. Take it before reading the state, so none is missed."""
+        """在工作下次變動時設定。讀取狀態前先取得它，才不會漏掉。"""
         return self.watchers.setdefault(job_id, asyncio.Event())
 
     def notify(self, job_id: str) -> None:
@@ -70,8 +69,7 @@ class Scheduler:
             event.set()
 
     def cancel(self, job_id: str) -> None:
-        """Drop the queued work of a deleted job. A page already inside a worker process finishes
-        there, and its result is thrown away."""
+        """丟棄已刪除工作的排隊中工作。已在 worker 行程中的頁面會在那裡跑完，其結果丟棄。"""
         for task in self.running.get(job_id, ()):
             task.cancel()
         self.crashed.pop(job_id, None)
@@ -91,7 +89,7 @@ class Scheduler:
             task = asyncio.create_task(self._run(*item))
             self.running.setdefault(job_id, set()).add(task)
             try:
-                # wait without sharing the fate of the task: cancelling a job must not stop the runner
+                # 等待但不與該任務同生死：取消工作不得讓 runner 停下
                 await asyncio.wait([task])
             finally:
                 if task.done():
@@ -101,7 +99,7 @@ class Scheduler:
 
     async def _run(self, kind: str, job: dict, number: int | None) -> None:
         job_id = job["id"]
-        page = number if number is not None else 0  # a split has no page of its own
+        page = number if number is not None else 0  # 切分沒有自己的頁面
         try:
             if kind == "split":
                 count = await self.reader.count_pages(job)
@@ -116,13 +114,13 @@ class Scheduler:
             if self.stopping:
                 self.store.release(job_id, number)
             raise
-        except Rejected as error:  # the file itself is at fault: trying again cannot help
+        except Rejected as error:  # 問題出在檔案本身：重試沒有幫助
             if kind == "split":
                 self.store.split_failed(job_id, error.message, retry=False)
             else:
                 self.store.page_failed(job_id, page, error.message, retry=False)
         except Exception as error:
-            # the message of an unexpected error may quote the document, so only its type is logged
+            # 非預期錯誤的訊息可能引用文件內容，因此只記錄其型別
             name = error.kind if isinstance(error, JobFailed) else type(error).__name__
             log.warning("document %s page %s: %s", job_id, number, name)
             crash = isinstance(error, WorkerFailed)

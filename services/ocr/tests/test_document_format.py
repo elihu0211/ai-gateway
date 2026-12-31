@@ -1,4 +1,4 @@
-"""document.v1 against its published schema, page selection, and the documents API's document.v1.
+"""document.v1 對照其發布的 schema、頁面選取，以及 documents API 的 document.v1。
 
     uv run --project services/ocr python -m unittest discover -s services/ocr/tests
 """
@@ -21,7 +21,7 @@ TYPES: dict[str, Any] = {"object": dict, "array": list, "string": str, "integer"
 
 
 def check(value: Any, schema: dict, where: str = "$") -> None:
-    """The keywords the schema file uses; the services have no schema validator among their dependencies."""
+    """schema 檔案使用的關鍵字；服務的相依套件中沒有 schema 驗證器。"""
     if "anyOf" in schema:
         for choice in schema["anyOf"]:
             try:
@@ -67,8 +67,8 @@ class Format(unittest.TestCase):
         self.assertEqual([(found["field"], found["status"], found["page"], found["stamp_ids"], found["review"])
                           for found in out["stamp_checks"]],
                          [("甲", "stamped", 2, ["p2-s1"], False),
-                          ("乙", "missing", 5, [], True),  # one of its two places has none
-                          ("丙", "stamped", 5, ["p5-s2"], False),  # the label that fits better
+                          ("乙", "missing", 5, [], True),  # 兩個位置中有一個沒有
+                          ("丙", "stamped", 5, ["p5-s2"], False),  # 較貼切的標籤
                           ("丁", "unknown", None, [], True)])
         self.assertNotIn("stamps", document.ocr([READ], "image/png", b"x", "text"))
 
@@ -120,11 +120,11 @@ class Format(unittest.TestCase):
         for engine in ("pp-ocr", "hybrid-ocr", "auto-ocr"):
             self.assertEqual(flags(engine, 0.49), (True, True, ["low_confidence"]))
             self.assertEqual(flags(engine, 0.5), (False, False, []))
-        self.assertEqual(flags("apple-vision", 0.3), (False, False, []))  # another scale
+        self.assertEqual(flags("apple-vision", 0.3), (False, False, []))  # 另一種比例尺
         self.assertEqual(flags("pp-ocr", None), (False, False, []))
 
     def test_a_page_of_a_job_is_held_to_the_same_limit(self):
-        stored = {name: value for name, value in READ.items() if name != "engine"}  # a job does not store it
+        stored = {name: value for name, value in READ.items() if name != "engine"}  # job 不會儲存它
         stored["lines"] = [{"text": "甲", "confidence": 0.49, "bbox": [0, 0, 10, 10]}]
         rows = [{"number": 1, "status": "completed", "error": None, "result": json.dumps(stored)}]
         for model, reasons in (("pp-ocr", ["low_confidence"]), ("hybrid-ocr", ["low_confidence"]),
@@ -158,12 +158,12 @@ class Format(unittest.TestCase):
             return found["status"], found["review"]
 
         for status, confidence, review in (("agreed", 0.9, False), ("resolved", 0.9, False), ("review", 0.9, True),
-                                           ("agreed", 0.49, True), ("resolved", 0.49, True)):  # `review` has the last word
+                                           ("agreed", 0.49, True), ("resolved", 0.49, True)):  # 以 `review` 為最終依據
             with self.subTest(status=status, confidence=confidence):
                 self.assertEqual(read("hybrid-ocr", status=status, confidence=confidence, readings={}), (status, review))
-        for engine in ("pp-ocr", "apple-vision"):  # one reader: nothing to compare
+        for engine in ("pp-ocr", "apple-vision"):  # 只有一個讀取器：沒有可比較的對象
             self.assertEqual(read(engine, confidence=0.9), (None, False))
-        # pp-ocr marks a line under a stamp for a person, and still has one reader
+        # pp-ocr 把印章下的行標給人工，且仍只有一個讀取器
         self.assertEqual(read("pp-ocr", confidence=0.9, status="review", stamp="over"), (None, True))
 
     def test_the_fields_of_a_layout_and_of_the_full_model(self):
@@ -208,7 +208,7 @@ class Pages(unittest.TestCase):
 
 class PageRange(unittest.TestCase):
     def test_page_range_counts_from_one_wherever_the_file_is(self):
-        import worker  # here: the tests above need no service
+        import worker  # 放在這裡：上面的測試不需要服務
 
         for given in ({"file": "x"}, {"document": {"type": "image_url", "image_url": "x"}}):
             self.assertEqual(worker.OcrRequest.model_validate({**given, "page_range": "1-2"}).page_numbers(), "1-2")
@@ -226,7 +226,7 @@ class Errors(unittest.TestCase):
                                      (408, "timeout", False), (502, "unavailable", True), (503, "unavailable", True)):
             body, headers = errors.answer(status, "x")
             self.assertEqual((body["error"]["code"], body["error"]["retryable"]), (code, passes))
-            self.assertEqual(headers, {"Retry-After": "5"} if passes else {})  # one that passes always says when
+            self.assertEqual(headers, {"Retry-After": "5"} if passes else {})  # 通過的一定會說明時間
             self.assertEqual(body["error"]["retry_after"], 5 if passes else None)
 
 

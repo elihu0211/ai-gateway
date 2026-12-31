@@ -1,12 +1,11 @@
-"""The lines of a table: what a form is drawn with, and what erasing a field must not cut.
+"""表格的線：表單的骨架，抹除欄位時不能切斷的部分。
 
-A ruling is a long, thin, straight stroke of ink. Long and thin tell it from a glyph and from a block of dark;
-straight from a signature. Red ink is left out, so that the frame of a stamp is not taken for a line.
+格線是長、細、直的墨線。長而細，讓它區別於字形與深色塊；直，則區別於簽名。紅墨排除在外，讓章的外框不被
+當成線。
 
-Two things are done with them, both only for text. A box that is grown around a value stops at a ruling instead of
-going over it into the next cell (`fence`). And a ruling that runs on beyond a box at both ends is not erased where
-the box crosses it (`protected`): it is the table's. One that begins or ends inside the box, such as the stroke of a
-large character, is not: it is part of what is being erased.
+用它做兩件事，都只針對文字。圍著值擴大的框停在格線處，不越過它進入下一格（`fence`）。兩端都超出框的格線在
+框穿過處不抹除（`protected`）：它屬於表格。起點或終點在框內的（例如大字的筆畫）則不是：它是被抹除內容的
+一部分。
 """
 from __future__ import annotations
 
@@ -20,18 +19,17 @@ from PIL import Image
 from redaction.color import red_ink
 from redaction.shapes import Box, Mask
 
-MIN_LENGTH = 0.03  # a ruling is at least this share of the longer side of the page long...
-MIN_LENGTH_PIXELS = 24  # ...and never less than this
-MAX_THICKNESS = 0.004  # and at most this share thick: more is a bar or a block, not a line
+MIN_LENGTH = 0.03  # 格線至少為頁面長邊的這個比例長...
+MIN_LENGTH_PIXELS = 24  # ...且絕不短於此值
+MAX_THICKNESS = 0.004  # 粗細最多為這個比例：更粗的是色條或色塊，不是線
 MIN_THICKNESS_PIXELS = 3
-CONTRAST = 30  # ink is this much darker than the paper beside it, in brightness: a light grey line counts
-SPAN = 0.5  # a ruling fences a box in when it runs along at least this share of the box
-WINDOW = 8  # the paper is looked for in a window this many times as wide as the thickest line
+CONTRAST = 30  # 墨比旁邊的紙暗這麼多（亮度）：淺灰線也算
+SPAN = 0.5  # 格線沿框延伸至少這個比例時，才把框圍住
+WINDOW = 8  # 在寬度為最粗線這麼多倍的窗口中找紙
 
 
 class Rulings(NamedTuple):
-    """The pixels of the lines that run across the page and of those that run down it, each with the paper pixels
-    that touch it, which are the soft edge of its stroke."""
+    """橫跨頁面與縱貫頁面的線的像素，各連同接觸它們的紙像素（即筆畫的柔邊）。"""
     horizontal: Mask
     vertical: Mask
 
@@ -41,15 +39,15 @@ class Rulings(NamedTuple):
 
 
 def rulings(image: Image.Image) -> Rulings:
-    """The table lines of the page."""
+    """頁面的表格線。"""
     rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
     gray = np.asarray(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), dtype=np.uint8)
     height, width = gray.shape
     longest = max(height, width)
     length = max(MIN_LENGTH_PIXELS, round(MIN_LENGTH * longest))
     thick = max(MIN_THICKNESS_PIXELS, round(MAX_THICKNESS * longest))
-    # the paper as it would be without the ink: a closing fills every dark stroke thinner than its window. The window
-    # is much wider than a line is thick, so that a line that runs through heavy type or a block of ink is still dark
+    # 沒有墨時紙的樣子：閉運算填掉所有比窗口細的深色筆畫。窗口
+    # 比線寬大得多，讓穿過粗體字或墨塊的線仍是暗的
     window = np.ones((WINDOW * thick + 1,) * 2, np.uint8)
     paper = np.asarray(cv2.morphologyEx(gray, cv2.MORPH_CLOSE, window), dtype=np.int16)
     dark = (paper - gray.astype(np.int16)) > CONTRAST
@@ -57,7 +55,7 @@ def rulings(image: Image.Image) -> Rulings:
     ink: NDArray[np.uint8] = (dark & ~red).astype(np.uint8)
 
     def along(strip: tuple[int, int], block: tuple[int, int]) -> Mask:
-        """Where ink forms a strip as long as `strip` says, and is not part of a block as thick as `block` says."""
+        """墨形成長度達 `strip`、且不屬於厚度達 `block` 之色塊的條狀處。"""
         kernel = cv2.getStructuringElement
         strokes = np.asarray(cv2.morphologyEx(ink, cv2.MORPH_OPEN, kernel(cv2.MORPH_RECT, strip)), dtype=np.uint8)
         blocks = np.asarray(cv2.morphologyEx(ink, cv2.MORPH_OPEN, kernel(cv2.MORPH_RECT, block)), dtype=np.uint8)
@@ -69,9 +67,8 @@ def rulings(image: Image.Image) -> Rulings:
 
 
 def fence(core: Box, grown: Box, lines: Rulings) -> Box:
-    """`grown`, a box that was made by adding margin to `core`, with each side held back where a ruling that runs
-    along that side lies in the margin. The margin is there so that a stroke is not cut short; it is not there to be
-    painted over the next cell."""
+    """`grown` 是在 `core` 外加邊距形成的框；若沿某一邊的格線落在邊距內，就把該邊收回。邊距是為了不切掉筆畫，
+    不是為了塗到下一格上。"""
     cx0, cy0, cx1, cy1 = core
     gx0, gy0, gx1, gy1 = grown
     both = lines.both
@@ -80,7 +77,7 @@ def fence(core: Box, grown: Box, lines: Rulings) -> Box:
         return band.size > 0 and float(band.mean()) >= SPAN
 
     x0, y0, x1, y1 = gx0, gy0, gx1, gy1
-    for y in range(cy0 - 1, gy0 - 1, -1):  # upwards from the core, a row at a time
+    for y in range(cy0 - 1, gy0 - 1, -1):  # 從 core 往上，一次一列
         if ruled(both[y:y + 1, cx0:cx1]):
             y0 = y + 1
             break
@@ -100,7 +97,7 @@ def fence(core: Box, grown: Box, lines: Rulings) -> Box:
 
 
 def protected(lines: Rulings, boxes: list[Box]) -> Mask:
-    """The pixels inside the boxes that belong to a ruling that goes on beyond the box at both ends."""
+    """框內屬於兩端都超出框之格線的像素。"""
     keep = np.zeros(lines.horizontal.shape, dtype=bool)
     for mask, horizontal in ((lines.horizontal, True), (lines.vertical, False)):
         count, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)

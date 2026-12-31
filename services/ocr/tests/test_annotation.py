@@ -1,4 +1,4 @@
-"""`document_annotation_format`: a JSON Schema filled from the fields that were read. All values are made up."""
+"""`document_annotation_format`：由讀出的欄位填入的 JSON Schema。所有值皆為虛構。"""
 import json
 import pathlib
 import sys

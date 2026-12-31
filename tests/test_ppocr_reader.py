@@ -16,7 +16,7 @@ from recognizers import ppocr_v6_reader, sikadeer_flash_reader  # noqa: E402
 
 
 class OneFrame:
-    """A model that is 90 % sure of the Simplified form and gives the Traditional one the rest."""
+    """一個對簡體字形 90 % 確定、其餘給繁體字形的模型。"""
 
     def get_inputs(self):
         return [mock.Mock()]
@@ -36,16 +36,16 @@ class SimplifiedForms(unittest.TestCase):
             return reader.read([np.zeros((48, 48, 3), np.uint8)])[0]
 
     def test_simplified_forms_that_gb2312_alone_does_not_show_are_banned_and_traditional_ones_kept(self):
-        # Big5 has these four, so the two encodings alone let them through
+        # Big5 有這四個字，所以兩種編碼本身會放行它們
         self.assertEqual([c for c in "体价党听" if not is_simplified(c)], [])
-        # and GB 2312 has this one, which the dictionary lists on both sides
+        # GB 2312 有這一個，而字典兩邊都列了它
         self.assertTrue(is_simplified("叶"))
         self.assertEqual([c for c in "台群床污臺灣營業" if is_simplified(c)], [])
 
     def test_a_simplified_form_never_wins(self):
         read = self.read(True)
         self.assertEqual(read.text, "\u71df")
-        self.assertAlmostEqual(read.confidence, 0.1)  # the doubt stays visible
+        self.assertAlmostEqual(read.confidence, 0.1)  # 疑點仍看得見
 
     def test_the_model_is_left_alone_otherwise(self):
         self.assertEqual(self.read(False).text, "\u8425")
@@ -70,7 +70,7 @@ class SimplifiedForms(unittest.TestCase):
 
 
 class Lines:
-    """A model that answers, for every frame of a line, the class its first pixel stands for, and notes each call."""
+    """對一行的每個影格回答其第一個像素代表的類別，並記下每次呼叫的模型。"""
 
     def __init__(self):
         self.calls = []
@@ -98,8 +98,8 @@ class OneLineACall(unittest.TestCase):
     def test_every_line_is_a_call_of_its_own_with_one_thread(self):
         model = Lines()
         reader, session = self.reader(model)
-        self.assertEqual(session.call_args.args[1], 1)  # the threads are those of the calls that run at once
-        # the blue channel of a line is what the model sees first: 0, 1, 2 -> a, b, c
+        self.assertEqual(session.call_args.args[1], 1)  # 執行緒是同時執行的呼叫的執行緒
+        # 行的藍色通道是模型最先看到的：0、1、2 -> a、b、c
         lines = [np.full((48, width, 3), level, np.uint8) for level, width in ((1, 200), (2, 90), (0, 600), (1, 90))]
         self.assertEqual([read.text for read in reader.read(lines)], ["b", "c", "a", "b"])
         self.assertEqual(sorted(call.shape for call in model.calls), [(1, 3, 48, 320)] * 3 + [(1, 3, 48, 600)])
@@ -113,11 +113,11 @@ class OneLineACall(unittest.TestCase):
     def test_a_line_is_given_to_the_model_as_the_formula_says(self):
         model = Lines()
         reader, _ = self.reader(model)
-        line = np.random.default_rng(0).integers(0, 256, (48, 400, 3), dtype=np.uint8)  # as high as the model: no resize
+        line = np.random.default_rng(0).integers(0, 256, (48, 400, 3), dtype=np.uint8)  # 與模型等高：不縮放
         reader.read([line])
         as_before = (line[:, :, ::-1].astype(np.float32) / 255 - 0.5).transpose(2, 0, 1) / 0.5
         np.testing.assert_array_equal(model.calls[0][0, :, :, :400], as_before)
-        self.assertFalse(model.calls[0][0, :, :, 400:].any())  # padded with zeros up to the canvas
+        self.assertFalse(model.calls[0][0, :, :, 400:].any())  # 以零填補到畫布大小
 
 
 if __name__ == "__main__":

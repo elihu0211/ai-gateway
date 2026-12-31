@@ -1,10 +1,8 @@
-"""Character boxes: where each character of a line lies on the page.
+"""字元框：一行中的每個字元在頁面上的位置。
 
-PP-OCRv6 gives the place of every character along its line (the CTC frames). Here that place becomes a
-four-point polygon on the original image, by cutting the line's own polygon across its long axis. The boxes
-follow the line's final text, whichever reader it came from: a character the arbiter put in place of
-one PP-OCRv6 read takes that character's place, and a character PP-OCRv6 missed shares the place of its
-neighbours. Every line that has text has a box for every character of it.
+PP-OCRv6 給出每個字元沿其行的位置（CTC frames）。這裡把該位置變成原始影像上的四點多邊形，方法是沿行自身多邊形的長軸方向
+切開。框跟隨行的最終文字，不論來自哪個讀取器：裁定器放在 PP-OCRv6 所讀字元位置上的字元，接手該字元的位置；PP-OCRv6 漏掉
+的字元則與鄰字共用位置。每個有文字的行，其每個字元都有框。
 """
 from __future__ import annotations
 
@@ -16,29 +14,27 @@ from pipeline.arbiter import align
 
 
 def char_quads(polygon: np.ndarray, vertical: bool, spans: Sequence[tuple[float, float]]) -> np.ndarray:
-    """A line's polygon (top left, top right, bottom right, bottom left) -> (n, 4, 2) quads, one per span.
+    """行的多邊形（左上、右上、右下、左下） -> (n, 4, 2) 四邊形，每個 span 一個。
 
-    A horizontal line is cut from left to right; a column from top to bottom, which is the direction its
-    characters were read in. Each quad has the same corner order as the polygon."""
+    水平行由左至右切；直欄由上至下切，即其字元的閱讀方向。每個四邊形的角順序同多邊形。"""
     first, second, third, fourth = (np.asarray(point, np.float64) for point in polygon)
     if vertical:
-        start, end = (first, fourth), (second, third)  # the left and the right edge, running down
+        start, end = (first, fourth), (second, third)  # 左邊與右邊，向下延伸
     else:
-        start, end = (first, second), (fourth, third)  # the top and the bottom edge, running right
+        start, end = (first, second), (fourth, third)  # 上邊與下邊，向右延伸
     quads = np.empty((len(spans), 4, 2))
     for i, (low, high) in enumerate(spans):
-        p0, p1 = (a + low * (b - a) for a, b in (start, end))  # the cut at the start of the span, on both edges
-        q0, q1 = (a + high * (b - a) for a, b in (start, end))  # and at its end
+        p0, p1 = (a + low * (b - a) for a, b in (start, end))  # span 起點的切口，位於兩邊上
+        q0, q1 = (a + high * (b - a) for a, b in (start, end))  # 以及終點處
         quads[i] = [p0, p1, q1, q0] if vertical else [p0, q0, q1, p1]
     return quads
 
 
 def fit_spans(final: str, reading: str, spans: Sequence[tuple[float, float]]) -> list[tuple[tuple[float, float], int | None]]:
-    """Places on the line for each character of `final`, given the reading the spans were measured on.
+    """依量測 span 時的讀法，給出 `final` 中每個字元在行上的位置。
 
-    Returns (span, index in `reading`) per character; the index is None for a character the reading lacks.
-    A character that replaces another takes its place. Characters the reading missed share, with the
-    characters beside them, the stretch those occupy; a reading with nothing to share splits the line."""
+    回傳每個字元的 (span, index in `reading`)；讀法缺少的字元其 index 為 None。取代另一字元的字元接手其位置。讀法漏掉的
+    字元，與旁邊的字元共用其所佔範圍；沒有可共用者時，由讀法切分整行。"""
     places: list[tuple[float, float] | None] = [None] * len(final)
     source: list[int | None] = [None] * len(final)
     for i, j in align(final, reading):
@@ -70,8 +66,8 @@ def fit_spans(final: str, reading: str, spans: Sequence[tuple[float, float]]) ->
 
 def characters(text: str, confidences: Sequence[float], quads: np.ndarray,
                to_page: Callable[[np.ndarray], np.ndarray], size: tuple[int, int]) -> list[dict]:
-    """The `chars` of a line: text, confidence and polygon in the coordinates of the original image.
-    size: (width, height) of that image; a point never falls outside it."""
+    """行的 `chars`：文字、信心值與原始影像座標中的多邊形。
+    size：該影像的 (width, height)；點永不落在其外。"""
     points = np.clip(to_page(quads.reshape(-1, 2)), 0, np.array(size)).reshape(-1, 4, 2)
     return [{"text": character, "confidence": round(float(confidence), 3),
              "polygon": [[round(float(x)), round(float(y))] for x, y in quad]}
@@ -79,12 +75,12 @@ def characters(text: str, confidences: Sequence[float], quads: np.ndarray,
 
 
 def attach(result: dict) -> dict:
-    """Turn what first_pass() remembered into `chars`, once every reader has had its say on the text."""
+    """在每個讀取器都對文字表過態之後，把 first_pass() 記下的內容轉為 `chars`。"""
     for line in result["lines"]:
         place = line.pop("_place", None)
         if place is None or not line["text"]:
             continue
-        reading, confidences, spans, frame, vertical, size, *back = place  # back: where frame is not the image's
+        reading, confidences, spans, frame, vertical, size, *back = place  # back：frame 不是影像座標時使用
         fitted = fit_spans(line["text"], reading, spans)
         quads = char_quads(frame, vertical, [span for span, _ in fitted])
         scores = [confidences[j] if j is not None else line["confidence"] for _, j in fitted]

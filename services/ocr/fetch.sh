@@ -1,19 +1,19 @@
 #!/bin/bash
-# Model files this service needs, pinned to a revision and checked by hash.
-#   PP-OCRv6 medium             public, Apache 2.0, about 140 MB
-#   orientation, layout, table  public, Apache 2.0, about 145 MB
-#   UVDoc (dewarping)           public, Apache 2.0, about 32 MB
-#   SikaDeer-Flash-OCR (int8)   gated, Apache 2.0, about 130 MB: needs a Hugging Face token with access
-#   SikaDeer-OCR (full)         gated, Apache 2.0, about 2.3 GB: the same token, with access to this model too
-# Every one of them is part of the service: without one of them this script, and with it setup.sh, fails.
-# SKIP_GATED_MODELS=1 leaves the two gated ones out. It is for CI, which holds no token.
-# FETCH_TRAINING=1 also fetches the FP32 Flash weights (380 MB) that trainer_ctc.py needs.
+# 本服務所需的模型檔，固定在某個 revision 並以雜湊檢查。
+#   PP-OCRv6 medium             公開，Apache 2.0，約 140 MB
+#   orientation, layout, table  公開，Apache 2.0，約 145 MB
+#   UVDoc (dewarping)           公開，Apache 2.0，約 32 MB
+#   SikaDeer-Flash-OCR (int8)   需授權，Apache 2.0，約 130 MB：需要具存取權的 Hugging Face token
+#   SikaDeer-OCR (full)         需授權，Apache 2.0，約 2.3 GB：同一個 token，且需有此模型的存取權
+# 每一個都是服務的一部分：缺任何一個，本指令稿以及連帶的 setup.sh 都會失敗。
+# SKIP_GATED_MODELS=1 略過兩個需授權的模型。供沒有 token 的 CI 使用。
+# FETCH_TRAINING=1 另外下載 trainer_ctc.py 需要的 FP32 Flash 權重（380 MB）。
 source "$(dirname "$0")/../../scripts/env.sh"
 cd "$ROOT"
 python="$ROOT/services/ocr/.venv/bin/python"
 [ -x "$python" ] || die "not installed, run scripts/setup.sh first"
 
-# the folders the service will read, from the same settings: settings.env, OCR_CONFIG, ocr_config.yaml
+# 服務將讀取的資料夾，來自相同設定：settings.env、OCR_CONFIG、ocr_config.yaml
 folder_of() { PYTHONPATH="$ROOT/lib" "$python" services/ocr/src/config.py "$1"; }
 target="$(folder_of ppocr)"
 
@@ -56,9 +56,8 @@ get "$uvdoc" "$uvdoc_rev" inference.onnx 54cab30dc2cf347b4f3d6971c833b1c3d84f5ef
 
 [ "${SKIP_GATED_MODELS:-0}" != 1 ] || { echo "SKIP_GATED_MODELS: without the SikaDeer models, for CI only"; exit 0; }
 
-# The SikaDeer models are behind a form on Hugging Face (approved automatically). The token is read from HF_TOKEN or
-# the Keychain and passed on standard input, so that it does not appear in the process list. It is only needed for
-# files that are not there yet.
+# SikaDeer 模型在 Hugging Face 上需填表（自動核准）。token 從 HF_TOKEN 或 Keychain 讀取並經標準輸入傳入，因此不會出現在
+# 行程清單中。只有缺檔時才需要。
 flash=OpenFormosa/sikadeer-flash-ocr
 flash_rev=9db17377839b84ff9596e4393d5e6bb357c16335
 flash_folder="$(folder_of sikadeer)"
@@ -93,8 +92,7 @@ gated "$flash" "$flash_rev" onnx/flash.int8.onnx 145af5f643f90cc9e91659a3bc690a1
 [ "${FETCH_TRAINING:-0}" != 1 ] ||
   gated "$flash" "$flash_rev" model.safetensors b0659aca66806c76a15d95dfd595dcccfec1a8a75da0ba007f2f4830b634cf28 "$flash_folder"
 
-# The full model brings Python that runs when it is loaded (barbet/), so its own list of hashes is pinned here and every
-# file on the list is checked against it.
+# 完整模型附帶載入時會執行的 Python（barbet/），因此其雜湊清單固定在此，清單上的每個檔案都據此檢查。
 gated "$full" "$full_rev" SHA256SUMS 21741284c84fda83400aaf49eef933f43881de57e5732115296a1a288c35462c "$full_folder"
 while read -r sum file; do
   gated "$full" "$full_rev" "$file" "$sum" "$full_folder" </dev/null

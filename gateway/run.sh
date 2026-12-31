@@ -1,5 +1,5 @@
 #!/bin/bash
-# LiteLLM Proxy and Admin UI. Listens on loopback; other machines come in through Cloudflare Tunnel or WireGuard.
+# LiteLLM Proxy 與 Admin UI。監聽 loopback；其他機器經 Cloudflare Tunnel 或 WireGuard 進來。
 source "$(dirname "$0")/../scripts/env.sh"
 cd "$ROOT"
 [ -x gateway/.venv/bin/litellm ] || die "not installed, run scripts/setup.sh first"
@@ -12,26 +12,26 @@ UI_PASSWORD="$(kc_get LITELLM_UI_PASSWORD)"
 export LITELLM_MASTER_KEY LITELLM_SALT_KEY DATABASE_URL UI_PASSWORD
 export UI_USERNAME
 
-# what gateway/config.yaml reads
+# gateway/config.yaml 會讀的值
 export GATEWAY_MAX_REQUESTS
 OCR_API_BASE="http://127.0.0.1:$(port_of ocr)/v1"
 REDACT_API_BASE="http://127.0.0.1:$(port_of redact)/v1"
 MLX_OCR_API_BASE="http://127.0.0.1:$(port_of mlx-ocr)/v1"
 OCR_DOCUMENTS_URL="$OCR_API_BASE/documents"
-# a caller is kept waiting at least as long as the service lets a job run
+# 呼叫端至少要等到服務允許工作執行的時間
 OCR_REQUEST_TIMEOUT=$((OCR_JOB_TIMEOUT > 600 ? OCR_JOB_TIMEOUT : 600))
 REDACT_REQUEST_TIMEOUT=$((REDACT_JOB_TIMEOUT > 900 ? REDACT_JOB_TIMEOUT : 900))
 MLX_OCR_REQUEST_TIMEOUT=$((MLX_OCR_JOB_TIMEOUT > 600 ? MLX_OCR_JOB_TIMEOUT : 600))
 export OCR_API_BASE REDACT_API_BASE MLX_OCR_API_BASE OCR_DOCUMENTS_URL
 export OCR_REQUEST_TIMEOUT REDACT_REQUEST_TIMEOUT MLX_OCR_REQUEST_TIMEOUT
 
-# PRODUCTION stops load_dotenv from reading a stray .env
+# PRODUCTION 讓 load_dotenv 不去讀散落的 .env
 export LITELLM_MODE=PRODUCTION
 export LITELLM_LOG
-# settings.env exports every name in it, and `true` here would beat store_prompts_in_spend_logs in
-# gateway/config.yaml. The other variable that records content is LITELLM_LOG=DEBUG: check_settings refuses it.
+# settings.env 會匯出其中每個名稱，這裡若是 `true` 會蓋過 gateway/config.yaml 的
+# store_prompts_in_spend_logs。另一個會記錄內容的變數是 LITELLM_LOG=DEBUG：check_settings 會拒絕它。
 export STORE_PROMPTS_IN_SPEND_LOGS=false
-# no outbound fetches of price lists, announcements or templates, and no telemetry
+# 不對外抓取價目表、公告或範本，也沒有遙測
 export LITELLM_LOCAL_MODEL_COST_MAP=True
 export LITELLM_LOCAL_BLOG_POSTS=True
 export LITELLM_LOCAL_WHATS_NEW=True
@@ -39,28 +39,28 @@ export LITELLM_LOCAL_POLICY_TEMPLATES=true
 export LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS=True
 export LITELLM_LOCAL_AUTOROUTER_PRESETS=True
 export LITELLM_TELEMETRY_DISABLED=true
-# No caller learns where the services and the database listen, or the version of LiteLLM: see gateway/hide_internals.py.
-# A LiteLLM that ran no startup hooks would leave the variable unread and tell, so it is not started at all.
+# 任何呼叫端都不會得知服務與資料庫在哪裡監聽，或 LiteLLM 的版本：見 gateway/hide_internals.py。
+# 不執行啟動 hook 的 LiteLLM 會不讀該變數而照樣透露，所以根本不啟動它。
 grep -qs LITELLM_WORKER_STARTUP_HOOKS gateway/.venv/lib/python*/site-packages/litellm/proxy/proxy_server.py ||
   die "this LiteLLM version runs no startup hooks, which gateway/hide_internals.py needs"
-# The second hook puts the caller's address in every usage record: see gateway/record_caller.py
-# The third gives every public route the same errors and lets /v1/ocr take its options: see gateway/api_contract.py.
-# It comes last, so that it answers with what the first has left. It shares lib/aigw/errors.py with the services.
+# 第二個 hook 把呼叫端位址寫進每筆用量紀錄：見 gateway/record_caller.py
+# 第三個讓所有公開路由回相同的錯誤，並讓 /v1/ocr 收得到它的選項：見 gateway/api_contract.py。
+# 它排最後，回應的是前兩者處理後的內容。它和各服務共用 lib/aigw/errors.py。
 export PYTHONPATH="$ROOT/gateway:$ROOT/lib"
 export LITELLM_WORKER_STARTUP_HOOKS=hide_internals:install,record_caller:install,api_contract:install
-# the API reference and OpenAPI schema need no login, so they stay off unless asked for
+# API 參考與 OpenAPI schema 不需登入，所以除非要求否則保持關閉
 [ "${API_DOCS:-}" = true ] || export NO_DOCS=True NO_OPENAPI=True
 
-# With TRUST_LOCAL_PROXY, cloudflared on this machine forwards to the gateway: it is then the peer, so the
-# client address and protocol it forwards are trusted.
-# PROXY_BASE_URL is deliberately not set: it would send a login made over an SSH tunnel to the public
-# address. The forwarded protocol alone already marks cookies Secure behind TLS.
+# 有 TRUST_LOCAL_PROXY 時，本機的 cloudflared 轉送到閘道：此時它就是對端，所以信任它轉送的
+# 用戶端位址與協定。
+# 刻意不設定 PROXY_BASE_URL：它會把經 SSH 通道進行的登入送到公開位址。
+# 單憑轉送的協定，就已讓 TLS 後方的 cookie 標為 Secure。
 
-# Some settings can only be given in the config file. Write an adjusted copy to var/ so that the
-# version controlled file stays untouched.
-#   KEY_*              the limits of a new key; without one, LiteLLM gets none
-#   DISABLE_ENV_LOGIN  retires the shared admin account once personal ones exist
-#   TRUST_LOCAL_PROXY  see above
+# 有些設定只能寫在設定檔。調整後的副本寫到 var/，讓受版本控制的檔案
+# 保持原狀。
+#   KEY_*              新金鑰的上限；沒有時，LiteLLM 就拿不到
+#   DISABLE_ENV_LOGIN  個人帳號建立後停用共用的管理帳號
+#   TRUST_LOCAL_PROXY  見上文
 config=var/gateway.yaml
 mkdir -p var
 awk -v nologin="${DISABLE_ENV_LOGIN:-}" -v proxied="${TRUST_LOCAL_PROXY:-}" \

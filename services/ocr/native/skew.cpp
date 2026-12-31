@@ -1,5 +1,4 @@
-// How far a page is turned: at the right angle its ink falls into the sharpest rows, or columns. Only the places of the
-// ink are turned, not the page.
+// 頁面轉了多少：角度正確時，墨跡落進最銳利的列或欄。只旋轉墨跡的位置，不旋轉頁面。
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -9,12 +8,12 @@
 
 namespace {
 
-constexpr double kWorth = 1.1;  // rows this much sharper than on the page as it is, or it stays as it is
+constexpr double kWorth = 1.1;  // 列要比原樣頁面銳利這麼多，否則保持原樣
 constexpr float kMostAngle = 45.0f;
 
 struct Ink {
-  std::vector<float> x, y;  // from the middle of the page
-  size_t side;              // of a square that holds the page at any angle
+  std::vector<float> x, y;  // 從頁面中央起
+  size_t side;              // 能在任何角度容納頁面的正方形
 };
 
 double sharpness(std::span<const int32_t> counts) {
@@ -26,7 +25,7 @@ double sharpness(std::span<const int32_t> counts) {
   return sum;
 }
 
-// `counts` has room for the columns and the rows of the square, all of it zero.
+// `counts` 有容納正方形各欄與各列的空間，全部為零。
 double score(const Ink& ink, float degrees, std::span<int32_t> counts) {
   const double radians = static_cast<double>(degrees) * (std::numbers::pi / 180.0);
   const auto c = static_cast<float>(std::cos(radians)), s = static_cast<float>(std::sin(radians));
@@ -35,7 +34,7 @@ double score(const Ink& ink, float degrees, std::span<int32_t> counts) {
   const auto side = static_cast<int64_t>(ink.side);
   for (size_t at = 0; at < ink.x.size(); ++at) {
     const float x = ink.x[at], y = ink.y[at];
-    // as cv2.getRotationMatrix2D turns a point by +degrees, with y running down
+    // 如同 cv2.getRotationMatrix2D 將點旋轉 +degrees，y 向下
     const int64_t column = std::lround(x * c + y * s + half), row = std::lround(-x * s + y * c + half);
     if (column >= 0 && column < side) ++columns[static_cast<size_t>(column)];
     if (row >= 0 && row < side) ++rows[static_cast<size_t>(row)];

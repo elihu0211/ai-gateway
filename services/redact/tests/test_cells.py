@@ -1,4 +1,4 @@
-"""What stands beside the label of a person's number is erased whatever was read there."""
+"""個人號碼標籤旁邊的內容，不論在那裡讀到什麼，都一律抹除。"""
 import pathlib
 import sys
 import unittest
@@ -48,7 +48,7 @@ class Cells(unittest.TestCase):
         cell = (222, 102, 520, 160)
         for value in ([], [text("Λ12З45", 240, 118)], [text("看不清楚", 240, 118)]):
             with self.subTest(value=value and value[0]["text"]):
-                # what was read there may be listed as well; the cell is listed last
+                # 在那裡讀到的內容也可能被列出；儲存格列在最後
                 *_, (kind, box) = found(table(), LABEL, *value)
                 self.assertEqual(kind, "tw_id")
                 self.assert_fills(box, cell)
@@ -68,7 +68,7 @@ class Cells(unittest.TestCase):
         beside = text("性別", 530, 118), text("男", 710, 118)
         for _, box in found(table(), LABEL, *beside):
             self.assert_inside(box, (220, 100, 521, 161))
-        # the label and the next one touch: there is nothing between them, and no cell below
+        # 這個標籤與下一個相接：兩者之間沒有東西，下方也沒有儲存格
         self.assertEqual(found(table(columns=(20, 220, 520), rows=(40, 100)), text("身分證字號", 30, 58),
                                text("性別", 230, 58)), [])
 
@@ -95,7 +95,7 @@ class Cells(unittest.TestCase):
     def test_a_heading_over_a_column(self):
         head = text("姓名", 30, 58), text("身分證字號", 325, 58), text("電話", 530, 58)
         boxes = [b for _, b in found(table(), *head, text("A12345678O", 240, 178))]
-        self.assertTrue(any(b[1] < 110 and b[3] > 150 for b in boxes), boxes)  # the first row, though nothing was read
+        self.assertTrue(any(b[1] < 110 and b[3] > 150 for b in boxes), boxes)  # 第一列，雖然什麼都沒讀到
         self.assertTrue(any(b[1] < 178 and b[3] > 202 for b in boxes), boxes)
         for box in boxes:
             self.assert_inside(box, (220, 100, 521, 221))
@@ -103,10 +103,10 @@ class Cells(unittest.TestCase):
     def test_the_rows_of_a_column(self):
         rows = (40, 100, 160, 220, 280)
         head = text("姓名", 30, 58), text("身分證字號", 325, 58), text("電話", 530, 58)
-        # something that is not a number, nothing beside a name, and an empty row of the form
+        # 不是號碼的內容、姓名旁邊空無一物，以及表單的空白列
         boxes = [b for _, b in found(table(rows=rows), *head, text("|x<11<2x<", 240, 118), text("王小明", 30, 178))]
         self.assertEqual([b[1] // 60 for b in boxes], [1, 2])
-        # the column ends at the next label
+        # 欄位在下一個標籤處結束
         boxes = found(table(rows=rows), *head, text("王小明", 30, 118), text("地址", 240, 178), text("王小明", 30, 238))
         self.assertEqual(len(boxes), 1)
 
@@ -126,14 +126,14 @@ class Cells(unittest.TestCase):
         self.assertTrue(all(b[2] <= 600 for b in boxes))
 
     def test_small_boxes_for_the_digits_are_one_cell(self):
-        # nothing was read in them, and the cell goes on to the wall at 700
+        # 裡面什麼都沒讀到，而儲存格一直延伸到 700 處的框線
         columns = (20, 220, *range(240, 640, 40), 700)
         [(kind, box)] = found(table(columns=columns, rows=(40, 100)), text("身分證字號", 30, 58))
         self.assertEqual(kind, "tw_id")
         self.assert_fills(box, (222, 42, 700, 100))
 
     def test_a_column_is_followed_down_a_page_that_is_not_straight(self):
-        # the walls of the last row stand 10 pixels to the side of those of the first
+        # 最後一列的框線與第一列的框線側向錯開 10 像素
         image = Image.new("RGB", (1000, 1100), "white")
         draw = ImageDraw.Draw(image)
         rows = range(40, 1041, 80)

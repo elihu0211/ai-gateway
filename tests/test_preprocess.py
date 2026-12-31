@@ -1,4 +1,4 @@
-"""Stage 1 where it goes by what a page is like: the levels of a faded page, and the size of small writing."""
+"""第 1 階段中依頁面狀況決定的部分：褪色頁面的灰階，以及小字的尺寸。"""
 import pathlib
 import sys
 import unittest
@@ -25,11 +25,11 @@ from recognizers.base import LineRead  # noqa: E402
 
 OPTIONS = Preprocess(max_side=4000, min_side=64, full_range=True, enlarge_below=12, enlarge_to=24, orientation=False,
                      deskew=False, deskew_max_angle=10)
-LINE = (slice(200, 220), slice(150, 950))  # where the writing is
+LINE = (slice(200, 220), slice(150, 950))  # 文字所在位置
 
 
 def page(paper, ink, grain=0.0):
-    """A sheet with one line on it, in these levels, with noise of this standard deviation."""
+    """只有一行字、用這兩個灰階、加上此標準差雜訊的紙張。"""
     made = np.full((600, 1100, 3), paper, np.float32)
     made[LINE] = ink
     if grain:
@@ -38,21 +38,20 @@ def page(paper, ink, grain=0.0):
 
 
 def aslant(found, degrees):
-    """The lines as they are found on a page that is to be turned by this many degrees, counterclockwise, to stand
-    straight: turned the other way round the middle of the page."""
+    """要逆時針轉這麼多度才會擺正的頁面上所找到的行：以頁面中心反向旋轉。"""
     turn = cv2.getRotationMatrix2D((300, 200), -degrees, 1.0)
     return [(polygon @ turn[:, :2].T + turn[:, 2]).astype(np.float32) for polygon in found]
 
 
 def lines(height, count=5):
-    """Lines of this height, as the detector gives them: four corners each."""
+    """此高度的行，如偵測器給出的：各四個角。"""
     return [np.array([[10, top], [410, top], [410, top + height], [10, top + height]], np.float32)
             for top in range(10, 10 + 60 * count, 60)]
 
 
 class FullRange(unittest.TestCase):
     def test_a_page_that_uses_the_range_is_returned_as_it_is(self):
-        for made in (page(250, 20), page(120, 20), page(250, 150)):  # well over a third of the range between them
+        for made in (page(250, 20), page(120, 20), page(250, 150)):  # 遠超過兩者之間範圍的三分之一
             self.assertIs(full_range(made), made)
 
     def test_a_faded_page_is_spread_over_the_whole_range(self):
@@ -66,7 +65,7 @@ class FullRange(unittest.TestCase):
 
     def test_every_channel_goes_by_the_same_table(self):
         made = page(250, 215)
-        made[300:320, 150:950] = (250, 215, 215)  # a faded red line
+        made[300:320, 150:950] = (250, 215, 215)  # 褪色的紅線
         red, green, blue = full_range(made)[310, 500].tolist()
         self.assertEqual((red, green, blue), (255, 0, 0))
 
@@ -76,7 +75,7 @@ class FullRange(unittest.TestCase):
 
     def test_a_few_specks_are_not_what_the_page_is_spread_between(self):
         made = page(250, 215)
-        made[10:14, 10:14] = 0  # dust on the glass
+        made[10:14, 10:14] = 0  # 玻璃上的灰塵
         self.assertEqual(full_range(made)[210, 500].tolist(), [0] * 3)
 
     def test_an_image_of_a_pixel_or_two_is_left_alone(self):
@@ -92,38 +91,38 @@ class LineHeight(unittest.TestCase):
     def test_it_is_the_shorter_side_whichever_way_the_line_runs_and_whichever_corner_comes_first(self):
         self.assertEqual(line_height(lines(10)), 10)
         self.assertEqual(line_height([polygon[[1, 2, 3, 0]] for polygon in lines(10)]), 10)
-        self.assertEqual(line_height([polygon[:, ::-1] for polygon in lines(10)]), 10)  # columns
+        self.assertEqual(line_height([polygon[:, ::-1] for polygon in lines(10)]), 10)  # 直欄
 
     def test_the_median_line_decides(self):
-        self.assertEqual(line_height(lines(40, 3) + lines(8, 2)), 40)  # small print under a text
+        self.assertEqual(line_height(lines(40, 3) + lines(8, 2)), 40)  # 文字下方的小字
         self.assertEqual(line_height(lines(40, 2) + lines(8, 3)), 8)
         self.assertEqual(line_height([]), 0)
 
 
 class Closer(unittest.TestCase):
-    """What is done about lines the detector saw too small: (the page that many times larger, looked at how large)."""
+    """對偵測器看得太小的行怎麼處理：(頁面放大幾倍，放大到多大來看)。"""
 
     def test_lines_that_were_seen_high_enough_are_left_as_they_are(self):
-        for height in (12, 40, 0):  # 0: no line was found
+        for height in (12, 40, 0):  # 0：沒找到任何行
             self.assertEqual(closer(height, 1.0, 600, OPTIONS), (1.0, None))
-        self.assertEqual(closer(24, 0.5, 4000, OPTIONS), (1.0, None))  # seen at half the size, and 12 pixels still
+        self.assertEqual(closer(24, 0.5, 4000, OPTIONS), (1.0, None))  # 以半尺寸看，仍有 12 像素
 
     def test_a_page_that_was_seen_in_full_is_enlarged_until_they_are_as_high_as_asked(self):
         larger, look = closer(10, 1.0, 600, OPTIONS)
         self.assertAlmostEqual(larger, 2.4)
-        self.assertEqual(look, 1.0)  # and the detector is to look at all of that, beyond what it takes at once too
+        self.assertEqual(look, 1.0)  # 而偵測器要看全部，即使超過它一次能吃下的量
 
     def test_never_more_than_three_times_nor_beyond_the_largest_page(self):
         self.assertEqual(closer(5, 1.0, 600, OPTIONS), (3.0, 1.0))
         self.assertEqual(closer(10, 1.0, 2000, OPTIONS), (2.0, 1.0))
-        self.assertEqual(closer(10, 1.0, 3600, OPTIONS), (1.0, 1.0))  # a ninth more is not worth preparing it again
+        self.assertEqual(closer(10, 1.0, 3600, OPTIONS), (1.0, 1.0))  # 只多九分之一不值得重新準備
         smaller = Preprocess(**{**OPTIONS.__dict__, "max_side": 1536})
         self.assertEqual(closer(10, 1.0, 1024, smaller), (1.5, 1.0))
 
     def test_a_page_that_was_seen_reduced_is_first_looked_at_less_reduced(self):
-        self.assertEqual(closer(30, 0.25, 4000, OPTIONS), (1.0, 0.75))  # three times closer, and not yet in full
-        self.assertEqual(closer(20, 0.5, 4000, OPTIONS), (1.0, 1.0))  # in full, and no larger than the largest page
-        self.assertEqual(closer(12, 0.5, 2000, OPTIONS), (1.5, 1.0))  # in full and half as large again: three times
+        self.assertEqual(closer(30, 0.25, 4000, OPTIONS), (1.0, 0.75))  # 靠近三倍，且尚未達全尺寸
+        self.assertEqual(closer(20, 0.5, 4000, OPTIONS), (1.0, 1.0))  # 全尺寸，且不大於最大頁面
+        self.assertEqual(closer(12, 0.5, 2000, OPTIONS), (1.5, 1.0))  # 全尺寸再放大一半：三倍
 
     def test_0_turns_it_off(self):
         never = Preprocess(**{**OPTIONS.__dict__, "enlarge_below": 0})
@@ -154,15 +153,15 @@ class Slant(unittest.TestCase):
 
     def test_the_longer_lines_decide(self):
         text, stray = aslant(lines(10, 3), 6), aslant(lines(10, 4), 40)
-        self.assertAlmostEqual(slant(text + [polygon / 8 for polygon in stray]), 6, places=4)  # 50 pixels each
+        self.assertAlmostEqual(slant(text + [polygon / 8 for polygon in stray]), 6, places=4)  # 各 50 像素
 
     def test_a_page_prepared_with_that_angle_has_its_lines_straight(self):
         image = np.full((400, 600, 3), 255, np.uint8)
         bar = aslant([np.array([[100, 190], [500, 190], [500, 210], [100, 210]], np.float32)], 20)[0]
         cv2.fillPoly(image, [np.round(bar).astype(np.int32)], (0, 0, 0))
-        self.assertGreater(np.ptp(np.nonzero(image[:, :, 0] < 128)[0]), 140)  # it runs down the page
+        self.assertGreater(np.ptp(np.nonzero(image[:, :, 0] < 128)[0]), 140)  # 它沿頁面往下延伸
         straight = prepare(image, OPTIONS, angle=slant([bar]))
-        self.assertLess(np.ptp(np.nonzero(straight.image[:, :, 0] < 128)[0]), 24)  # and is 20 pixels high again
+        self.assertLess(np.ptp(np.nonzero(straight.image[:, :, 0] < 128)[0]), 24)  # 又是 20 像素高
         self.assertAlmostEqual(straight.angle, 20, places=4)
         middle = np.array([[straight.image.shape[1] / 2, straight.image.shape[0] / 2]])
         np.testing.assert_allclose(straight.original_points(middle), [[300, 200]], atol=1)
@@ -170,17 +169,17 @@ class Slant(unittest.TestCase):
     def test_few_degrees_and_few_lines_are_left_alone(self):
         options = Preprocess(**{**OPTIONS.__dict__, "deskew": True})
         self.assertIsNone(straighter(aslant(lines(10), 2), 0.0, options))
-        self.assertIsNone(straighter(aslant(lines(10, 2), 30), 0.0, options))  # a stray note is not a page
+        self.assertIsNone(straighter(aslant(lines(10, 2), 30), 0.0, options))  # 一張零散便條不算一頁
         self.assertAlmostEqual(cast(float, straighter(aslant(lines(10), 30), 0.0, options)), 30, places=4)
-        self.assertAlmostEqual(cast(float, straighter(aslant(lines(10), -5), 9.0, options)), 4, places=4)  # what is left of it
-        self.assertIsNone(straighter(aslant(lines(10), 30), 0.0, OPTIONS))  # deskew is off
+        self.assertAlmostEqual(cast(float, straighter(aslant(lines(10), -5), 9.0, options)), 4, places=4)  # 剩下的部分
+        self.assertIsNone(straighter(aslant(lines(10), 30), 0.0, OPTIONS))  # deskew 關閉
 
 
 class Engine(unittest.TestCase):
-    """The engine looks at the page, and where its lines are small or aslant, prepares it again and looks again."""
+    """引擎看頁面，若行太小或歪斜，就重新準備再看一次。"""
 
     def prepared(self, height, options=OPTIONS, shape=(300, 400), degrees=0.0):
-        """-> the page as it is read, how lines are looked for on it, and each look there was: (shape, how close)"""
+        """-> 頁面實際被讀的樣子、在上面如何找行，以及每一次查看：(shape, how close)"""
         engine = DualReadEngine.__new__(DualReadEngine)
         looked = []
 
@@ -206,15 +205,15 @@ class Engine(unittest.TestCase):
         np.testing.assert_allclose(prepared.original_points(np.array([[600.0, 300.0]])), [[200, 100]], atol=1e-6)
 
     def test_a_large_page_with_small_lines_is_looked_at_closer_as_it_is(self):
-        prepared, _, looked = self.prepared(16, shape=(500, 4000))  # seen at about half its size: 8 pixels
+        prepared, _, looked = self.prepared(16, shape=(500, 4000))  # 大約以一半尺寸看：8 像素
         self.assertEqual((prepared.image.shape[:2], looked), ((500, 4000), [((500, 4000), None), ((500, 4000), 1.0)]))
-        self.assertEqual(self.prepared(40, shape=(500, 4000))[2], [((500, 4000), None)])  # 20 pixels as it was seen
+        self.assertEqual(self.prepared(40, shape=(500, 4000))[2], [((500, 4000), None)])  # 看到時是 20 像素
 
     def test_a_page_with_its_lines_aslant_is_prepared_again_turned(self):
         turning = Preprocess(**{**OPTIONS.__dict__, "deskew": True})
         prepared, _, looked = self.prepared(20, turning, degrees=20)
         self.assertAlmostEqual(prepared.angle, 20, places=4)
-        self.assertGreater(min(prepared.image.shape[:2]), 400)  # all of the page is still on it
+        self.assertGreater(min(prepared.image.shape[:2]), 400)  # 整頁仍在上面
         self.assertEqual(looked, [((300, 400), None), (prepared.image.shape[:2], None)])
         prepared, _, looked = self.prepared(20, turning, degrees=2)
         self.assertEqual((prepared.angle, len(looked)), (0, 1))
@@ -232,7 +231,7 @@ class Engine(unittest.TestCase):
         self.assertEqual((prepared.image.shape[:2], looked), ((300, 400), [((300, 400), None)]))
 
     def test_whoever_looks_at_the_page_again_looks_as_close(self):
-        """The page without its stamps is looked at like the page with them."""
+        """去掉印章的頁面，看法與帶印章的相同。"""
         _, detect, looked = self.prepared(16, shape=(500, 4000))
         detect(np.full((500, 4000, 3), 255, np.uint8))
         self.assertEqual(looked[-1], ((500, 4000), 1.0))
@@ -258,13 +257,13 @@ class Engine(unittest.TestCase):
 
 
 class FaintLines(unittest.TestCase):
-    """A faded patch among normal print is read without CLAHE; what shows through from the back is not."""
+    """正常印刷中的褪色區塊不用 CLAHE 讀取；背面透過來的不讀。"""
 
     def test_faint_strokes_are_not_a_blank_box_at_the_lower_level(self):
         faint = page(235, 205, grain=3.0)[LINE[0].start - 20:LINE[0].stop + 10, LINE[1]]
         self.assertTrue(is_blank(faint))
         self.assertFalse(is_blank(faint, FAINT))
-        self.assertTrue(is_blank(page(235, 235, grain=3.0)[:40, :400], FAINT))  # grain is no writing
+        self.assertTrue(is_blank(page(235, 235, grain=3.0)[:40, :400], FAINT))  # 顆粒不是文字
 
     def test_a_faint_line_is_kept_only_where_reader_a_is_sure_of_it(self):
         dark, faint = np.full((40, 400, 3), 235, np.uint8), np.full((40, 400, 3), 235, np.uint8)
@@ -277,7 +276,7 @@ class FaintLines(unittest.TestCase):
         read = mock.Mock(return_value=[sure, unsure])
         setattr(engine, "reader_a", SimpleNamespace(read=read))
         kept = engine._without_show_through(segmented)
-        self.assertEqual(len(read.call_args.args[0]), 2)  # the dark line is not asked about
+        self.assertEqual(len(read.call_args.args[0]), 2)  # 不會詢問深色那一行
         self.assertEqual([crop is segmented.crops[at] for at, crop in enumerate(kept.crops)], [True, True])
         np.testing.assert_array_equal(kept.polygons[1], segmented.polygons[1])
 
@@ -292,7 +291,7 @@ class Illumination(unittest.TestCase):
         y, x = np.mgrid[0:h, 0:w].astype(np.float32)
         bg = 245.0 - 150.0 * (0.5 * (x / w) + 0.5 * (y / h))
         shadowed = np.repeat(bg[:, :, None], 3, axis=2)
-        shadowed[180:200, 120:480] = 30.0  # dark text ink
+        shadowed[180:200, 120:480] = 30.0  # 深色文字墨跡
         img = np.clip(shadowed, 0, 255).astype(np.uint8)
         out = normalize_illumination(img)
         self.assertIsNot(out, img)

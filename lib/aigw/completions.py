@@ -1,7 +1,7 @@
-"""The Chat Completions answer of the services: whole, or as the events of a stream. Standard library only.
+"""各服務的 Chat Completions 回應：整份回傳，或拆成串流事件。只用標準函式庫。
 
-A stream does not arrive word by word. The page is read first and the answer is then sent in one content chunk, so
-that a client which asks for streaming works, and an error still has its HTTP status.
+串流不是逐字送達。先讀完整頁，再把答案放在一個內容區塊送出，讓要求串流的用戶端能運作，錯誤也仍有自己的
+HTTP 狀態碼。
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def completion(model: str, content: str, finish_reason: str = "stop", **extra: A
         "model": model,
         "choices": [{"index": 0, "message": {"role": "assistant", "content": content},
                      "finish_reason": finish_reason}],
-        # nothing is counted in tokens, but clients expect the object
+        # 沒有任何東西以 token 計算，但用戶端預期有這個物件
         "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
         **extra,
     }
@@ -34,7 +34,7 @@ def _event(data: Mapping[str, Any]) -> str:
 
 
 def events(reply: Mapping[str, Any], options: Mapping[str, Any] | None = None) -> Iterator[str]:
-    """`reply`: what completion() made; `options`: the request's `stream_options`."""
+    """`reply`：completion() 產生的內容；`options`：請求的 `stream_options`。"""
     head = {"id": reply["id"], "object": "chat.completion.chunk", "created": reply["created"], "model": reply["model"]}
     choice = reply["choices"][0]
 

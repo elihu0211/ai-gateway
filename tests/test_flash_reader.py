@@ -1,4 +1,4 @@
-"""What SikaDeer-Flash-OCR is given to read: its memory grows with the square of a piece's area."""
+"""交給 SikaDeer-Flash-OCR 讀的內容：記憶體隨區塊面積的平方增長。"""
 import json
 import pathlib
 import sys
@@ -18,11 +18,11 @@ from recognizers.sikadeer_flash_reader import LARGE_AREA, MAX_AREA  # noqa: E402
 
 
 class Session:
-    """A model that writes one character, which tells how wide the piece was, and remembers what ran beside what."""
+    """只寫一個字元的模型，用來得知區塊多寬，並記住誰與誰同時執行。"""
 
     def __init__(self):
         self.lock, self.running, self.together = threading.Lock(), [], []
-        self.areas, self.shapes = [], []  # of the pieces, and of the padded tensors they came in
+        self.areas, self.shapes = [], []  # 區塊的，以及它們所在填補後張量的
 
     def run(self, _, feed):
         area = int(np.prod(feed["size"]))
@@ -60,7 +60,7 @@ class Pieces(unittest.TestCase):
             self.assertAlmostEqual(area / MAX_AREA, 1, places=2)
 
     def test_a_line_keeps_its_size(self):
-        """The largest pieces of the public test pages that hold text."""
+        """公開測試頁中含文字的最大區塊。"""
         self.read((394, 1280), (222, 1280), (100, 1261), (48, 300))
         self.assertEqual(sorted(self.session.shapes), [(64, 320), (128, 1280), (224, 1280), (416, 1280)])
 
@@ -70,7 +70,7 @@ class Pieces(unittest.TestCase):
         for together in self.session.together:
             if max(together) > LARGE_AREA:
                 self.assertEqual(len(together), 1)
-        self.assertGreater(max(map(len, self.session.together)), 1)  # the others still run side by side
+        self.assertGreater(max(map(len, self.session.together)), 1)  # 其他的仍並行
 
 
 class GpuFallback(unittest.TestCase):
@@ -105,7 +105,7 @@ class GpuFallback(unittest.TestCase):
         lines = [np.zeros((*size, 3), np.uint8) for size in sizes]
         texts = [line.text for line in reader.read(lines, [False] * len(lines))]
         self.assertEqual(texts, ["甲乙丙"[width % 3] for _, width in sizes])
-        self.assertEqual(session.areas, [])  # CPU ONNX was not touched
+        self.assertEqual(session.areas, [])  # CPU ONNX 沒被動到
         self.assertEqual(sorted(b for b, _ in batches), [1, 1, 4])
         for batch_size, batch_sizes in batches:
             if any(int(h * w) > LARGE_AREA for h, w in batch_sizes):

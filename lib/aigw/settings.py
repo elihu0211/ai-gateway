@@ -1,10 +1,10 @@
-"""The settings of this machine, typed and checked. Names and defaults are in config/defaults.env, which the scripts
-read too (scripts/env.sh); here is what each one may be. Standard library only.
+"""本機的設定，有型別並經檢查。名稱與預設值在 config/defaults.env，腳本也讀它（scripts/env.sh）；這裡定義
+每一項可以是什麼值。只用標準函式庫。
 
-A field is the name of a setting in lower case. A service loads its own group when it starts, so a value it cannot
-use stops it with the name of the setting, and a mistake in another group does not.
+欄位名稱是設定名稱的小寫。服務啟動時載入自己的群組，所以用不了的值會讓它停下並指出設定名稱，其他群組的
+錯誤則不會。
 
-    python -m aigw.settings    check every group (check_settings in scripts/env.sh)
+    python -m aigw.settings    檢查所有群組（scripts/env.sh 的 check_settings）
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ _LINE = re.compile(r'([A-Z][A-Z0-9_]*)=("?)(.*)\2')
 
 
 class SettingsError(ValueError):
-    """One or more settings have a value that cannot be used. The message names each of them."""
+    """一項或多項設定的值無法使用。訊息會逐一點名。"""
 
 
 @dataclass(frozen=True)
@@ -41,7 +41,7 @@ class Between:
 
 @dataclass(frozen=True)
 class Address:
-    """An address a path is added to."""
+    """可在後面接路徑的位址。"""
 
     def problem(self, value: str) -> str | None:
         return None if re.fullmatch(r"https?://[^/\s]\S*", value) else "must start with http:// or https://"
@@ -63,7 +63,7 @@ Url = Annotated[str, Address()]
 
 @dataclass(frozen=True)
 class Gateway:
-    """The gateway, the updates and the backup job. Only the scripts use them, so Python only checks them."""
+    """閘道、更新與備份工作。只有腳本使用它們，所以 Python 只做檢查。"""
 
     gateway_host: str
     gateway_port: Port
@@ -74,7 +74,7 @@ class Gateway:
     key_max_parallel_requests: Count
     key_rpm_limit: Count
     ui_username: str
-    litellm_log: Annotated[str, OneOf(("INFO", "WARNING", "ERROR", "CRITICAL"))]  # DEBUG logs prompts and results
+    litellm_log: Annotated[str, OneOf(("INFO", "WARNING", "ERROR", "CRITICAL"))]  # DEBUG 會把提示詞與結果寫進紀錄
     api_docs: bool
     disable_env_login: bool
     trust_local_proxy: bool
@@ -90,7 +90,7 @@ class Gateway:
 
 @dataclass(frozen=True)
 class Ocr:
-    """The OCR service and its documents API. None: the pipeline settings decide (services/ocr/src/config.py)."""
+    """OCR 服務與它的文件 API。None：由流程設定決定（services/ocr/src/config.py）。"""
 
     ocr_port: Port
     ocr_fast_workers: Count | None
@@ -103,7 +103,7 @@ class Ocr:
     ocr_batch_lines: Count
     ocr_job_timeout: Positive
     ocr_queue_max_wait: Count
-    ocr_fast_max_memory_mb: Count | None  # None: services/ocr/worker.py decides, it depends on the GPU
+    ocr_fast_max_memory_mb: Count | None  # None：由 services/ocr/worker.py 決定，視 GPU 而定
     ocr_dual_max_memory_mb: Count | None
     ocr_full_max_memory_mb: Count
     ocr_max_body_mb: Positive
@@ -130,7 +130,7 @@ class Ocr:
 
 @dataclass(frozen=True)
 class Redact:
-    """The de-identification service. None: it decides from the number of performance cores."""
+    """去識別化服務。None：依效能核心數決定。"""
 
     redact_port: Port
     redact_workers: Count | None
@@ -145,13 +145,13 @@ class Redact:
     redact_max_megapixels: Positive
     redact_max_pages: Positive
     redact_pdf_dpi: Annotated[int, Between(72, 300)]
-    redact_rules_file: Path | None  # read by services/redact/src/redaction/detect.py, which has no use for the rest
+    redact_rules_file: Path | None  # 由 services/redact/src/redaction/detect.py 讀取，它用不到其他設定
     redact_name_model: bool
 
 
 @dataclass(frozen=True)
 class MlxOcr:
-    """The MLX VLM OCR service (services/mlx-ocr/, PaddleOCR-VL-1.8 BF16)."""
+    """MLX VLM OCR 服務（services/mlx-ocr/，PaddleOCR-VL-1.8 BF16）。"""
 
     mlx_ocr_port: Port
     mlx_ocr_queue: Count
@@ -167,7 +167,7 @@ class MlxOcr:
 
 @dataclass(frozen=True)
 class Pdf:
-    """The process each PDF is parsed in (lib/aigw/pdf.py), in the OCR service and in de-identification."""
+    """解析每個 PDF 的程序（lib/aigw/pdf.py），用於 OCR 服務與去識別化。"""
 
     pdf_timeout: Positive
     pdf_max_memory_mb: Count
@@ -178,8 +178,8 @@ Group = TypeVar("Group", bound=Gateway | Ocr | Redact | MlxOcr | Pdf)
 
 
 def resolve(environ: Mapping[str, str]) -> dict[str, str]:
-    """Every setting as text: the environment, and config/defaults.env for what it leaves out or empty.
-    scripts/env.sh does the same for the scripts."""
+    """每一項設定的文字值：取自環境變數，沒給或為空的取自 config/defaults.env。
+    scripts/env.sh 為腳本做同樣的事。"""
     values = {"HOME": environ.get("HOME") or str(Path.home())}
     for line in DEFAULTS_FILE.read_text(encoding="utf-8").splitlines():
         if found := _LINE.fullmatch(line):
@@ -190,7 +190,7 @@ def resolve(environ: Mapping[str, str]) -> dict[str, str]:
 
 
 def _parse(kind: Any, text: str) -> Any:
-    """The value of one setting. ValueError says what it must be instead."""
+    """單一設定的值。ValueError 說明它該是什麼。"""
     choices = get_args(kind)
     if NoneType in choices:
         if not text:
@@ -210,7 +210,7 @@ def _parse(kind: Any, text: str) -> Any:
             raise ValueError("must be a whole number")
         value: Any = int(text)
     elif kind is Path:
-        if text.startswith("~"):  # quotes keep the shell from expanding it, and it would become a folder named ~
+        if text.startswith("~"):  # 引號會讓 shell 不展開它，結果變成名為 ~ 的資料夾
             raise ValueError("must not start with ~; write $HOME")
         value = Path(text)
     else:
@@ -221,7 +221,7 @@ def _parse(kind: Any, text: str) -> Any:
 
 
 def load(group: type[Group], environ: Mapping[str, str] | None = None) -> Group:
-    """The settings of one group. SettingsError names every one that cannot be used, not only the first."""
+    """一個群組的設定。SettingsError 會點名所有無法使用的項目，不只第一個。"""
     texts = resolve(os.environ if environ is None else environ)
     kinds = get_type_hints(group, include_extras=True)
     values: dict[str, Any] = {}
@@ -238,8 +238,8 @@ def load(group: type[Group], environ: Mapping[str, str] | None = None) -> Group:
 
 
 def misspelt(settings_file: Path) -> list[str]:
-    """Names in settings.env that nothing here reads but that look like one that is. Other names are left alone:
-    the file may also set what LiteLLM or a library reads."""
+    """settings.env 中這裡沒有任何地方會讀、但很像某個設定的名稱。其他名稱不管：該檔案也可能用來設定
+    LiteLLM 或某個函式庫讀取的值。"""
     known = list(resolve({}))
     warnings: list[str] = []
     for line in settings_file.read_text(encoding="utf-8").splitlines():
@@ -255,8 +255,8 @@ def _sysctl(*names: str) -> list[str]:
 
 
 def performance_cores() -> int:
-    """What the automatic numbers of worker processes start from: all cores but the efficiency cores. A chip has up to
-    two kinds: Performance and Efficiency, Super and Efficiency, or Super and Performance (M5 Pro and M5 Max)."""
+    """自動決定 worker 程序數時的基準：效率核心以外的所有核心。一顆晶片最多有兩種：Performance 與
+    Efficiency、Super 與 Efficiency，或 Super 與 Performance（M5 Pro 與 M5 Max）。"""
     try:
         cores = 0
         for level in range(int(_sysctl("hw.nperflevels")[0])):
@@ -268,7 +268,7 @@ def performance_cores() -> int:
 
 
 def memory_gb() -> int:
-    """The memory of this machine."""
+    """這台機器的記憶體。"""
     return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 1024**3
 
 

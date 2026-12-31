@@ -1,9 +1,7 @@
-"""What stands beside the label of a person's number, erased whatever was read there.
+"""個人編號標籤旁的內容，不論讀到什麼都抹掉。
 
-A number that is misread fails its check digit, and handwriting is often not read at all, so looking at the text is
-not enough: the label says that the number is there. Where it is comes from the lines of the table. Without a table it
-is the line read beside the label, or as much of the row as such a number takes. A blank cell is erased too: blank and
-faint handwriting are not told apart here."""
+讀錯的編號過不了檢查碼，手寫字常常完全讀不到，所以只看文字不夠：標籤表示編號在那裡。它的位置來自表格的線。
+沒有表格時，是標籤旁讀到的那一行，或該列中這種編號所占的長度。空白格也抹掉：這裡分不出空白與淡手寫。"""
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator
@@ -20,22 +18,22 @@ from redaction.shapes import Box, Mask
 if TYPE_CHECKING:
     from aigw_client import Line, Reading
 
-ROOM = 4  # a stretch of a row this many times as wide as the label is high has room for a number
+ROOM = 4  # 一段列寬度達標籤高度的這麼多倍時，容得下一個編號
 WIDE = 6
-REACH = 12  # without a table, a number takes at most this many times the height of its label
-BOX = 2  # the box for one digit is at most this many times as wide as the label is high
-BOXES = 6  # and a number has at least this many of them
-TALL = 4  # the lines above and below a cell are looked for this many times the height of its label away
+REACH = 12  # 沒有表格時，編號最多占其標籤高度的這麼多倍
+BOX = 2  # 單一數字的格子寬度最多是標籤高度的這麼多倍
+BOXES = 6  # 而一個編號至少有這麼多格
+TALL = 4  # 在距離標籤高度這麼多倍的範圍內尋找格子上下的線
 
 Span = tuple[int, int]
 
 
 @dataclass(frozen=True)
 class _Label:
-    parts: tuple[Line, ...]  # one line, or two when the label is broken over them
+    parts: tuple[Line, ...]  # 一行，標籤換行時為兩行
     kinds: tuple[str, ...]
-    box: Box  # of the label alone, without what may follow it on its line
-    tall: int  # the height of one line of it
+    box: Box  # 只算標籤本身，不含同一行其後的內容
+    tall: int  # 其中一行的高度
 
 
 def has_open_label(reading: Reading, entities: Collection[str]) -> bool:
@@ -43,7 +41,7 @@ def has_open_label(reading: Reading, entities: Collection[str]) -> bool:
 
 
 def open_cells(reading: Reading, entities: Collection[str], lines: Rulings) -> list[tuple[str, Box]]:
-    """(kind, box) of what is beside or under each such label, except a number that is known to be read whole."""
+    """每個這類標籤旁邊或下方內容的（種類, 框），已知完整讀出的編號除外。"""
     return [(kind, box) for label in _labels(reading, entities) for kind in label.kinds
             for box in _beside(label, kind, reading, lines) if box[0] < box[2] and box[1] < box[3]]
 
@@ -54,7 +52,7 @@ def _labels(reading: Reading, entities: Collection[str]) -> Iterator[_Label]:
         kinds = open_kinds(line.text, entities)
         x0, y0, x1, y1 = line.bbox
         if kinds:
-            if line.chars:  # a line often takes in handwriting it could not read, so its own box is not where the label ends
+            if line.chars:  # 一行常會吞進讀不出的手寫字，所以它自己的框並非標籤的結束位置
                 end = max(kinds.values())
                 end += len(line.text[end:]) - len(line.text[end:].lstrip(" \u3000:：#"))
                 x1 = min(x1, max(p[0] for p in line.chars[min(end, len(line.chars)) - 1].polygon))
@@ -65,7 +63,7 @@ def _labels(reading: Reading, entities: Collection[str]) -> Iterator[_Label]:
             tall = min(y1 - y0, b1 - b0)
             if below is line or min(x1, a1) <= max(x0, a0) or not -0.4 * tall <= b0 - y1 <= 0.6 * tall:
                 continue
-            if open_kinds(below.text, entities):  # it is a label by itself
+            if open_kinds(below.text, entities):  # 它本身就是標籤
                 continue
             if kinds := open_kinds(line.text.strip() + below.text.strip(), entities):
                 yield _Label((line, below), tuple(kinds), (min(x0, a0), y0, max(x1, a1), b1), tall)
@@ -90,14 +88,14 @@ def _beside(label: _Label, kind: str, reading: Reading, lines: Rulings) -> list[
     own = (x1, walls[0][0])
     after = (walls[0][1], walls[1][0]) if len(walls) > 1 else None
     headings = False
-    if after and heading and heading.bbox[0] < after[1] - tall // 2:  # the next cell is another field
+    if after and heading and heading.bbox[0] < after[1] - tall // 2:  # 下一格是另一個欄位
         after = None
         headings = not values and not label.parts[-1].text.rstrip().endswith((":", "："))
-    within = bool(values) and values[0].bbox[0] < own[1] - tall // 2  # something was read in the cell of the label
+    within = bool(values) and values[0].bbox[0] < own[1] - tall // 2  # 標籤格中讀到了東西
     spans: list[Span] = []
     if after and not within:
         spans.append(after)
-    # where the number is more likely to stand elsewhere, the cell of the label needs more room to be taken for its place
+    # 編號比較可能在別處時，標籤格需要更多空間才會被當成它的位置
     room = (WIDE if after or headings else ROOM) * tall
     if within or (not values and own[1] - own[0] >= room):
         spans.append(own)
@@ -108,20 +106,19 @@ def _beside(label: _Label, kind: str, reading: Reading, lines: Rulings) -> list[
 
 
 def _without_boxes(walls: list[Span], tall: int) -> list[Span]:
-    """The walls beside a label without those of a row of small boxes, one for each digit: they are one cell. The last
-    of them stays when no wall comes after it."""
+    """標籤旁的牆，不含一排小格（每個數字一格）的牆：它們算一格。其後沒有牆時，保留最後一道。"""
     gaps = [after[0] - wall[1] for wall, after in zip(walls, walls[1:])]
     for first in range(len(gaps)):
         last = first
         while last < len(gaps) and gaps[last] <= BOX * tall and abs(gaps[last] - gaps[first]) <= tall // 4:
             last += 1
-        if last - first >= BOXES:  # walls[first] to walls[last]; the first is the cell's when nothing stands before it
+        if last - first >= BOXES:  # walls[first] 到 walls[last]；前面沒有東西時，第一道是該格的
             return walls[:max(first, 1)] + walls[min(last + 1, len(walls) - 1):]
     return walls
 
 
 def _on_row(label: _Label, line: Line) -> bool:
-    """Beside one of the lines of the label, or beside the middle of a label of two lines."""
+    """在標籤某一行的旁邊，或兩行標籤的中間旁邊。"""
     middle = (label.box[1] + label.box[3]) / 2
     return any(same_row(part, line) for part in label.parts) or line.bbox[1] <= middle <= line.bbox[3]
 
@@ -130,7 +127,7 @@ def _without_table(label: _Label, kind: str, values: list[Line], others: list[Li
                    limit: int, reading: Reading) -> list[Box]:
     x0, y0, x1, y1 = label.box
     tall, margin = label.tall, max(label.tall // 4, 1)
-    if not values and heading:  # a row of headings, with the values under them
+    if not values and heading:  # 一列標題，值在下方
         below = [line for line in others if 0 <= line.bbox[1] - y1 <= 2.5 * tall
                  and min(x1, line.bbox[2]) - max(x0, line.bbox[0]) >= 0.3 * (x1 - x0)]
         if below:
@@ -148,8 +145,8 @@ def _without_table(label: _Label, kind: str, values: list[Line], others: list[Li
 
 
 def _under(label: _Label, kind: str, right: int, others: list[Line], lines: Rulings) -> list[Box]:
-    """The cells of the column under a heading, down to the next label or the end of the table: the first whatever it
-    holds, the ones after it when something was read there or beside it, so that the empty rows of a form stay."""
+    """標題下方欄中的格子，到下一個標籤或表格結束為止：第一格不論內容都算，之後的格子在其中或旁邊讀到東西
+    才算，讓表單的空列保留。"""
     x0, y0, _, y1 = label.box
     walls = _runs(lines.vertical[y0:y1, :x0].mean(axis=0) >= SPAN, 0)
     if not walls:
@@ -158,10 +155,10 @@ def _under(label: _Label, kind: str, right: int, others: list[Line], lines: Ruli
     floors = _runs(lines.horizontal[y1:, left:min(right, left + ROOM * label.tall)].mean(axis=1) >= SPAN, y1)
     out: list[Box] = []
     for n, ((_, top), (bottom, _)) in enumerate(zip(floors, floors[1:])):
-        # on a page that is not quite straight the walls move over from row to row, so each is followed down
+        # 頁面不完全端正時，牆會逐列偏移，所以每道牆都往下追蹤
         sides = _wall_near(lines, left, top, bottom, label.tall), _wall_near(lines, right, top, bottom, label.tall)
         if sides[0] is None or sides[1] is None or (n == 0 and bottom - top > 3 * TALL * label.tall):
-            break  # the column ends here
+            break  # 欄在這裡結束
         left, right = sides[0][1], sides[1][0]
         row = [line for line in others if top <= (line.bbox[1] + line.bbox[3]) / 2 < bottom]
         held = [line for line in row if left <= (line.bbox[0] + line.bbox[2]) / 2 < right]
@@ -173,15 +170,15 @@ def _under(label: _Label, kind: str, right: int, others: list[Line], lines: Ruli
 
 
 def _wall_near(lines: Rulings, x: int, top: int, bottom: int, tall: int) -> Span | None:
-    """The wall of the row from `top` to `bottom` that is nearest to `x`, no further off than half a line is high."""
+    """`top` 到 `bottom` 這一列中最接近 `x` 的牆，距離不超過半個行高。"""
     first = max(x - tall // 2, 0)
     walls = _runs(lines.vertical[top:bottom, first:x + tall // 2 + 1].mean(axis=0) >= SPAN, first)
     return min(walls, key=lambda wall: abs((wall[0] + wall[1]) / 2 - x), default=None)
 
 
 def _cell(span: Span, y0: int, y1: int, tall: int, lines: Rulings, values: list[Line]) -> Box:
-    """The inside of the cell across `span`. On a page that is not quite straight its lines are looked for at both
-    ends and the inner one is taken, but never inside a line of text that was read there."""
+    """`span` 範圍內儲存格的內部。頁面不完全端正時，在兩端找它的線並取較內側者，但絕不切進該處讀到的
+    文字行。"""
     left, right = span
     ends = [(left, min(left + ROOM * tall, right)), (max(right - ROOM * tall, left), right)]
     first = max(y0 - TALL * tall, 0)
@@ -190,7 +187,7 @@ def _cell(span: Span, y0: int, y1: int, tall: int, lines: Rulings, values: list[
     top = max(tops) if tops else max(y0 - tall // 2, 0)
     bottom = min(floors) if floors else min(y1 + tall // 2, lines.vertical.shape[0])
     inside = [line.bbox for line in values if left <= (line.bbox[0] + line.bbox[2]) / 2 < right
-              and line.bbox[3] - line.bbox[1] <= TALL * tall]  # a taller one is no value: a seal across the row
+              and line.bbox[3] - line.bbox[1] <= TALL * tall]  # 更高的不是值：是橫跨整列的印章
     return (min([left, *(b[0] for b in inside)]), min([top, *(b[1] for b in inside)]),
             max([right, *(b[2] for b in inside)]), max([bottom, *(b[3] for b in inside)]))
 
@@ -201,7 +198,7 @@ def _ruled_rows(lines: Rulings, y0: int, y1: int, x0: int, x1: int) -> Mask:
 
 
 def _runs(flags: Mask, offset: int) -> list[Span]:
-    """(start, end) of each stretch that is true."""
+    """每一段連續為真的（起, 迄）。"""
     edges = np.flatnonzero(np.diff(np.concatenate(([False], flags, [False])).astype(np.int8)))
     return [(int(a) + offset, int(b) + offset) for a, b in zip(edges[::2], edges[1::2])]
 

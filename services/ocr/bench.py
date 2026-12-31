@@ -1,6 +1,6 @@
-"""Load test. Usage: bench.py <model> <images>... [-c concurrency] [-n requests]
+"""負載測試。用法：bench.py <model> <images>... [-c concurrency] [-n requests]
 
-Change the OCR_* settings, restart, run again, and keep the highest throughput with an acceptable p95.
+調整 OCR_* 設定、重新啟動、再跑一次，保留 p95 可接受且吞吐量最高的設定。
 """
 import argparse
 import asyncio
@@ -27,7 +27,7 @@ def data_uri(path):
 
 async def main():
     args = parser.parse_args()
-    # no retries: rejected requests must show up in the result
+    # 不重試：被拒絕的請求必須反映在結果中
     client = AsyncOpenAI(
         base_url=os.environ.get("OCR_BASE_URL", "http://127.0.0.1:4000/v1"),
         api_key=os.environ["OCR_API_KEY"],

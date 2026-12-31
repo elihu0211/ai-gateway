@@ -1,4 +1,4 @@
-"""Smart fast/slow OCR routing (`auto-ocr`) between PP-OCR and MLX PaddleOCR-VL."""
+"""PP-OCR 與 MLX PaddleOCR-VL 之間的智慧快慢路由（`auto-ocr`）。"""
 from __future__ import annotations
 
 from typing import Any
@@ -12,7 +12,7 @@ _LOW_QUALITY_DEFECTS = frozenset({"blurry", "faint", "noisy"})
 
 
 def is_blurry_fax(image: np.ndarray) -> bool:
-    """Return True if an image looks like a downsampled or blurred fax scan."""
+    """影像看起來像降取樣或模糊的傳真掃描時回傳 True。"""
     if min(image.shape[:2]) < 64:
         return False
     gray = cv2.cvtColor(image[::2, ::2], cv2.COLOR_RGB2GRAY)
@@ -29,19 +29,15 @@ def should_escalate_to_vlm(
     min_line_confidence: float = 0.50,
     weak_share: float = 0.10,
 ) -> tuple[bool, str]:
-    """Decide whether a page should escalate from fast PP-OCR to MLX PaddleOCR-VL.
+    """決定頁面是否該從快速的 PP-OCR 升級到 MLX PaddleOCR-VL。
 
-    A watermark is not looked for: its grey levels are also those of grey paper, of shadows and of creases, so a page
-    with one is escalated like any other, by what its quality and its reading say.
+    不尋找浮水印：其灰階也是灰紙、陰影與摺痕的灰階，因此有浮水印的頁面與其他頁面一樣，依品質與讀取結果升級。
 
-    Vertical writing is what the reader judged on the page stood upright: on a page that came on its side, the boxes of
-    level writing stand tall on the page as it came.
+    直書是讀取器在轉正頁面上判斷的：橫著進來的頁面，橫書的框在原樣頁面上是直立的。
 
-    A page of many lines nearly always has one the reader is unsure of, a logo or a page number, so what counts is
-    how much of the text is on such lines: `weak_share` of its characters or more.
+    行多的頁面幾乎總有一行讀取器沒把握（logo 或頁碼），因此重要的是有多少文字落在這種行上：其字元的 `weak_share` 以上。
 
-    A low median over the lines is no reason by itself: on the pages that rule sent on, the text the model returned was
-    no better than what PP-OCR had read."""
+    行的低中位數本身不構成理由：依該規則送出的頁面，模型回傳的文字並不比 PP-OCR 讀到的好。"""
     if quality_report is not None:
         defects = set(quality_report.get("defects", ()))
         score = float(quality_report.get("score", 1.0))
@@ -51,7 +47,7 @@ def should_escalate_to_vlm(
         return True, "blurry_fax"
     if lines:
         vertical = 0
-        written = weak = 0  # characters on the page, and on its lines below min_line_confidence
+        written = weak = 0  # 頁面字元數，以及低於 min_line_confidence 行上的字元數
         for line in lines:
             vertical += bool(line.get("vertical"))
             conf = line.get("confidence")

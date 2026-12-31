@@ -1,5 +1,5 @@
-"""The GPU sessions of the detector and of reader A: which shape holds an input, how it is padded and cut, and that
-anything that goes wrong ends on the CPU. No model and no CoreML provider is needed: the sessions are fakes."""
+"""偵測器與讀取器 A 的 GPU session：哪個形狀容納輸入、如何填補與裁切，以及任何出錯都退回 CPU。不需要模型與 CoreML
+provider：session 是假的。"""
 import dataclasses
 import functools
 import pathlib
@@ -23,7 +23,7 @@ SHIPPED = load_config()
 
 
 class Session:
-    """What ONNX Runtime's session gives: an input name and shape, and run()."""
+    """ONNX Runtime 的 session 提供的東西：輸入名稱與形狀，以及 run()。"""
 
     def __init__(self, shape, output=None, fail=False):
         self.shape, self.output, self.fail, self.fed = shape, output, fail, []
@@ -38,11 +38,11 @@ class Session:
         return [self.output(feed["x"]) if self.output else np.zeros(1, np.float32)]
 
 
-FREE = ["batch", 3, 48, "width"]  # reader A's input as the model declares it
+FREE = ["batch", 3, 48, "width"]  # 模型宣告的讀取器 A 輸入
 
 
 def shapes(cpu, wanted, build=None):
-    """FixedShapes over fake sessions: `build` makes the GPU session of a shape (default: one that echoes its input)."""
+    """以假 session 建的 FixedShapes：`build` 建立某形狀的 GPU session（預設：回傳輸入的那種）。"""
     with tempfile.TemporaryDirectory() as folder:
         model = pathlib.Path(folder, "inference.onnx")
         model.write_bytes(b"model")
@@ -65,7 +65,7 @@ class Fit(unittest.TestCase):
         self.assertIsNone(self.gpu.fit((9, 3, 48, 320)))
 
     def test_a_fixed_dimension_has_to_be_equal(self):
-        self.assertIsNone(self.gpu.fit((8, 3, 32, 320)))  # padding the height would change what the model sees
+        self.assertIsNone(self.gpu.fit((8, 3, 32, 320)))  # 填補高度會改變模型看到的內容
 
     def test_a_shape_that_wastes_too_much_is_left_to_the_cpu(self):
         self.assertEqual(self.gpu.fit((8, 3, 48, 200), waste=4.0), (8, 3, 48, 320))
@@ -122,16 +122,16 @@ class Switch(unittest.TestCase):
 
     def test_the_defaults_and_the_environment(self):
         options = load_config().coreml
-        self.assertTrue(options.enabled)  # GPU-first default for Mac Studio M5 Max 48 GB
+        self.assertTrue(options.enabled)  # Mac Studio M5 Max 48 GB 的 GPU 優先預設值
         self.assertEqual((options.rec_widths, options.rec_batch), ([320, 480, 640, 960, 1280, 1920], 4))
-        self.assertEqual(options.det_shapes, [[1024, 1024], [2048, 1536], [1536, 2048]])  # each one costs memory
+        self.assertEqual(options.det_shapes, [[1024, 1024], [2048, 1536], [1536, 2048]])  # 每一個都耗記憶體
         for value, enabled in (("", True), ("false", False), ("true", True)):
             with mock.patch.dict("os.environ", {"OCR_COREML": value}):
                 self.assertEqual(load_config().coreml.enabled, enabled, value)
 
 
 class Gpu:
-    """A FixedShapes that records what it is given and answers with frames for the whole canvas it got."""
+    """記錄拿到什麼，並為整個畫布回傳影格的 FixedShapes。"""
 
     def __init__(self, buckets, output=None):
         self.buckets, self.output, self.given = buckets, output or (lambda tensor: np.zeros(1, np.float32)), []
@@ -145,12 +145,12 @@ class Gpu:
 
 
 class Read(unittest.TestCase):
-    """Reader A's lines on the GPU: padded to the shape, cut back to the canvas, the winner of every frame."""
+    """GPU 上的讀取器 A 行：填補到形狀、裁回畫布、每個影格取勝者。"""
 
     def setUp(self):
         self.given = []
 
-        def output(tensor):  # class 1 where a line has ink, class 2 elsewhere; 8 pixels a frame
+        def output(tensor):  # 行有墨跡處為類別 1，其他為類別 2；每影格 8 像素
             self.given.append(tensor.copy())
             out = np.zeros((tensor.shape[0], tensor.shape[3] // 8, 3), np.float32)
             out[:, :, 1] = tensor[:, 0, 0, ::8]
@@ -166,8 +166,8 @@ class Read(unittest.TestCase):
         best, score = read
         self.assertEqual(self.given[0].shape, (2, 3, 48, 640))
         self.assertTrue((self.given[0][0, :, :, :400] == 0.5).all())
-        self.assertEqual(float(self.given[0][1].max()) + float(self.given[0][:, :, :, 400:].max()), 0.0)  # zero
-        self.assertEqual(best.shape, (1, 50))  # 400 pixels, 8 to a frame
+        self.assertEqual(float(self.given[0][1].max()) + float(self.given[0][:, :, :, 400:].max()), 0.0)  # 零
+        self.assertEqual(best.shape, (1, 50))  # 400 像素，每影格 8
         self.assertTrue((best == 1).all())
         self.assertTrue((score == 0.5).all())
 
@@ -187,10 +187,10 @@ class Read(unittest.TestCase):
         first = np.full((1, 3, 48, 640), 0.5, np.float32)
         second = np.full((2, 3, 48, 560), 0.75, np.float32)
         (a, b) = self.gpu.read_together([(first, []), (second, [1])])
-        self.assertEqual(len(self.given), 2)  # three lines in runs of two, not one run each and one more
+        self.assertEqual(len(self.given), 2)  # 三行分成兩兩一批，而不是各一批再多一批
         self.assertEqual((a[0].shape, b[0].shape), ((1, 80), (2, 70)))
         self.assertTrue((a[0] == 1).all() and (a[1] == 0.5).all())
-        self.assertTrue((b[0] == 2).all())  # banned in this request only
+        self.assertTrue((b[0] == 2).all())  # 只在本次要求中禁用
 
     def test_no_shape_wide_enough_is_left_to_the_caller(self):
         self.assertIsNone(self.gpu.read(np.zeros((1, 3, 48, 2000), np.float32), []))
@@ -208,7 +208,7 @@ class ReaderA(unittest.TestCase):
     def test_the_gpu_reads_two_lines_a_call_at_the_width_of_the_shape_that_holds_them(self):
         asked, widest = [], []
 
-        def answer(tensor):  # the class of every frame is 1, "a", as long as the canvas
+        def answer(tensor):  # 每個影格的類別都是 1（"a"），長度等於畫布
             widest.append(tensor.shape[3])
             frames = np.zeros((2, tensor.shape[3] // 8, 3), np.float32)
             frames[:, 0, 1] = 1.0
@@ -222,7 +222,7 @@ class ReaderA(unittest.TestCase):
             lines = [np.full((48, width, 3), 255, np.uint8) for width in (900, 100, 600, 200, 500)]
             read = reader.read(lines)
         self.assertEqual([(shape[0], shape[3]) for shape in asked], [(2, 320), (2, 640), (1, 960)])
-        self.assertEqual(widest, [320, 640, 960])  # 100 and 200, 500 and 600, 900 alone
+        self.assertEqual(widest, [320, 640, 960])  # 100 與 200、500 與 600、900 單獨
         self.assertEqual([r.text for r in read], ["a"] * 5)
 
     def test_a_line_gets_the_same_input_whatever_is_read_with_it(self):
@@ -247,7 +247,7 @@ class ReaderA(unittest.TestCase):
         gpu = shapes(Session(FREE), [(2, 3, 48, 320)])
         best, score = self.reader(gpu, cpu).frames(np.zeros((1, 3, 48, 2000), np.float32), [0])
         self.assertEqual((best.shape, score.shape), ((1, 5), (1, 5)))
-        self.assertTrue((best == 1).all())  # class 0 is banned here
+        self.assertTrue((best == 1).all())  # 類別 0 在此被禁用
         self.assertEqual(len(cpu.fed), 1)
 
 
@@ -267,15 +267,15 @@ class Detector_(unittest.TestCase):
         probability = self.detector(gpu).probability_map(page)
         given = gpu.given[0]
         self.assertEqual(given.shape, (1, 3, 128, 128))
-        self.assertTrue((given[0, :, :64, :96] == page.transpose(2, 0, 1)).all())  # the page, untouched
-        self.assertFalse(given[0, :, 64:].any())  # nothing of the page is drawn out below it
-        self.assertFalse(given[0, :, :, 96:].any())  # or beside it
+        self.assertTrue((given[0, :, :64, :96] == page.transpose(2, 0, 1)).all())  # 頁面，原封不動
+        self.assertFalse(given[0, :, 64:].any())  # 下方沒有任何頁面內容被拉出
+        self.assertFalse(given[0, :, :, 96:].any())  # 旁邊也沒有
         self.assertEqual(probability.shape, (64, 96))
 
     def test_a_page_no_shape_holds_goes_to_the_cpu(self):
         probability = self.detector(Gpu([(1, 3, 64, 64)])).probability_map(np.ones((64, 96, 3), np.float32))
         self.assertEqual(probability.shape, (64, 96))
-        self.assertEqual(float(probability.max()), 0.25)  # the CPU session's answer
+        self.assertEqual(float(probability.max()), 0.25)  # CPU session 的回答
 
 
 if __name__ == "__main__":

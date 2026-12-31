@@ -1,4 +1,4 @@
-"""The vote over several readings of a doubtful line."""
+"""對可疑行多次讀取結果的投票。"""
 import pathlib
 import sys
 import unittest

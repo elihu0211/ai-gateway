@@ -1,4 +1,4 @@
-"""Scaling, orientation helpers, skew estimation, and deskew stage."""
+"""縮放、方向輔助函式、歪斜估計與校正階段。"""
 from __future__ import annotations
 
 import cv2
@@ -19,7 +19,7 @@ def _scale(image: np.ndarray, factor: float) -> np.ndarray:
 
 
 def line_height(lines: list[np.ndarray]) -> float:
-    """The height of the lines (4 corners each) found on a page: the shorter side of the median one."""
+    """頁面上找到的行（各 4 角）的高度：中位行的短邊。"""
     if not lines:
         return 0.0
     sides = np.linalg.norm(np.asarray(lines) - np.roll(np.asarray(lines), -1, axis=1), axis=2)
@@ -27,7 +27,7 @@ def line_height(lines: list[np.ndarray]) -> float:
 
 
 def closer(height: float, seen: float, longest: int, options: Preprocess) -> tuple[float, float | None]:
-    """Decide whether to enlarge or look closer when detected lines are shorter than `enlarge_below`."""
+    """偵測到的行短於 `enlarge_below` 時，決定放大或看得更近。"""
     found = height * seen
     if not options.enlarge_below or found <= 0 or found >= options.enlarge_below:
         return 1.0, None
@@ -41,7 +41,7 @@ def closer(height: float, seen: float, longest: int, options: Preprocess) -> tup
 
 
 def slant(lines: list[np.ndarray]) -> float:
-    """Degrees the lines found on a page run off its rows or columns (weighted median by line length)."""
+    """頁面上找到的行偏離其列或欄的角度（依行長加權中位數）。"""
     if not lines:
         return 0.0
     sides = np.asarray(lines, np.float64) - np.roll(np.asarray(lines, np.float64), -1, axis=1)
@@ -55,7 +55,7 @@ def slant(lines: list[np.ndarray]) -> float:
 
 
 def straighter(lines: list[np.ndarray], angle: float, options: Preprocess) -> float | None:
-    """Correction angle based on detected lines; None where they already run straight enough."""
+    """依偵測行得出的校正角；行已夠直時為 None。"""
     if not options.deskew or len(lines) < A_PAGE:
         return None
     left = slant(lines)
@@ -63,7 +63,7 @@ def straighter(lines: list[np.ndarray], angle: float, options: Preprocess) -> fl
 
 
 def estimate_skew(image: np.ndarray, max_angle: float) -> float:
-    """Projection profile: at the right angle the rows (or columns) of ink are sharpest."""
+    """投影剖面：角度正確時墨跡的列（或欄）最銳利。"""
     gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
     if max(gray.shape) > 800:
         gray = _scale(gray, 800 / max(gray.shape))
@@ -74,7 +74,7 @@ def estimate_skew(image: np.ndarray, max_angle: float) -> float:
 
 
 def quarter_turn(turn: int, width: int, height: int) -> np.ndarray:
-    """3x3 matrix taking a point of a width x height page to the page turned `turn` degrees counterclockwise."""
+    """把 width x height 頁面上的點對應到逆時針旋轉 `turn` 度頁面的 3x3 矩陣。"""
     return np.array(
         {
             0: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
@@ -87,8 +87,7 @@ def quarter_turn(turn: int, width: int, height: int) -> np.ndarray:
 
 
 def rotated(image: np.ndarray, angle: float) -> tuple[np.ndarray, np.ndarray]:
-    """The page turned `angle` degrees counterclockwise, on a canvas that holds all of it -> (page, the 3x3 matrix
-    taking a point of the page to it)."""
+    """逆時針旋轉 `angle` 度、放在能容納全部的畫布上的頁面 -> (page, 把頁面點對應到它的 3x3 矩陣)。"""
     height, width = image.shape[:2]
     rotation = cv2.getRotationMatrix2D((width / 2, height / 2), angle, 1.0)
     cos, sin = abs(rotation[0, 0]), abs(rotation[0, 1])

@@ -1,1 +1,1 @@
-"""Asynchronous document jobs: upload a file, read it page by page, fetch the result."""
+"""非同步文件工作：上傳檔案、逐頁讀取、取回結果。"""

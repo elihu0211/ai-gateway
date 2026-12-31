@@ -1,4 +1,4 @@
-"""Tests for gateway/hide_internals.py. Standard library only: python3 -m unittest discover -s tests"""
+"""gateway/hide_internals.py 的測試。僅用標準函式庫：python3 -m unittest discover -s tests"""
 import asyncio
 import enum
 import gzip
@@ -25,13 +25,13 @@ START = {
     ],
 }
 BODY = {"type": "http.response.body", "body": b"{}", "more_body": False}
-# the three ways the gateway was seen to name where something listens
+# 觀察到閘道說出某物監聽位置的三種方式
 NAMING = (b'{"error": {"message": "Cannot connect to host 127.0.0.1:8001 [Connect call failed (\'127.0.0.1\', 8001)]"}}',
           b'{"error": {"message": "400, message=\'Bad status line\', url=\'http://127.0.0.1:8001/v1/documents\'"}}',
           b'{"error": {"message": "Can\'t reach database server at `localhost:5432`"}}')
 
 
-class Role(str, enum.Enum):  # as LiteLLM's own, which is what it puts on a request
+class Role(str, enum.Enum):  # 比照 LiteLLM 自己的，即它加在要求上的那個
     PLATFORM_ADMIN = "platform_admin"
     PLATFORM_VIEWER = "platform_viewer"
     ORG_ADMIN = "org_admin"
@@ -39,7 +39,7 @@ class Role(str, enum.Enum):  # as LiteLLM's own, which is what it puts on a requ
 
 
 def answer(app: hide_internals.App, kind: str = "http", path: str = "/v1/chat/completions") -> list[Any]:
-    """What a server receives from `app`."""
+    """伺服器從 `app` 收到的內容。"""
     sent: list[Any] = []
 
     async def receive() -> Any:
@@ -57,7 +57,7 @@ def answer(app: hide_internals.App, kind: str = "http", path: str = "/v1/chat/co
 
 def answering(*messages: dict[str, Any], roles: list[Role] | None = None) -> hide_internals.App:
     async def app(scope: Any, receive: Any, send: Any) -> None:
-        if roles is not None:  # authenticating happens in here, after the wrapper has been called
+        if roles is not None:  # 驗證發生在這裡，在 wrapper 被呼叫之後
             scope["state"]["principal"] = types.SimpleNamespace(roles=roles)
         for message in messages:
             await send(message)
@@ -67,7 +67,7 @@ def answering(*messages: dict[str, Any], roles: list[Role] | None = None) -> hid
 
 def answered(status: int, *chunks: bytes, encoding: bytes = b"", path: str = "/v1/chat/completions",
              roles: list[Role] | None = None) -> tuple[int, dict[bytes, bytes], bytes]:
-    """What arrives when the app answers `status` with `chunks` as its body."""
+    """app 以 `status` 回應、`chunks` 為內容時送達的結果。"""
     headers = [(b"content-type", b"text/plain"), (b"content-length", str(len(b"".join(chunks))).encode()),
                (b"x-litellm-call-id", b"abc"), *([(b"content-encoding", encoding)] if encoding else [])]
     bodies = [{"type": "http.response.body", "body": chunk, "more_body": True} for chunk in chunks]
@@ -108,7 +108,7 @@ class Errors(unittest.TestCase):
     def test_every_other_answer_arrives_as_it_was(self):
         busy = b'{"error": {"message": "queue full", "code": "queue_full"}}'
         for status, chunks in ((503, (busy,)), (500, (busy[:5], busy[5:])),
-                               # the caller's own words and the text read from a page may name such an address
+                               # 呼叫端自己的文字與從頁面讀到的文字可能提到這類位址
                                (400, NAMING[:1]), (200, NAMING[:1])):
             _, headers, body = answered(status, *chunks)
             self.assertEqual(body, b"".join(chunks), status)
@@ -157,7 +157,7 @@ class Administrators(unittest.TestCase):
 
 
 def access_checks() -> tuple[type, list[str]]:
-    """LiteLLM's access check as far as it matters here, and the routes it was asked about."""
+    """在此相關範圍內的 LiteLLM 存取檢查，以及它被問到的路由。"""
     asked: list[str] = []
 
     class RouteChecks:
@@ -169,7 +169,7 @@ def access_checks() -> tuple[type, list[str]]:
     return RouteChecks, asked
 
 
-class Refused(Exception):  # stands for FastAPI's HTTPException
+class Refused(Exception):  # 代表 FastAPI 的 HTTPException
     def __init__(self, status_code: int, detail: str):
         self.status_code = status_code
 
@@ -196,7 +196,7 @@ class HealthCheck(unittest.TestCase):
         routes = ["/health/liveliness", "/health/readiness", "/v1/models", "/v1/chat/completions"]
         for route in routes:
             self.call("internal_user", route)
-        # LiteLLM's admin MCP passes them by position
+        # LiteLLM 的 admin MCP 以位置參數傳入
         self.checks.non_proxy_admin_allowed_routes_check(None, None, "/key/info", None, None, {})
         self.assertEqual(self.asked, [*routes, "/key/info"])
 

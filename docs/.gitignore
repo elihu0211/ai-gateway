@@ -1,3 +1,4 @@
 /.quarto/
 /_output/
+/.mermaid-cache/
 **/*.quarto_ipynb

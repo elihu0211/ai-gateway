@@ -1,5 +1,6 @@
 filters:
   - strip-web-nav.lua
+  - render-mermaid.lua
 
 format:
   pdf:

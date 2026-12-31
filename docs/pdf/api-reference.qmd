@@ -1,6 +1,6 @@
 ---
-title: macOS AI Gateway API 串接與參考文件
-subtitle: API 串接、端點規格與資料格式
+title: 智慧文件辨識與去識別化平台 API 串接與參考文件
+subtitle: 串接規格、端點參考、資料格式與測試範例
 type: reference
 version: "1.0.0"
 updated: "2026-12-31"
@@ -8,12 +8,8 @@ status: active
 ---
 
 ```{=latex}
-\makecover[1]{macOS AI Gateway\\API 串接與參考文件}
+\makecover[1]{API 串接與參考文件}
 ```
-
-{{< include ../zh-TW/tenant-guide.md >}}
-
-\clearpage
 
 {{< include ../zh-TW/integration-spec.md >}}
 
@@ -28,6 +24,10 @@ status: active
 \clearpage
 
 {{< include ../zh-TW/redact-api.md >}}
+
+\clearpage
+
+{{< include ../zh-TW/ocr-models.md >}}
 
 \clearpage
 

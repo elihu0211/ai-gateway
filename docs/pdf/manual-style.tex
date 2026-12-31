@@ -1,16 +1,30 @@
 % =====================================================================
 % 內斂編輯式技術手冊版面與封面（僅用於 docs/pdf/，色票讀自 _brand.yml）。
-% 原則：不用色塊、不用膠囊標籤、不用左側粗色條；以留白、細線與字級建立層次。
+% 原則：不用色塊、不用膠囊、不用下底線、不重複資訊；以留白、字級與對齊建立層次。
 % =====================================================================
 
 % 1. 段落：左對齊、無首行縮排、舒適段距
-%    放在 begindocument/end 確保壓過 Pandoc 預設的 \parindent
+%    表格：純白 booktabs 三線表，消除 colortbl 表頭灰底造成的欄位間白色細縫
 \AddToHook{begindocument/end}{%
   \setlength{\parindent}{\bqdParIndent}%
   \setlength{\parskip}{\bqdParSkip}%
+  \setlength{\aboverulesep}{0.4ex}%
+  \setlength{\belowrulesep}{0.65ex}%
+  \setlength{\extrarowheight}{3pt}%
+  \setlength{\tabcolsep}{6pt}%
+  \let\toprule\bqdTopRule%
+  \let\bottomrule\bqdBottomRule%
 }
+\AddToHook{env/longtable/before}{\Needspace{8\baselineskip}}
 
-% 2. 超連結：內斂品牌色；目錄頁用內文深色
+% 2. 移除章節標題（section）下底線，純以字級與留白區隔層次
+\makeatletter
+\renewcommand{\sectionlinesformat}[4]{%
+  \@hangfrom{\hskip #2#3}{#4}%
+}
+\makeatother
+
+% 3. 超連結：內斂品牌色；目錄頁用內文深色
 \AfterPackage{hyperref}{%
   \hypersetup{%
     colorlinks=true,
@@ -22,43 +36,38 @@
 \let\bqdOrigToc\tableofcontents
 \renewcommand{\tableofcontents}{{\hypersetup{linkcolor=cInk}\bqdOrigToc}}
 
-% 3. 封面：純排版、單一細線分隔，零色塊與裝飾框
+% 4. 封面：零重複、零色塊、零底線、光學中心、底部水平三欄資訊列
 \renewcommand{\makecover}[2][1]{%
   \date{}%
   \begin{titlepage}%
     \thispagestyle{empty}%
     \setlength{\parindent}{0pt}%
-    % 頂列：專案名稱（左）與版次（右）＋單條細線
-    {\sffamily\small\color{bqdMuted}\bqdDocOrg}%
-    \hfill
-    \ifx\bqdDocVersion\empty\else
-      {\sffamily\small\color{bqdMuted}v\bqdDocVersion}%
+    % 頂列：僅放系統名稱一次（無底線、不重複版次）
+    \ifx\bqdDocOrg\empty\else
+      {\sffamily\small\color{bqdMuted}\bqdDocOrg\par}%
     \fi
-    \par\vspace{0.5em}%
-    {\color{cSlate}\rule{\linewidth}{0.5pt}\par}%
-    \vspace*{5.2cm}%
+    \vspace*{4.0cm}%
     % 類別：純文字，無底色膠囊
     \ifx\bqdDocKind\empty\else
-      {\sffamily\normalsize\color{bqdMuted}\bqdDocKind\par}%
-      \vspace{1.0em}%
+      {\sffamily\small\color{bqdMuted}\bqdDocKind\par}%
+      \vspace{0.9em}%
     \fi
-    % 主標題與副標題
-    {\fontsize{26pt}{36pt}\selectfont\sffamily\bfseries\color{cInk}\raggedright #2\par}%
+    % 主標題與副標題（不再重複系統名稱）
+    {\fontsize{28pt}{38pt}\selectfont\sffamily\bfseries\color{cInk}\raggedright #2\par}%
     \ifx\bqdDocSubtitle\empty\else
       \vspace{1.2em}%
       {\fontsize{12pt}{19pt}\selectfont\color{bqdMuted}\raggedright \bqdDocSubtitle\par}%
     \fi
     \vfill%
-    % 底部資訊：細線分隔的乾淨表格，無底色與側邊色條
-    {\color{cSlate}\rule{\linewidth}{0.5pt}\par}%
-    \vspace{0.9em}%
-    {\small\renewcommand{\arraystretch}{1.35}%
-    \begin{tabular}{@{}l@{\hspace{3em}}l@{}}%
-      \ifx\bqdDocAuthor\empty\else{\color{bqdMuted}\bqdCoverAuthor} & {\color{cInk}\bqdDocAuthor} \\\fi%
-      \ifx\bqdDocUpdated\empty\else{\color{bqdMuted}\bqdCoverUpdated} & {\color{cInk}\bqdDocUpdated} \\\fi%
-      \ifx\bqdDocVersion\empty\else{\color{bqdMuted}\bqdCoverVersion} & {\color{cInk}\bqdDocVersion} \\\fi%
-      \ifx\bqdDocStatus\empty\else{\color{bqdMuted}\bqdCoverStatus} & {\color{cInk}\bqdDocStatus} \\\fi%
-    \end{tabular}\par}%
+    % 底部資訊：水平三欄（標籤在上、數值在下），無底線與底色
+    \begin{tabular}{@{}p{0.28\linewidth}p{0.22\linewidth}p{0.22\linewidth}@{}}%
+      {\sffamily\footnotesize\color{bqdMuted}\bqdCoverUpdated} &
+      {\sffamily\footnotesize\color{bqdMuted}\bqdCoverVersion} &
+      {\sffamily\footnotesize\color{bqdMuted}\bqdCoverStatus} \\[4pt]
+      {\sffamily\normalsize\color{cInk}\bqdDocUpdated} &
+      {\sffamily\normalsize\color{cInk}\bqdDocVersion} &
+      {\sffamily\normalsize\color{cInk}\bqdDocStatus} \\
+    \end{tabular}\par%
   \end{titlepage}%
   \pagestyle{plain}%
   \setcounter{tocdepth}{#1}%

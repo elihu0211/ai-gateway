@@ -151,12 +151,12 @@ Masking logs is not a defence: the filter built into LiteLLM knows the pattern o
 
 | Limits | Default | Setting |
 | :--- | :--- | :--- |
-| Requests the gateway handles at a time | 64, and 64 more waiting with their body unread | `GATEWAY_MAX_REQUESTS` |
+| Requests the gateway handles at a time | 128, and 128 more waiting with their body unread | `GATEWAY_MAX_REQUESTS` |
 | Request body / uploaded document | 32 MB / 50 MB | `OCR_MAX_BODY_MB`, `DOCUMENTS_MAX_MB` |
-| All request bodies of one service together | 2 GB, then 429 | `OCR_BODY_BUDGET_MB`, `REDACT_BODY_BUDGET_MB` |
+| All request bodies of one service together | OCR 4 GB, de-identification 2 GB, then 429 | `OCR_BODY_BUDGET_MB`, `REDACT_BODY_BUDGET_MB` |
 | Image | 50 megapixels | `OCR_MAX_MEGAPIXELS`, `REDACT_MAX_MEGAPIXELS` |
 | Pages of a PDF | OCR 200, de-identification 20 | `DOCUMENTS_MAX_PAGES`, `REDACT_MAX_PAGES` |
-| Waiting jobs | fast 64, dual 32, full 16 | `OCR_QUEUE_FAST` and so on |
+| Waiting jobs | fast 128, dual 64, full 32 | `OCR_QUEUE_FAST` and so on |
 | Unfinished documents | 20 per caller, 100 in total | `DOCUMENTS_MAX_ACTIVE_JOBS`, `DOCUMENTS_MAX_QUEUED_JOBS` |
 | Time of one job | OCR 300 s, de-identification 900 s | `OCR_JOB_TIMEOUT`, `REDACT_JOB_TIMEOUT` |
 | Memory of one worker process | fast and de-identification 4 GB, dual 5 GB, the full model 14 GB | `OCR_FAST_MAX_MEMORY_MB` and so on |

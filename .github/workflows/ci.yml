@@ -89,6 +89,8 @@ jobs:
           exit 1
       - name: setup.sh
         run: scripts/setup.sh
+      - name: A caller who disconnects ends the call to the service
+        run: python3 -m unittest -v tests/test_gateway_disconnect.py
       - name: launchd services
         run: scripts/service.sh install
       - name: Health and smoke tests
@@ -195,6 +197,12 @@ jobs:
           [ "$(db "select count(*) from \"LiteLLM_SpendLogs\" row where row::text like '%cannot decode%'")" = 0 ]
       - name: Backup
         run: scripts/backup.sh
+      - name: The monitor finds nothing wrong
+        run: |
+          key="$(scripts/documents-key.sh new ci-monitor)"
+          echo "::add-mask::$key"
+          security add-generic-password -a "$USER" -s MONITOR_API_KEY -w "$key"
+          MONITOR_MIN_FREE_GB=1 scripts/monitor.sh
       - name: Logs
         if: failure()
         run: |

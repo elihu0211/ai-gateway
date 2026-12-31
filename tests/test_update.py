@@ -225,6 +225,15 @@ class Release(Checkout):
         self.assertRegex(self.result(), rf"^failed \d{{4}}-\d\d-\d\d .*{reason}")
         self.assertIn(reason, output)
 
+    def test_a_run_by_hand_takes_only_what_was_signed_unless_told_otherwise(self):
+        signed = self.release()
+        self.tag("v1.0.0")
+        later = self.release("later")
+        code, output = self.update(runs("success"))
+        self.assertEqual((code, self.head()), (0, signed), output)
+        code, output = self.update(runs("success"), "--main")
+        self.assertEqual((code, self.head()), (0, later), output)
+
     def test_deploys_the_signed_tag_and_not_what_came_after_it(self):
         new = self.release()
         self.tag("v1.0.0")
@@ -294,7 +303,7 @@ class Release(Checkout):
 
     def test_refuses_a_release_that_does_not_descend_from_the_running_commit(self):
         self.release()
-        self.update(runs("success"))
+        self.update(runs("success"), "--main")
         self.git(self.author, "checkout", "-q", "--detach", self.old)
         self.write(self.author / "side", "x\n")
         self.git(self.author, "add", "-A")
@@ -396,7 +405,7 @@ class Release(Checkout):
         self.refused("rolled back to")
         (self.author / "broken").unlink()
         fixed = self.commit(self.author, "fixed")
-        self.assertEqual(self.update(runs("success"))[0], 0)
+        self.assertEqual(self.update(runs("success"), "--main")[0], 0)
         code, output = self.nightly(runs("success"))
         self.assertEqual((code, self.head()), (0, fixed), output)
 

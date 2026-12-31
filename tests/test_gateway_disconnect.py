@@ -1,0 +1,124 @@
+"""A caller who goes away stops the work: the gateway ends its call to the service, which then drops the queued job.
+
+The pinned LiteLLM with gateway/config.yaml and the startup hooks of gateway/run.sh, without a database, in front of a
+stand-in service that never answers by itself. It needs gateway/.venv (scripts/setup.sh), and is skipped without it.
+"""
+import base64
+import json
+import os
+import select
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+LITELLM = ROOT / "gateway/.venv/bin/litellm"
+KEY = "sk-disconnect-test"
+IMAGE = "data:image/png;base64," + base64.b64encode((ROOT / "samples/hello.png").read_bytes()).decode()
+
+
+class Stub(BaseHTTPRequestHandler):
+    """Holds every POST until its caller closes the connection, and says that it did."""
+
+    arrived = threading.Semaphore(0)
+    closed = threading.Semaphore(0)
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("content-length", 0)))
+        type(self).arrived.release()
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if select.select([self.connection], [], [], 0.1)[0] and not self.connection.recv(1, socket.MSG_PEEK):
+                type(self).closed.release()
+                break
+        self.close_connection = True
+
+    def log_message(self, format, *args):
+        pass
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+@unittest.skipUnless(LITELLM.exists(), "the gateway is not installed (scripts/setup.sh)")
+class Disconnect(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        stub = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
+        stub.daemon_threads = True
+        threading.Thread(target=stub.serve_forever, daemon=True).start()
+        cls.addClassCleanup(stub.server_close)
+        cls.addClassCleanup(stub.shutdown)
+        base = f"http://127.0.0.1:{stub.server_port}/v1"
+
+        config = Path(folder.name) / "gateway.yaml"
+        config.write_text("".join(  # no database, and the limits of a new key that gateway/run.sh puts in
+            line for line in (ROOT / "gateway/config.yaml").read_text().splitlines(keepends=True)
+            if not line.lstrip().startswith(("database_", "maximum_spend_logs", "max_parallel_requests: KEY_",
+                                             "rpm_limit: KEY_"))))
+        cls.port = free_port()
+        env = {
+            "PATH": os.environ["PATH"], "HOME": folder.name, "LITELLM_MODE": "PRODUCTION",
+            "LITELLM_MASTER_KEY": KEY, "GATEWAY_MAX_REQUESTS": "8", "LITELLM_LOCAL_MODEL_COST_MAP": "True",
+            "LITELLM_TELEMETRY_DISABLED": "true", "OCR_DOCUMENTS_URL": f"{base}/documents",
+            "PYTHONPATH": f"{ROOT / 'gateway'}:{ROOT / 'lib'}",
+            "LITELLM_WORKER_STARTUP_HOOKS": "hide_internals:install,record_caller:install,api_contract:install",
+        }
+        for service in ("OCR", "REDACT", "MLX_OCR"):
+            env[f"{service}_API_BASE"], env[f"{service}_REQUEST_TIMEOUT"] = base, "60"
+        cls.log = Path(folder.name) / "gateway.log"
+        with cls.log.open("wb") as log:
+            gateway = subprocess.Popen([LITELLM, "--config", config, "--host", "127.0.0.1", "--port", str(cls.port)],
+                                       env=env, cwd=folder.name, stdout=log, stderr=subprocess.STDOUT)
+        cls.addClassCleanup(gateway.wait, 30)
+        cls.addClassCleanup(gateway.terminate)
+        deadline = time.monotonic() + 120
+        while True:
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{cls.port}/health/liveliness", timeout=2).close()
+                return
+            except OSError:
+                if gateway.poll() is not None or time.monotonic() > deadline:
+                    raise AssertionError("the gateway did not start:\n" + cls.log.read_text()[-4000:]) from None
+                time.sleep(0.5)
+
+    def abandon(self, path, body):
+        """Send a request, and hang up once the service has it."""
+        data = json.dumps(body).encode()
+        caller = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+        try:
+            caller.sendall((f"POST {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {KEY}\r\n"
+                            f"Content-Type: application/json\r\nContent-Length: {len(data)}\r\n\r\n").encode() + data)
+            self.assertTrue(Stub.arrived.acquire(timeout=20), "the request did not reach the service:\n"
+                            + self.log.read_text()[-4000:])
+        finally:
+            caller.close()
+        self.assertTrue(Stub.closed.acquire(timeout=10), f"{path}: the gateway went on waiting for the service")
+
+    def test_a_chat_call(self):
+        for model in ("pp-ocr", "redact", "paddleocr-vl"):
+            with self.subTest(model):
+                self.abandon("/v1/chat/completions", {"model": model, "messages": [
+                    {"role": "user", "content": [{"type": "image_url", "image_url": {"url": IMAGE}}]}]})
+
+    def test_a_streamed_chat_call(self):
+        self.abandon("/v1/chat/completions", {"model": "pp-ocr", "stream": True, "messages": [
+            {"role": "user", "content": [{"type": "image_url", "image_url": {"url": IMAGE}}]}]})
+
+    def test_an_ocr_call(self):
+        self.abandon("/v1/ocr", {"model": "pp-ocr", "document": {"type": "image_url", "image_url": IMAGE}})
+
+
+if __name__ == "__main__":
+    unittest.main()

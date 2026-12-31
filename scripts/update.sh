@@ -1,9 +1,11 @@
 #!/bin/bash
 # Deploy with git as the source of truth: pull a commit whose CI passed, back up, apply, check, and
 # roll back on failure.
-# Usage: scripts/update.sh             the newest commit of the branch; run by a person on the server
+# Usage: scripts/update.sh             run by a person on the server: the newest signed release where allowed_signers
+#                                      names who may sign one, else the newest commit of the branch
 #        scripts/update.sh --release   the newest version tag (v1.2.3), only if someone trusted signed it;
 #                                      what the `update` launchd job runs (AUTO_UPDATE in settings.env)
+#        scripts/update.sh --main      the newest commit of the branch, signed or not: past the release's quality gate
 source "$(dirname "$0")/env.sh"
 
 # Who may sign a release, in ssh-keygen's allowed signers format. The list stays out of the repository:
@@ -110,9 +112,11 @@ apply() {
 main() {
   local release=""
   case "$*" in
-  "") ;;
+  # a server that knows who signs releases takes only what was signed, so that no hand-run update passes them by
+  "") [ ! -s "$SIGNERS" ] || release=yes ;;
   --release) release=yes ;;
-  *) die "usage: scripts/update.sh [--release]" ;;
+  --main) ;;
+  *) die "usage: scripts/update.sh [--release | --main]" ;;
   esac
   cd "$ROOT"
   take_lock

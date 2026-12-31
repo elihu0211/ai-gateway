@@ -1,5 +1,5 @@
 #!/bin/bash
-# launchd services: one per model service, the gateway, the daily backup and, when asked for, WireGuard.
+# launchd services: one per model service, the gateway, the daily backup and, when asked for, the monitor and WireGuard.
 # Usage: scripts/service.sh install | uninstall [--documents] | restart | status
 #   --documents also deletes the uploads and results of the documents API, which nothing expires any more
 source "$(dirname "$0")/env.sh"
@@ -14,6 +14,8 @@ long_running="$(services) gateway"
 # the daily jobs; the update to the newest signed release only when settings.env asks for it
 scheduled=backup
 [ "$AUTO_UPDATE" != true ] || scheduled="backup update"
+# looking is of use only when somebody is told: see scripts/monitor.sh
+! kc_has HEARTBEAT_URL || scheduled="$scheduled monitor"
 
 plist() { echo "$AGENT_DIR/$PREFIX.$1.plist"; }
 installed() {
@@ -24,16 +26,20 @@ installed() {
 }
 
 write_plist() {
-  local name="$1" script extra arguments="" hour=""
+  local name="$1" script extra arguments="" hour="" seconds=""
   case "$name" in
   backup) script=scripts/backup.sh hour=3 ;;
   update) script=scripts/update.sh hour=4 arguments="<string>--release</string>" ;;
+  monitor) script=scripts/monitor.sh seconds=$((MONITOR_MINUTES * 60)) ;;
   gateway) script=gateway/run.sh ;;
   wireguard) script=scripts/wireguard.sh ;;
   *) script="services/$name/run.sh" ;;
   esac
   if [ -n "$hour" ]; then
     extra="<key>StartCalendarInterval</key><dict><key>Hour</key><integer>$hour</integer><key>Minute</key><integer>30</integer></dict>"
+  elif [ -n "$seconds" ]; then
+    # not at load: the services are still loading their models then
+    extra="<key>StartInterval</key><integer>$seconds</integer>"
   else
     # Interactive: without it launchd throttles the CPU and I/O of a job. The default limit of
     # 256 open files is too low for a server.

@@ -84,7 +84,7 @@ SIKADEER_FULL_MODEL_DIR=/tmp/sikadeer-tiny OCR_QUEUE_FULL=2 services/ocr/run.sh
 | :--- | :--- |
 | `lint` | 每種觸發都跑：shellcheck、ruff（語法與 pyflakes）、actionlint |
 | `test` | PR 不跑，在 macOS 上：`scripts/test.sh`，四組 `unittest`：排隊、仲裁、部署腳本；走 HTTP 的文件 API；去識別化；MLX OCR |
-| `install` | PR 不跑，在 macOS 上：在乾淨的 Mac 上照部署步驟安裝、裝成 launchd 服務、冒煙測試、讓 `update` 工作部署一個測試用的已簽署版本、用虛擬金鑰呼叫聊天與文件 API、備份、移除 |
+| `install` | PR 不跑，在 macOS 上：在乾淨的 Mac 上照部署步驟安裝、裝成 launchd 服務、冒煙測試、讓 `update` 工作部署一個測試用的已簽署版本、用虛擬金鑰呼叫聊天與文件 API、呼叫端斷線時閘道停止等待（`tests/test_gateway_disconnect.py`）、備份、跑一次 `monitor.sh`、移除 |
 | `ci` | 該跑的工作都成功才成功：三項都要，PR 上則是只有 `lint`。`update.sh` 只認這一項，而且是看 `main` 上的提交，那裡三項都跑過 |
 
 ### 在自己的 Mac 上測

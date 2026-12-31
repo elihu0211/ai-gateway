@@ -68,6 +68,17 @@ class MlxOcrServiceTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["choices"][0]["message"]["content"], "臺北市政府")
 
+    def test_a_caller_who_left_while_waiting_is_not_read_for(self) -> None:
+        async def gone(_request: object) -> bool:
+            return True
+
+        with mock.patch.object(worker, "weights_present", return_value=True), mock.patch.object(
+            worker, "_run_mlx", return_value=("臺北市政府", False)
+        ) as read, mock.patch("starlette.requests.Request.is_disconnected", gone):
+            resp = self.client.post("/v1/ocr", json={"document": {"type": "image_url", "image_url": _png_data_uri()}})
+        self.assertEqual(resp.status_code, 499)
+        read.assert_not_called()
+
     def test_a_stream_is_the_answer_as_events(self) -> None:
         asked = {"model": "paddleocr-vl", "stream": True,
                  "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": _png_data_uri()}}]}]}

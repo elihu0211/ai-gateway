@@ -20,6 +20,7 @@ from aigw.images import FORMATS, PILLOW_NAMES
 from aigw.memory import MB, memory_pressure_level
 from aigw.queueing import (
     PRIORITY_NORMAL,
+    Abandoned,
     Bodies,
     FairLock,
     Lane,
@@ -86,6 +87,11 @@ def rejected(_: Request, error: Rejected) -> JSONResponse:
 @app.exception_handler(Overloaded)
 def overloaded(_: Request, error: Overloaded) -> JSONResponse:
     return error_response(429, str(error), {"Retry-After": str(error.retry_after)})
+
+
+@app.exception_handler(Abandoned)
+def abandoned(_: Request, __: Abandoned) -> JSONResponse:
+    return error_response(499, "client closed the request")
 
 
 @app.exception_handler(Exception)
@@ -226,6 +232,7 @@ async def _infer(
     task: str,
     max_tokens: int | None,
     *,
+    request: Request,
     tenant: str = "default",
     priority: int = PRIORITY_NORMAL,
 ) -> tuple[str, bool, float]:
@@ -234,6 +241,8 @@ async def _infer(
     with lane.admit():
         started = time.perf_counter()
         async with _gpu_lock.hold(tenant=tenant, priority=priority, max_wait=settings.mlx_ocr_queue_max_wait):
+            if await request.is_disconnected():  # gave up while waiting: the GPU is for the next one
+                raise Abandoned
             text, cut = await asyncio.to_thread(_run_mlx, image, model_name, prompt_text, limit)
         elapsed = time.perf_counter() - started
         lane.record(elapsed)
@@ -257,6 +266,7 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
         name,
         body.task,
         body.max_tokens,
+        request=request,
         tenant=tenant_from_headers(request.headers),
         priority=priority_from_headers(request.headers),
     )
@@ -292,6 +302,7 @@ async def ocr_endpoint(request: Request) -> JSONResponse:
         name,
         body.task,
         body.max_tokens,
+        request=request,
         tenant=tenant_from_headers(request.headers),
         priority=priority_from_headers(request.headers),
     )

@@ -173,9 +173,10 @@ flowchart TB
       S["one per service<br/>ocr, redact, mlx-ocr"]
       B["backup<br/>daily 03:30"]
       U["update, optional<br/>daily 04:30"]
+      M["monitor, optional<br/>every 15 minutes"]
     end
     DB[("PostgreSQL<br/>brew services")]
-    K["Login Keychain<br/>four secrets"]
+    K["Login Keychain<br/>secrets"]
     F["models/, logs/, backups/"]
     H["GPU (Metal)<br/>Neural Engine"]
   end
@@ -188,6 +189,7 @@ flowchart TB
   G --> S
   G --> DB
   B --> DB
+  M -->|"success or failure"| HB["External heartbeat"]
   G --> K
   S --> F
   S --> H
@@ -251,7 +253,7 @@ Why the OCR pipeline is split this way is in the [dual-read architecture](../../
 - **Three pools.** Quick work, dual reads and the full model queue separately, so slow decoding does not hold up printed pages. If `full` is busy or its process dies, `hybrid-ocr` returns the dual read with its marks instead of an error.
 - **One process per worker.** A crash, a hang (`OCR_JOB_TIMEOUT`) or too much memory takes down one job; that process is replaced and the HTTP service keeps answering. A process that cannot load its models at its start is replaced too, up to twice and one at a time.
 - **Megabytes have limits too.** Queues count jobs, but a 1.9 KB PDF can take a process to 700 MB, and 119 waiting requests may be 32 MB each. So the service reads the memory of a working process 10 times a second and replaces one that goes over its limit, and it sets memory aside for a body before reading it. It reads `phys_footprint`, which counts GPU memory; the resident size does not. `RLIMIT_AS` stopped only one of the two kinds of PDF tried (checked 2026-12).
-- **No work for callers who left.** A job whose caller disconnected while waiting is dropped unrun.
+- **No work for callers who left.** When a caller disconnects, the gateway ends its call to the service (`cancel_on_disconnect`), and the service drops the job if it is still queued. A page being read is read to the end.
 - **Merging.** Disputed lines that are waiting together go to the decoder in one call, up to `OCR_BATCH_LINES`; crops of the same size share a batch.
 - **No cooldown.** LiteLLM normally pauses a backend that failed. Each model here has a single backend, so a pause would reject everything.
 
@@ -453,7 +455,7 @@ To add a stage: write a class in `stages/` and put it in `STAGES`. To add an ope
 
 `scripts/setup.sh` builds the library through `scripts/build-native.sh`, which writes the SHA-256 of the sources into it. There is no second implementation: without the library, or with one of other sources, the OCR service does not start and says which script to run, and `setup.sh` fails, so that `update.sh` goes back to the old version. `/health` names the build and the operations (`native`).
 
-For concurrent multi-project traffic, `WorkerPool` schedules jobs with per-tenant Deficit Round Robin (DRR) keyed by `tenant_from_headers()` (`X-Project-Id` > `X-Tenant-Id` > `X-LiteLLM-User-Id` > `X-Forwarded-User` > hashed `Authorization` > `"default"`), while async PDF `PoolReader` jobs use `doc:<id>` so large PDFs interleave page by page instead of starving single-page requests. `Lane.admit()` checks `kern.memorystatus_vm_pressure_level` via `libSystem.sysctlbyname` and sheds load with `Overloaded` at critical pressure to protect unified memory from swap thrashing.
+`WorkerPool` schedules jobs with per-tenant Deficit Round Robin (DRR) keyed by `tenant_from_headers()` (`X-Project-Id` > `X-Tenant-Id` > `X-LiteLLM-User-Id` > `X-Forwarded-User` > hashed `Authorization` > `"default"`), while async PDF `PoolReader` jobs use `doc:<id>` so large PDFs interleave page by page instead of starving single-page requests. The gateway passes neither these headers nor the caller's identity on to the services, so synchronous requests through it are all one tenant at one priority; the round robin only tells apart programs that call a service on this machine directly. `Lane.admit()` checks `kern.memorystatus_vm_pressure_level` via `libSystem.sysctlbyname` and sheds load with `Overloaded` at critical pressure to protect unified memory from swap thrashing.
 
 For mixed workloads, `auto-ocr` uses a two-stage router (`services/ocr/src/pipeline/router.py` and `worker.py`): a pre-check of `blurry_fax` sends the page straight to `paddleocr-vl` on `:8004`, and `lines` is then empty. Other pages run `pp-ocr` first and escalate on `low_quality`, `blurry_fax`, `vertical_layout` or `low_line_confidence` (lines below 0.50 hold a tenth of the page's characters or more). A low median confidence over the page is no reason by itself: on the public MDPBench pages, the 10 that were sent on only for a median below 0.88 had a character error rate of 8.8 % from the model and 6.6 % from `pp-ocr`; with the LaTeX marks taken off the answer key and both readings before comparing, 2.6 % and 4.1 %, but the marks are in the text the model returns (M4 Pro, 2026-12). The share of vertical lines is taken on the page turned upright, so level writing on a page photographed on its side does not count. The VLM is sent the page the pipeline reads (upright, RGB, 8 bits, transparency laid on paper, faint or dark levels spread), not the file that came in. A successful escalation replaces the page `text` with the VLM output; a post-pass escalation keeps the `pp-ocr` line boxes. The `warnings` of `document.v1` say that the model wrote a page (`vision_model_text`), or that a page was meant for the model and got no answer from it (`vision_model_failed`). If `:8004` is down, too busy or too slow (120 seconds), its answer is empty, or it is cut off at `MLX_OCR_MAX_TOKENS`, the `pp-ocr` result is returned; a stored document keeps that reading and does not ask again. A watermark is not looked for: its grey levels cannot be told from grey paper, shadows or creases, so a page with one is escalated like any other, by its quality and its reading.
 

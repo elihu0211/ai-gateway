@@ -131,7 +131,7 @@ gh run rerun <執行編號> --failed
 
 Dependabot 的 PR 通過 `ci` 與 CodeQL 後由 [`automerge.yml`](../../.github/workflows/automerge.yml) 自動 squash 合併，並在 `main` 上再跑一次 `ci`。分支上有別人推的提交時不自動合併。更新 GitHub Actions 的 PR 例外：工作流內建的權杖不能合併工作流的改動，要在 repo 的 Actions secrets 放 `AUTOMERGE_TOKEN`（fine-grained，只給這個 repo 的 Contents、Pull requests、Workflows 讀寫），沒放就停在該 PR 上等人合併。合併了服務的 `uv.lock` 之後，下次發版要先量[品質關卡](operations.md#品質關卡)。
 
-CI 本身不需要任何密鑰，因此用 `SKIP_GATED_MODELS=1` 略過需要授權下載的兩個 SikaDeer 模型，以及 MLX OCR 的權重（這個開關只給 CI），`hybrid-ocr`、`sikadeer-ocr`、`paddleocr-vl`、`uzhi-ocr` 與會呼叫它們的 `auto-ocr` 要在自己的機器上驗。另有 CodeQL 掃描程式與工作流，Dependabot 每週為相依與 Actions 開 PR（新版要滿一週才提議）。
+CI 本身不需要任何密鑰，因此用 `SKIP_GATED_MODELS=1` 略過需要授權下載的兩個 SikaDeer 模型，以及 MLX OCR 的權重（這個開關只給 CI），`hybrid-ocr`、`sikadeer-ocr`、`paddleocr-vl` 與會呼叫它們的 `auto-ocr` 要在自己的機器上驗。另有 CodeQL 掃描程式與工作流，Dependabot 每週為相依與 Actions 開 PR（新版要滿一週才提議）。
 
 不在伺服器上安裝 self-hosted runner：公開倉庫的 PR 能讓它執行任意程式（[GitHub 安全指引](https://docs.github.com/en/actions/reference/security/secure-use)）。部署因此是伺服器自己拉取。
 
@@ -180,7 +180,7 @@ scripts/backup.sh && scripts/setup.sh
 
 ## 升級 OCR 模型
 
-函式庫版本是 `services/ocr/pyproject.toml` 裡兩個 `rev`；OCR 服務模型的權重版本和雜湊在 `services/ocr/fetch.sh`（完整版的 `full_rev` 與它的 `SHA256SUMS` 的雜湊）。`services/mlx-ocr/fetch.sh` 下載 PaddleOCR-VL 與 Uzhi-OCR，固定 revision 並核對雜湊。完整版權重 repo 的 `barbet/` 含載入時會執行的程式，換版前先看差異。改完重產鎖檔：
+函式庫版本是 `services/ocr/pyproject.toml` 裡兩個 `rev`；OCR 服務模型的權重版本和雜湊在 `services/ocr/fetch.sh`（完整版的 `full_rev` 與它的 `SHA256SUMS` 的雜湊）。`services/mlx-ocr/fetch.sh` 下載 PaddleOCR-VL，固定 revision 並核對雜湊。完整版權重 repo 的 `barbet/` 含載入時會執行的程式，換版前先看差異。改完重產鎖檔：
 
 ```bash
 uv lock --project services/ocr
@@ -199,7 +199,7 @@ OCR 服務的引擎：
 3. 在 `gateway/config.yaml` 的 `model_list` 加一筆。
 4. 更新 [API](api.md) 與[模型怎麼選](ocr-models.md)。
 
-`paddleocr-vl` 與 `uzhi-ocr` 在 `services/mlx-ocr/`，照[新增服務](#新增服務)改那個資料夾，不要加進 OCR 服務的 `MODELS`。
+`paddleocr-vl` 在 `services/mlx-ocr/`，照[新增服務](#新增服務)改那個資料夾，不要加進 OCR 服務的 `MODELS`。
 
 ## 新增服務
 

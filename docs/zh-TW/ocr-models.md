@@ -10,11 +10,10 @@
 | `apple-vision` | Apple Vision（macOS 26+ 另附原生 Swift `RecognizeDocumentsRequest` 輔助程式 `services/ocr/vision-docs-native`，支援結構化段落、清單、表格與條碼） | 印刷頁；執行時不用下載的模型 | 直書與手寫讀得差 |
 | `auto-ocr` | 先看頁面是否模糊傳真；否則先跑 `pp-ocr`，再依品質、直書或低信心行的字數比例決定是否改送 `paddleocr-vl` | 難度不一的頁面，想先走快路徑 | 只做 `text`；升級後整頁文字由 VLM 改寫，前檢升級時 `lines` 是空的；`:8004` 不通、太忙、沒回字或回答被截斷時退回 `pp-ocr` |
 | `paddleocr-vl` | `mlx-community/PaddleOCR-VL-1.8-bf16`（Apple Silicon 原生 MLX BF16，獨立服務 `:8004`） | 複雜表格、跨欄排版 | VLM 自回歸較慢，會生成整頁文字；重要數字與 `hybrid-ocr` 交叉覆核。只收單張影像，不拆 PDF；大圖縮到約 2.8 百萬像素再讀 |
-| `uzhi-ocr` | `Uzhi-AI/Uzhi-OCR-Luma-3.1`（0.85B `qwen3_5`，Apache 2.0，Apple Silicon MLX `:8004`） | 高密度表格、公式與印章干擾文件 | 會生成整頁文字。預設順序要等台灣繁中 `golden.py` 實測後再定。只收單張影像，不拆 PDF |
 
 整頁文件本身有文字層時，直接取字，不要送 OCR。
 
-視覺語言模型（`paddleocr-vl`、`uzhi-ocr`）偶爾會不斷重複同一段。服務邊生成邊檢查：重複到失控回 `422`，超過 `MLX_OCR_JOB_TIMEOUT` 回 `408`，都不回傳半篇文字；呼叫端離開就停止生成。`auto-ocr` 收到這些錯誤會退回 `pp-ocr`。兩個模型第一次使用才載入、之後常駐，合計約 4 GB，生成時峰值約 5.3 GB（M4 Pro，查證於 2026-12）。
+視覺語言模型（`paddleocr-vl`）偶爾會不斷重複同一段。服務邊生成邊檢查：重複到失控回 `422`，超過 `MLX_OCR_JOB_TIMEOUT` 回 `408`，都不回傳半篇文字；呼叫端離開就停止生成。`auto-ocr` 收到這些錯誤會退回 `pp-ocr`。兩個模型第一次使用才載入、之後常駐，合計約 4 GB，生成時峰值約 5.3 GB（M4 Pro，查證於 2026-12）。
 
 ## `task`
 
@@ -24,7 +23,7 @@
 | `markdown`、`json` | 雙讀的行＋版面與表格 | 單讀的行＋版面與表格 | 完整版讀整頁 |
 | `kv` | 完整版讀整頁 | 回 400 | 完整版讀整頁 |
 
-`apple-vision` 預設做 `text`；macOS 26+ 且已編譯 `vision-docs-native` 時，Chat Completions 的 `markdown` 與 `json` 直接走原生 `RecognizeDocumentsRequest` 輸出段落、清單、表格與條碼。文件 API 仍只接受 `apple-vision` 的 `text`。`auto-ocr`、`paddleocr-vl` 與 `uzhi-ocr` 只做 `text`（MLX 的兩個模型只能經 Chat Completions 使用，文件 API 不提供）。
+`apple-vision` 預設做 `text`；macOS 26+ 且已編譯 `vision-docs-native` 時，Chat Completions 的 `markdown` 與 `json` 直接走原生 `RecognizeDocumentsRequest` 輸出段落、清單、表格與條碼。文件 API 仍只接受 `apple-vision` 的 `text`。`auto-ocr`、`paddleocr-vl` 只做 `text`（MLX 的兩個模型只能經 Chat Completions 使用，文件 API 不提供）。
 
 `sikadeer-ocr` 照[官方教學](https://github.com/OpenFormosa/sikadeer-ocr/blob/main/docs/tutorials/02-read.md)選（查證於 2026-12）：照片、筆記、單據用 `text`，印刷文件與書頁用 `markdown`。一行字的高度最好有 30 像素以上，長邊會縮到 1280 像素，所以整頁小字先裁出要讀的區域。不給 `task` 時是 `text`。
 
@@ -90,11 +89,11 @@
 | `hybrid-ocr` 中文為主的爭議行 | 會，但只看那一行，而且只用來確認：與 PP-OCRv6 的讀法相同才免標記，它寫的字不會進入結果 |
 | `hybrid-ocr` 編號、數字為主的爭議行 | 不會，保留標記交給人 |
 | `sikadeer-ocr`、`kv` | 會 |
-| `paddleocr-vl`、`uzhi-ocr` | 會，整頁由模型生成 |
+| `paddleocr-vl` | 會，整頁由模型生成 |
 | `auto-ocr` 走 `pp-ocr` 的頁 | 不會 |
 | `auto-ocr` 升級到 `paddleocr-vl` 的頁 | 會，整頁由模型生成；`document.v1` 的 `warnings` 有 `vision_model_text` |
 
-完全不准生成時，把 `services/ocr/config/ocr_config.yaml` 的 `full.escalate` 設為 `false`：爭議行保留標記交給人看。這只約束 `hybrid-ocr` 的第三讀；`sikadeer-ocr`、`kv`、`paddleocr-vl`、`uzhi-ocr` 與升級後的 `auto-ocr` 仍會生成。
+完全不准生成時，把 `services/ocr/config/ocr_config.yaml` 的 `full.escalate` 設為 `false`：爭議行保留標記交給人看。這只約束 `hybrid-ocr` 的第三讀；`sikadeer-ocr`、`kv`、`paddleocr-vl` 與升級後的 `auto-ocr` 仍會生成。
 
 ## 限制
 

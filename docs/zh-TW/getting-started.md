@@ -1,6 +1,6 @@
 # 快速上手
 
-在自己的 Apple Silicon Mac 上，用本倉庫的 OCR 服務與範例影像送出第一個請求，並在管理介面建一把 API 金鑰。範例用 `apple-vision`；`setup.sh` 會下載全部模型（OCR 服務約 2.7 GB，兩個 MLX 倉庫合計約 4.9 GB），並核對 OCR 服務模型的雜湊。要裝成長期運行的機器見[伺服器部署](deploy-server.md)。
+在自己的 Apple Silicon Mac 上，用本倉庫的 OCR 服務與範例影像送出第一個請求，並在管理介面建一把 API 金鑰。範例用 `apple-vision`；`setup.sh` 會下載全部模型（OCR 服務約 2.7 GB，MLX 權重約 1.8 GB），並核對 OCR 服務模型的雜湊。要裝成長期運行的機器見[伺服器部署](deploy-server.md)。
 
 需要 [Homebrew](https://brew.sh/)、Hugging Face 帳號與三個終端機分頁。
 
@@ -42,7 +42,7 @@ cd ~/macos-ai-gateway && services/ocr/run.sh
 cd ~/macos-ai-gateway && gateway/run.sh
 ```
 
-紀錄會列出 `gateway/config.yaml` 裡的模型：`apple-vision`、`pp-ocr`、`auto-ocr`、`sikadeer-ocr`、`hybrid-ocr`、`redact`、`paddleocr-vl`、`uzhi-ocr`。在第三個分頁確認：
+紀錄會列出 `gateway/config.yaml` 裡的模型：`apple-vision`、`pp-ocr`、`auto-ocr`、`sikadeer-ocr`、`hybrid-ocr`、`redact`、`paddleocr-vl`。在第三個分頁確認：
 
 ```bash
 curl -s http://127.0.0.1:4000/health/readiness

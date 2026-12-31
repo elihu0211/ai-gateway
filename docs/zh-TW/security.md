@@ -245,13 +245,13 @@ LiteLLM 有兩個環境變數會讓內容開始被記錄，所以 `settings.env`
 | 有框線的表格 | 上面兩個，搭配 `markdown` 或 `json` |
 | 沒有下載模型、只要印刷字 | `apple-vision`；直書讀不到 |
 | 難度不一、可接受整頁被改寫 | `auto-ocr`：先走 `pp-ocr`，難讀的頁改送 `paddleocr-vl` |
-| 直接用視覺語言模型 | `paddleocr-vl` 或 `uzhi-ocr`：會生成整頁文字 |
+| 直接用視覺語言模型 | `paddleocr-vl`：會生成整頁文字 |
 
 各版面的錯誤率見 [OCR 實測](ocr-evaluation.md)，模型跑在 CPU 或 GPU 見[架構](architecture.md)。
 
 - 分欄頁面的 `text` 逐欄讀，判斷方式與限制見 [API 參考](api.md#閱讀順序)。`markdown` 與 `json` 依版面區塊排序，但分欄頁沒有量過。
 - 現有的錯誤率來自合成頁與公開文件，**沒有量過真實掃描件**。
-- `paddleocr-vl` 與 `uzhi-ocr` 是 MLX 上的視覺語言模型，會生成整頁文字。本倉庫沒有它們的繁體中文錯誤率。
+- `paddleocr-vl` 是 MLX 上的視覺語言模型，會生成整頁文字。本倉庫沒有它的繁體中文錯誤率。
 
 ### 12. 怎麼防惡意 PDF
 

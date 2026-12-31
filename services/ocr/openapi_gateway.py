@@ -8,7 +8,7 @@ import copy
 import json
 
 OCR_CHAT_OPTIONS = ("task", "banned_chars", "char_boxes", "dewarp")  # worker.ChatRequest 中超出 OpenAI 的欄位
-MLX_MODELS = ("paddleocr-vl", "uzhi-ocr")
+MLX_MODELS = ("paddleocr-vl",)
 SERVER = {"url": "https://{host}", "description": "管理者提供給你的位址",
           "variables": {"host": {"default": "ai.example.com"}}}
 DESCRIPTION = """一個閘道提供 OCR、整份文件處理與去識別化，格式依 OpenAI 的 Chat Completions 與 Standard Webhooks。每個請求都需要虛擬金鑰，以 `Authorization: Bearer <key>` 送出；只有 `/health/liveliness` 不需要。
@@ -84,7 +84,7 @@ def chat_schemas(worker) -> dict:
         "char_boxes": {**flag, "description": "pp-ocr 與 hybrid-ocr：每個字元一個多邊形"},
         "dewarp": {"type": "boolean", "default": True, "description":
                    "pp-ocr 與 hybrid-ocr：false 時，拍照的頁面照原樣讀取，不先攤平"},
-        "max_tokens": {"type": "integer", "description": "僅 paddleocr-vl 與 uzhi-ocr"},
+        "max_tokens": {"type": "integer", "description": "僅 paddleocr-vl"},
         "entities": {**strings, "description": "redact：要抹除的文字種類；省略時全部，[] 表示不抹"},
         "visual": {**strings, "description": "redact：seal、image、red_seal、faces、barcodes"},
         "ocr_model": text("redact：由誰讀頁面", enum=["pp-ocr", "hybrid-ocr", "apple-vision"],

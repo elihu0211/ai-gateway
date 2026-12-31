@@ -46,7 +46,7 @@
 | 400 `image_url must be an inline data:...;base64, URI` | 給了網址 | 改傳 base64 data URI |
 | 400 `cannot decode image` | 檔案損壞；或格式不在該路徑接受的清單裡。文件 API 與 OCR 服務的 Chat Completions 接受 PNG、JPEG、TIFF、WebP、BMP、HEIC。去識別化與 MLX OCR 只接受前五種，錯誤文字寫 `PNG, JPEG, TIFF, WebP or BMP` | HEIC 走去識別化或 MLX OCR 時：`sips -s format jpeg IMG_0001.heic --out IMG_0001.jpg` |
 | 401 | 金鑰錯或過期 | 在管理介面查虛擬金鑰 |
-| 403 `not available for this API key` | 金鑰沒有該模型權限，或 `model` 拼錯 | 改金鑰的模型清單；名稱是 `apple-vision`、`pp-ocr`、`hybrid-ocr`、`sikadeer-ocr`、`auto-ocr`、`paddleocr-vl`、`uzhi-ocr`、`redact` |
+| 403 `not available for this API key` | 金鑰沒有該模型權限，或 `model` 拼錯 | 改金鑰的模型清單；名稱是 `apple-vision`、`pp-ocr`、`hybrid-ocr`、`sikadeer-ocr`、`auto-ocr`、`paddleocr-vl`、`redact` |
 | 400 `Invalid model name passed in` | `model` 拼錯，而金鑰沒有限定模型（含 master key） | 修正名稱 |
 | 上傳的選項沒有作用，也沒有報錯 | 名稱打錯，或那個模型沒有這個選項；`format=document.v1` 的 `warnings` 有 `ignored_<名稱>` | 改名稱 |
 | 415 `not a PDF, PNG, …` | 文件 API 收到其他格式或損壞的檔案 | 轉成支援的格式 |

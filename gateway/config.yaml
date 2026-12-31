@@ -46,13 +46,6 @@ model_list:
       api_base: os.environ/MLX_OCR_API_BASE
       api_key: unused
       timeout: os.environ/MLX_OCR_REQUEST_TIMEOUT
-  # Uzhi-OCR Luma 3.1（0.85B qwen3_5 BF16），執行於 Apple Silicon MLX（services/mlx-ocr）
-  - model_name: uzhi-ocr
-    litellm_params:
-      model: openai/uzhi-ocr
-      api_base: os.environ/MLX_OCR_API_BASE
-      api_key: unused
-      timeout: os.environ/MLX_OCR_REQUEST_TIMEOUT
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
   database_url: os.environ/DATABASE_URL

@@ -99,7 +99,7 @@ OCR 服務與去識別化的每一份 PDF，都在[自己的沙箱行程](securi
 
 ### MLX OCR 服務
 
-Apple Silicon 原生 MLX BF16 VLM 服務（`services/mlx-ocr/`，`paddleocr-vl` 與 `uzhi-ocr`）。
+Apple Silicon 原生 MLX BF16 VLM 服務（`services/mlx-ocr/`，`paddleocr-vl`）。
 
 | 名稱 | 預設值 | 作用 |
 | :--- | :--- | :--- |
@@ -112,7 +112,6 @@ Apple Silicon 原生 MLX BF16 VLM 服務（`services/mlx-ocr/`，`paddleocr-vl` 
 | `MLX_OCR_MAX_MEGAPIXELS` | 50 | 影像像素上限 |
 | `MLX_OCR_MAX_TOKENS` | 2048 | 單頁輸出 token 上限 |
 | `MLX_OCR_MODEL_DIR` | `models/paddleocr-vl-1.8-bf16` | 模型權重目錄 |
-| `MLX_OCR_UZHI_MODEL_DIR` | `models/uzhi-ocr-luma-3.1` | `uzhi-ocr` 模型權重目錄 |
 
 ### 文件 API
 
@@ -162,7 +161,7 @@ Apple Silicon 原生 MLX BF16 VLM 服務（`services/mlx-ocr/`，`paddleocr-vl` 
 | `services/<name>/smoke.py <埠>` | 每個引擎實際推論一次 |
 | `services/redact/evaluate.py` | 量去識別化的[召回率](redact-spec.md#召回率)：`generate` 產生虛構個資的頁面，`score` 逐類計分 |
 | `services/ocr/fetch.sh` | 下載固定版本的 PP-OCRv6、方向、版面、表格、SikaDeer-Flash 與 SikaDeer-OCR 模型並核對雜湊，少一個就失敗；`setup.sh` 會呼叫 |
-| `services/mlx-ocr/fetch.sh` | 下載固定版本的 PaddleOCR-VL 與 Uzhi-OCR 模型並核對雜湊；`setup.sh` 會呼叫 |
+| `services/mlx-ocr/fetch.sh` | 下載固定版本的 PaddleOCR-VL 模型並核對雜湊；`setup.sh` 會呼叫 |
 | `services/ocr/bench.py` | 壓測：`bench.py <模型> <影像>... -c 併發 -n 請求數` |
 | `services/ocr/client.py` | 呼叫範例：`client.py <模型> <影像或 PDF> [task]` |
 
@@ -175,7 +174,7 @@ Apple Silicon 原生 MLX BF16 VLM 服務（`services/mlx-ocr/`，`paddleocr-vl` 
 | 4000 | LiteLLM Proxy 與管理介面 | `GATEWAY_HOST` |
 | 8001 | OCR 服務 | 固定 `127.0.0.1` |
 | 8002 | 去識別化服務 | 固定 `127.0.0.1` |
-| 8004 | MLX OCR 服務（`paddleocr-vl`、`uzhi-ocr`） | 固定 `127.0.0.1` |
+| 8004 | MLX OCR 服務（`paddleocr-vl`） | 固定 `127.0.0.1` |
 | 8443 | 內部 HTTPS（Caddy），有設 `LAN_ADDRESS` 時 | `LAN_ADDRESS` |
 | 5432 | PostgreSQL | 依 PostgreSQL 設定 |
 | 每次啟動挑一個沒人用的 | WireGuard 通道的狀態，給 `scripts/wireguard_watch.py` 讀 | 固定 `127.0.0.1` |

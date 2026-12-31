@@ -1,6 +1,6 @@
 # 文件 API：影像與 PDF 的非同步辨識
 
-給要讀影像或 PDF 的呼叫端；讀檔案只有這一條路，只需要上傳 `file`。上傳後立刻拿到工作 ID，伺服器在背景拆頁併發辨識，你查進度、取結果、刪除，也能列出自己的文件、在完成時收到 [webhook](#webhook)。頁碼從 1 起算。`paddleocr-vl` 與 `uzhi-ocr` 不在這裡提供，只能經 [Chat Completions](api.md#chat-completions)。前提：服務已依[伺服器部署](deploy-server.md)裝好，OCR 權重已下載。欄位級的完整定義見 [OpenAPI 規格](../openapi/documents.yaml)。
+給要讀影像或 PDF 的呼叫端；讀檔案只有這一條路，只需要上傳 `file`。上傳後立刻拿到工作 ID，伺服器在背景拆頁併發辨識，你查進度、取結果、刪除，也能列出自己的文件、在完成時收到 [webhook](#webhook)。頁碼從 1 起算。`paddleocr-vl` 不在這裡提供，只能經 [Chat Completions](api.md#chat-completions)。前提：服務已依[伺服器部署](deploy-server.md)裝好，OCR 權重已下載。欄位級的完整定義見 [OpenAPI 規格](../openapi/documents.yaml)。
 
 位址與其他端點相同：本機是 `http://127.0.0.1:4000`，其他機器用[對外公開](deploy-server.md#10-讓其他機器連入)的 `https://` 位址。
 

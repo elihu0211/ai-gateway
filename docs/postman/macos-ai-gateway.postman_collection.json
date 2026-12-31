@@ -148,7 +148,7 @@
         }
        ],
        "cookie": [],
-       "body": "{\n  \"data\": [\n    {\n      \"id\": \"apple-vision\",\n      \"object\": \"model\",\n      \"created\": 1677610602,\n      \"owned_by\": \"openai\"\n    },\n    {\n      \"id\": \"pp-ocr\",\n      \"object\": \"model\",\n      \"created\": 1677610602,\n      \"owned_by\": \"openai\"\n    },\n    {\n      \"id\": \"sikadeer-ocr\",\n      \"object\": \"model\",\n      \"created\": 1677610602,\n      \"owned_by\": \"openai\"\n    },\n    {\n      \"id\": \"hybrid-ocr\",\n      \"object\": \"model\",\n      \"created\": 1677610602,\n      \"owned_by\": \"openai\"\n    },\n    {\n      \"id\": \"auto-ocr\",\n      \"object\": \"model\",\n      \"created\": 1677610602,\n      \"owned_by\": \"openai\"\n    },\n    {\n      \"id\": \"paddleocr-vl\",\n      \"object\": \"model\",\n      \"created\": 1677610602,\n      \"owned_by\": \"openai\"\n    },\n    {\n      \"id\": \"uzhi-ocr\",\n      \"object\": \"model\",\n      \"created\": 1677610602,\n      \"owned_by\": \"openai\"\n    },\n    {\n      \"id\": \"redact\",\n      \"object\": \"model\",\n      \"created\": 1677610602,\n      \"owned_by\": \"openai\"\n    }\n  ],\n  \"object\": \"list\"\n}"
+       "body": "{\n  \"data\": [\n    {\n      \"id\": \"apple-vision\",\n      \"object\": \"model\",\n      \"created\": 1677610602,\n      \"owned_by\": \"openai\"\n    },\n    {\n      \"id\": \"pp-ocr\",\n      \"object\": \"model\",\n      \"created\": 1677610602,\n      \"owned_by\": \"openai\"\n    },\n    {\n      \"id\": \"sikadeer-ocr\",\n      \"object\": \"model\",\n      \"created\": 1677610602,\n      \"owned_by\": \"openai\"\n    },\n    {\n      \"id\": \"hybrid-ocr\",\n      \"object\": \"model\",\n      \"created\": 1677610602,\n      \"owned_by\": \"openai\"\n    },\n    {\n      \"id\": \"auto-ocr\",\n      \"object\": \"model\",\n      \"created\": 1677610602,\n      \"owned_by\": \"openai\"\n    },\n    {\n      \"id\": \"paddleocr-vl\",\n      \"object\": \"model\",\n      \"created\": 1677610602,\n      \"owned_by\": \"openai\"\n    },\n    {\n      \"id\": \"redact\",\n      \"object\": \"model\",\n      \"created\": 1677610602,\n      \"owned_by\": \"openai\"\n    }\n  ],\n  \"object\": \"list\"\n}"
       }
      ]
     }
@@ -2536,7 +2536,7 @@
   {
    "key": "ocr_model",
    "value": "pp-ocr",
-   "description": "apple-vision、pp-ocr、hybrid-ocr、sikadeer-ocr、auto-ocr、paddleocr-vl 或 uzhi-ocr"
+   "description": "apple-vision、pp-ocr、hybrid-ocr、sikadeer-ocr、auto-ocr 或 paddleocr-vl"
   },
   {
    "key": "redact_ocr_model",

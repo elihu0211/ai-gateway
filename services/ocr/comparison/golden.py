@@ -18,7 +18,7 @@
 
 用法：
 uv run --project services/ocr python services/ocr/comparison/golden.py --offline
-uv run --project services/ocr python services/ocr/comparison/golden.py --models hybrid-ocr,paddleocr-vl,uzhi-ocr
+uv run --project services/ocr python services/ocr/comparison/golden.py --models hybrid-ocr,paddleocr-vl
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ FONT_CANDIDATES = (
 
 # 明確僅屬簡體的字元，絕不可出現在台灣繁體中文輸出中。
 SIMPLIFIED_ONLY = frozenset("万发证务单号总计税备账记体国为里这着么观华营业额签细项")
-MLX_MODELS = frozenset({"paddleocr-vl", "uzhi-ocr"})
+MLX_MODELS = frozenset({"paddleocr-vl"})
 _NORMALIZE_RE = re.compile(r"[\s|｜\t\r\n]+")
 
 
@@ -348,7 +348,7 @@ def _call_chat(base_url: str, model: str, image: Image.Image, api_key: str) -> t
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Taiwan Traditional Chinese enterprise golden OCR benchmark")
-    parser.add_argument("--models", default="hybrid-ocr,pp-ocr,paddleocr-vl,uzhi-ocr")
+    parser.add_argument("--models", default="hybrid-ocr,pp-ocr,paddleocr-vl")
     parser.add_argument("--ocr-url", default="http://127.0.0.1:8001/v1")
     parser.add_argument("--mlx-url", default="http://127.0.0.1:8004/v1")
     parser.add_argument("--gateway-url", default="")

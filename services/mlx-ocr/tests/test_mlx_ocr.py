@@ -52,22 +52,6 @@ class MlxOcrServiceTests(unittest.TestCase):
         self.assertEqual(body["status"], "ok")
         self.assertEqual(body["model"], "paddleocr-vl")
         self.assertIn("paddleocr-vl", body["models"])
-        self.assertIn("uzhi-ocr", body["models"])
-
-    def test_uzhi_ocr_mocked(self) -> None:
-        with mock.patch.object(worker, "weights_present", return_value=True), mock.patch.object(
-            worker, "_run_mlx", return_value=("統一編號：12345678", False)
-        ):
-            resp = self.client.post(
-                "/v1/chat/completions",
-                json={
-                    "model": "uzhi-ocr",
-                    "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": _png_data_uri()}}]}],
-                },
-            )
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.json()["model"], "uzhi-ocr")
-        self.assertEqual(resp.json()["choices"][0]["message"]["content"], "統一編號：12345678")
 
     def test_chat_completions_mocked(self) -> None:
         with mock.patch.object(worker, "weights_present", return_value=True), mock.patch.object(
@@ -120,7 +104,7 @@ class MlxOcrServiceTests(unittest.TestCase):
                 self.assertEqual(resp.json()["choices"][0]["finish_reason"], said)
 
     def test_a_page_the_model_cannot_finish_is_an_error_not_its_text(self) -> None:
-        asked = {"model": "uzhi-ocr",
+        asked = {"model": "paddleocr-vl",
                  "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": _png_data_uri()}}]}]}
         cases = (("repeating", ["臺北市政府\n"] * 200, 300, 422), ("too slow", ["字"] * 3, -1, 408))
         for name, pieces, seconds, status in cases:
@@ -154,7 +138,7 @@ class MlxOcrServiceTests(unittest.TestCase):
 
         library = {"mlx_vlm": types.SimpleNamespace(load=load),
                    "mlx_vlm.utils": types.SimpleNamespace(load_config=lambda folder: None)}
-        for name, limit in (("paddleocr-vl", worker.PADDLE_MAX_PIXELS), ("uzhi-ocr", 1003520)):
+        for name, limit in (("paddleocr-vl", worker.PADDLE_MAX_PIXELS),):
             with self.subTest(model=name), mock.patch.dict(sys.modules, library), mock.patch.dict(
                 worker._loaded_state, clear=True
             ), mock.patch.object(worker, "weights_present", return_value=True):
@@ -217,7 +201,7 @@ class MlxOcrServiceTests(unittest.TestCase):
                 self.assertEqual((error["retryable"], error["retry_after"]), (wait is not None, wait and int(wait)))
                 self.assertNotIn("臺北市政府", resp.text)
         with mock.patch.object(worker, "weights_present", return_value=False):
-            resp = client.post("/v1/chat/completions", json=_asked(model="uzhi-ocr"))
+            resp = client.post("/v1/chat/completions", json=_asked(model="paddleocr-vl"))
         self.assertEqual((resp.status_code, resp.json()["error"]["code"], resp.headers["retry-after"]),
                          (503, "unavailable", "5"))
         resp = client.post("/v1/chat/completions", content=b"{oops")

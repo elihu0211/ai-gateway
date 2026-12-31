@@ -42,7 +42,7 @@ OCR_API_KEY=unused OCR_BASE_URL=http://127.0.0.1:8001/v1 uv run --project servic
 台灣繁體中文 11 情境企業黃金測試集（CER、會計欄位 EMR、繁簡漂移率）：
 
 ```bash
-uv run --project services/ocr python services/ocr/comparison/golden.py --models hybrid-ocr,pp-ocr,paddleocr-vl,uzhi-ocr
+uv run --project services/ocr python services/ocr/comparison/golden.py --models hybrid-ocr,pp-ocr,paddleocr-vl
 ```
 
 這裡沒有任何告警。用外部監控盯公開的 `/health/liveliness`；它不含資料庫，資料庫的狀態看伺服器本機的 `/health/readiness`。並不時確認有新的備份檔。
@@ -158,7 +158,7 @@ scripts/release.sh v1.0.0 <帳號>@<伺服器>
 | :--- | :--- | :--- |
 | `services/ocr/`、`lib/` | `pp-ocr`、`hybrid-ocr` | `redact` 以外全部 |
 | `services/redact/`、`services/ocr/`、`lib/` | `pp-ocr` 讀頁面的去識別化 | `redact` |
-| `services/mlx-ocr/`、`lib/aigw/images.py` | `paddleocr-vl`、`uzhi-ocr` | 整頁計分的（`cjk`、`mdpbench`） |
+| `services/mlx-ocr/`、`lib/aigw/images.py` | `paddleocr-vl` | 整頁計分的（`cjk`、`mdpbench`） |
 
 需要旁邊的題庫倉庫 `ocr-golden`（私有；別的位置用 `GOLDEN_DIR` 指定）。上一版與新版都要有該組題組的全部讀法，缺一個、有一頁沒讀成（同一條 `golden run` 再跑一次只補那幾頁）或有一項變差就停。讀法的版本名稱是提交編號；該組程式相同的提交可以互相代用，所以 squash 合併前在分支上量的、或沒改到讀法的版本，都不用重量。
 
@@ -185,7 +185,7 @@ OCR 組不用啟動服務：
 ```
 
 ```bash
-(cd ../ocr-golden && uv run golden run --service http://127.0.0.1:8004 --version <提交編號> --engines paddleocr-vl,uzhi-ocr --suites cjk,mdpbench --at-once 1)
+(cd ../ocr-golden && uv run golden run --service http://127.0.0.1:8004 --version <提交編號> --engines paddleocr-vl --suites cjk,mdpbench --at-once 1)
 ```
 
 讀法提交進 `ocr-golden`。設了 `allowed_signers` 的伺服器，`update.sh` 只部署簽過的版本，所以受這道關卡保護；`update.sh --main` 與沒有 `allowed_signers` 的伺服器部署 `main` 上 CI 通過的提交，不驗簽章，也沒經過它。

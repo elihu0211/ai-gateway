@@ -44,7 +44,7 @@ engines_of() {
   case "$1" in
   ocr) echo pp-ocr,hybrid-ocr ;;
   redact) echo pp-ocr ;; # 以去識別化讀取器的身分
-  vlm) echo paddleocr-vl,uzhi-ocr ;;
+  vlm) echo paddleocr-vl ;;
   esac
 }
 

@@ -1,7 +1,6 @@
 #!/bin/bash
 # 下載 services/mlx-ocr 用的 MLX OCR 權重，固定版本並以 SHA-256 檢查。
 #   mlx-community/PaddleOCR-VL-1.8-bf16  公開、Apache 2.0、約 1.8 GB
-#   Uzhi-AI/Uzhi-OCR-Luma-3.1            公開、Apache 2.0、約 1.7 GB
 # SKIP_GATED_MODELS=1 在 CI 中略過下載。
 source "$(dirname "$0")/../../scripts/env.sh"
 cd "$ROOT"
@@ -39,15 +38,3 @@ get "$paddle" "$paddle_rev" processor_config.json 37e0b148483ccbd862ec95e5a4ccd9
 get "$paddle" "$paddle_rev" special_tokens_map.json 215bf3a1b155fafe3497f8790bedf280af92d29c2f0286c2f87a5c78baff8f7c "$paddle_dir/special_tokens_map.json"
 get "$paddle" "$paddle_rev" tokenizer.json c8a215a59183d0d0781adc33bacd3ce6162716f7fd568fb30234a74d69803a7d "$paddle_dir/tokenizer.json"
 get "$paddle" "$paddle_rev" tokenizer_config.json 166973d1c25b8362213b2c8959327308bb9f013e884ee50ebf268c34ab15120e "$paddle_dir/tokenizer_config.json"
-
-uzhi=Uzhi-AI/Uzhi-OCR-Luma-3.1
-uzhi_rev=a6ea1b4e7edc2a6b88c6ca0c24a1b7d8062d7f22
-uzhi_dir="${MLX_OCR_UZHI_MODEL_DIR:-$ROOT/models/uzhi-ocr-luma-3.1}"
-
-get "$uzhi" "$uzhi_rev" SHA256SUMS.txt 39dae99c3c6a37817349d3dc18033d6542dff4b6b461035f81ce8a9db2dcd763 "$uzhi_dir/SHA256SUMS.txt"
-while read -r sum file; do
-  [ -n "$sum" ] && [ -n "$file" ] || continue
-  # 清單中這個版本的 README checksum 已過時，也沒有東西會讀它
-  [ "$file" != README.md ] || continue
-  get "$uzhi" "$uzhi_rev" "$file" "$sum" "$uzhi_dir/$file" </dev/null
-done <"$uzhi_dir/SHA256SUMS.txt"

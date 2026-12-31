@@ -249,7 +249,7 @@ class Lists(unittest.TestCase):
         from documents.api import Model
 
         listed = cast("dict[str, Any]", yaml.safe_load((ROOT / "gateway/config.yaml").read_text(encoding="utf-8")))["model_list"]
-        self.assertEqual({entry["model_name"] for entry in listed}, {*worker.MODELS, "redact", "paddleocr-vl", "uzhi-ocr"})
+        self.assertEqual({entry["model_name"] for entry in listed}, {*worker.MODELS, "redact", "paddleocr-vl"})
         self.assertEqual(set(get_args(Model)), set(worker.MODELS))
 
     def test_a_model_has_one_entry(self):

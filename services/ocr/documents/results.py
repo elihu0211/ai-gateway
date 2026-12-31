@@ -14,7 +14,7 @@ _MARK = re.compile(r"⟦[^⟦⟧]*⟧")
 # 用哪些模型不對外：主金鑰以外的回應拿掉這些欄位，文字裡的引擎名稱也換掉
 _UNSHOWN = frozenset({"model", "model_versions", "engine", "routed_to", "route_reason", "readings", "decoder"})
 _ENGINES = re.compile(r"(?i)\b(?:hybrid-ocr|auto-ocr|apple[-_]vision|pp[-_]?ocr(?!\w*_pages)[\w-]*|sikadeer[\w-]*|"
-                      r"paddle[\w-]*|uzhi[\w-]*)")
+                      r"paddle[\w-]*)")
 
 
 def veiled(text: str) -> str:

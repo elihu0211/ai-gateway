@@ -954,7 +954,6 @@ components:
           - sikadeer-ocr
           - auto-ocr
           - paddleocr-vl
-          - uzhi-ocr
           - redact
         messages:
           type: array
@@ -1044,7 +1043,7 @@ components:
           description: pp-ocr 與 hybrid-ocr：false 時，拍照的頁面照原樣讀取，不先攤平
         max_tokens:
           type: integer
-          description: 僅 paddleocr-vl 與 uzhi-ocr
+          description: 僅 paddleocr-vl
         entities:
           type: array
           items:

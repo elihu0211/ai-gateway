@@ -12,7 +12,7 @@
 | 程式已經用 OpenAI SDK，一次一張影像，當下要結果 | [`POST /v1/chat/completions`](#chat-completions) | base64，一張影像 | 當下回文字，或每行一筆的 JSON |
 | 把影像或 PDF 上的個資塗掉 | [`POST /v1/chat/completions`，`model` 是 `redact`](redact-api.md) | base64，一張影像或 20 頁內的 PDF | 塗好的檔案與位置 |
 
-讀檔案一律用文件 API，只要上傳 `file`，一頁和兩百頁是同一套流程；結果是 [`document.v1`](document-format.md)。`paddleocr-vl` 與 `uzhi-ocr` 只能經 Chat Completions 使用，文件 API 不提供。用哪個模型見[模型怎麼選](ocr-models.md)。
+讀檔案一律用文件 API，只要上傳 `file`，一頁和兩百頁是同一套流程；結果是 [`document.v1`](document-format.md)。`paddleocr-vl` 只能經 Chat Completions 使用，文件 API 不提供。用哪個模型見[模型怎麼選](ocr-models.md)。
 
 ## 連線與金鑰
 
@@ -162,7 +162,7 @@ read_document -F file=@samples/form.png -F stamp_fields=姓名,收受單位確�
 
 | 欄位 | 值 | 作用 |
 | :--- | :--- | :--- |
-| `model` | `apple-vision`、`pp-ocr`、`hybrid-ocr`、`sikadeer-ocr`、`auto-ocr`、`paddleocr-vl`、`uzhi-ocr` | 挑引擎（[怎麼選](ocr-models.md)） |
+| `model` | `apple-vision`、`pp-ocr`、`hybrid-ocr`、`sikadeer-ocr`、`auto-ocr`、`paddleocr-vl` | 挑引擎（[怎麼選](ocr-models.md)） |
 | `task`（OpenAI SDK 放 `extra_body`） | `text`（預設）、`markdown`、`json`、`kv` | `markdown`、`json`：`pp-ocr` 與 `hybrid-ocr` 用版面與表格模型組合辨識出的行，不經語言模型；`sikadeer-ocr` 由完整版整頁處理；`apple-vision` 在 macOS 26+ 且已編譯 `vision-docs-native` 時走原生文件辨識。`kv` 只限 `hybrid-ocr` 與 `sikadeer-ocr`。`auto-ocr` 只有 `text` |
 | `banned_chars`（放 `extra_body`） | 字串，最長 20,000 字 | `pp-ocr`、`hybrid-ocr`（`text`、`markdown`、`json`）：所有讀取器都不寫這些字，疊加在 `OCR_LANGUAGES` 已排除的簡體字之上。用於模型會混淆的地區用字，例如臺灣的「凈」。字表由呼叫端持有，閘道不內建任何地區字表。給爭議行第三讀的解碼器是逐字生成，無法限定字表：讀法含禁字時視同沒有讀到，該行維持標記 |
 | `char_boxes`（放 `extra_body`） | `true` 或 `false`（預設） | `pp-ocr`、`hybrid-ocr`（`text`、`markdown`、`json`）：加上 `lines[].chars`，見下 |
@@ -171,7 +171,7 @@ read_document -F file=@samples/form.png -F stamp_fields=姓名,收受單位確�
 | `stream` | `true` 或 `false`（預設） | 以 SSE 回應，見下 |
 | `stream_options` | `{"include_usage": true}` | 串流最後多一個帶 `usage` 的區塊 |
 
-OCR 服務的影像格式為 PNG、JPEG、TIFF、WebP、BMP，以及經 macOS ImageIO 解碼的 HEIC；其他格式回 400。`paddleocr-vl`、`uzhi-ocr` 與 `redact` 不解 HEIC。會先依 EXIF 轉正。透明的部分鋪上白底，內容是淺色字時鋪黑底；16 位元與浮點的灰階降到 8 位元；CMYK、調色盤、1 位元照常轉換。請求上限 32 MB，影像上限 5000 萬像素（[可調](configuration.md#settingsenv)）。
+OCR 服務的影像格式為 PNG、JPEG、TIFF、WebP、BMP，以及經 macOS ImageIO 解碼的 HEIC；其他格式回 400。`paddleocr-vl` 與 `redact` 不解 HEIC。會先依 EXIF 轉正。透明的部分鋪上白底，內容是淺色字時鋪黑底；16 位元與浮點的灰階降到 8 位元；CMYK、調色盤、1 位元照常轉換。請求上限 32 MB，影像上限 5000 萬像素（[可調](configuration.md#settingsenv)）。
 
 ### 回應
 
@@ -188,7 +188,7 @@ OCR 服務的影像格式為 PNG、JPEG、TIFF、WebP、BMP，以及經 macOS Im
 
 `content` 是照 Schema 填好的物件（JSON 字串），寫法、支援的型別與限制同文件 API 的[取回表單欄位](#取回表單欄位)；警告列在回應最外層的 `warnings`。
 
-- 模型要能找欄位：`pp-ocr`、`hybrid-ocr` 或 `sikadeer-ocr`。`apple-vision`、`auto-ocr` 回 400，`paddleocr-vl` 與 `uzhi-ocr` 不接受。
+- 模型要能找欄位：`pp-ocr`、`hybrid-ocr` 或 `sikadeer-ocr`。`apple-vision`、`auto-ocr` 回 400，`paddleocr-vl` 不接受。
 - 不給 `task` 時，`pp-ocr` 與 `hybrid-ocr` 用 `markdown`，`sikadeer-ocr` 用 `kv`。
 
 ```python
@@ -376,7 +376,7 @@ Cloudflare 自己回的 52x 與 530 不是這個格式。請求編號在回應�
 | 去識別化服務 `127.0.0.1:8002` | `GET /health` | 否 | 工作程序與佇列；工作程序啟動失敗回 503 |
 | | `POST /v1/redact`、`/v1/chat/completions` | 否 | 給閘道與本機除錯；`/v1/redact` 只有直連才有 |
 | MLX OCR 服務 `127.0.0.1:8004` | `GET /health` | 否 | 各模型權重是否在 |
-| | `POST /v1/chat/completions` | 否 | `paddleocr-vl`、`uzhi-ocr`；給閘道與本機除錯 |
+| | `POST /v1/chat/completions` | 否 | `paddleocr-vl`；給閘道與本機除錯 |
 
 ### 服務健康狀態
 

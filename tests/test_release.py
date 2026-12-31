@@ -117,7 +117,7 @@ class ReleaseScript(Checkout):
             self.write(golden / "bank" / suite / "suite.json", f'{{"measure": "{measure}"}}')
             self.write(golden / "bank" / suite / "items.jsonl", f'{{"split": "{split}"}}\n')
         names = {"ocr": ("forms/pp-ocr", "forms/hybrid-ocr", "pages/pp-ocr", "pages/hybrid-ocr"),
-                 "redact": ("redact/pp-ocr",), "vlm": ("pages/paddleocr-vl", "pages/uzhi-ocr")}
+                 "redact": ("redact/pp-ocr",), "vlm": ("pages/paddleocr-vl",)}
         for group, commits in read_by.items():
             for commit in commits:
                 for name in names[group]:
@@ -174,7 +174,7 @@ class ReleaseScript(Checkout):
         self.bank(vlm=[first, self.main])
         self.released("v1.1.0")
         self.assertEqual((self.tmp / "uv.log").read_text().count("compare"), 1)
-        self.assertIn("--engines paddleocr-vl,uzhi-ocr --suites pages", (self.tmp / "uv.log").read_text())
+        self.assertIn("--engines paddleocr-vl --suites pages", (self.tmp / "uv.log").read_text())
 
     def test_deploys_on_the_server_and_reports_how_it_went(self):
         good = "ok 2026-01-02 12:00:00 v1.0.0: updated to abc1234"

@@ -193,7 +193,6 @@ class MlxOcr:
     mlx_ocr_max_megapixels: Positive
     mlx_ocr_max_tokens: Positive
     mlx_ocr_model_dir: Path | None
-    mlx_ocr_uzhi_model_dir: Path | None
 
 
 @dataclass(frozen=True)

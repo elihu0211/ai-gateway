@@ -46,7 +46,7 @@ gh workflow run ci.yml --ref <分支>  # 完整 CI（test、install）
 | 選模型，或改 `auto-ocr` 何時交給 VLM | [OCR 模型怎麼選](docs/zh-TW/ocr-models.md) |
 | 升級 LiteLLM（有惡意版本與漏洞版本） | [升級 LiteLLM](docs/zh-TW/development.md#升級-litellm) |
 | 升級 OCR 模型 | [升級 OCR 模型](docs/zh-TW/development.md#升級-ocr-模型) |
-| 新增引擎或服務（`paddleocr-vl`、`uzhi-ocr` 在 `services/mlx-ocr/`，不在 OCR 服務的 `MODELS`） | [加一個 OCR 引擎](docs/zh-TW/development.md#加一個-ocr-引擎)、[新增服務](docs/zh-TW/development.md#新增服務) |
+| 新增引擎或服務（`paddleocr-vl` 在 `services/mlx-ocr/`，不在 OCR 服務的 `MODELS`） | [加一個 OCR 引擎](docs/zh-TW/development.md#加一個-ocr-引擎)、[新增服務](docs/zh-TW/development.md#新增服務) |
 
 ## 提交與發布
 

@@ -1,7 +1,6 @@
-"""OpenAI 相容介面的 MLX VLM OCR 服務：`paddleocr-vl` 與 `uzhi-ocr`。
+"""OpenAI 相容介面的 MLX VLM OCR 服務：`paddleocr-vl`。
 
-透過 mlx-vlm，在 Apple Silicon 統一記憶體上原生執行 `mlx-community/PaddleOCR-VL-1.8-bf16` 與
-`Uzhi-AI/Uzhi-OCR-Luma-3.1`。只監聽 loopback；輸入與輸出絕不記錄。
+透過 mlx-vlm，在 Apple Silicon 統一記憶體上原生執行 `mlx-community/PaddleOCR-VL-1.8-bf16`。只監聽 loopback；輸入與輸出絕不記錄。
 """
 from __future__ import annotations
 
@@ -38,12 +37,11 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, ValidationError
 
 MODEL = "paddleocr-vl"
-MODELS = ("paddleocr-vl", "uzhi-ocr")
+MODELS = (MODEL,)
 ROOT = Path(__file__).resolve().parents[2]
 settings = load(MlxOcr)
 MODEL_DIRS: dict[str, Path] = {
     "paddleocr-vl": settings.mlx_ocr_model_dir or (ROOT / "models" / "paddleocr-vl-1.8-bf16"),
-    "uzhi-ocr": settings.mlx_ocr_uzhi_model_dir or (ROOT / "models" / "uzhi-ocr-luma-3.1"),
 }
 MAX_PIXELS = settings.mlx_ocr_max_megapixels * 1_000_000
 # paddleocr-vl 把更大的頁面縮到這個大小。它的 checkpoint 寫 1,003,520，在拍照的頁面上會漏掉文字；這個值
@@ -156,11 +154,7 @@ def _extract_image_url(body: ChatRequest) -> str:
     raise HTTPException(400, "exactly one image per request is required")
 
 
-def _prompt_for_task(model_name: str, task: str) -> str:
-    if model_name == "uzhi-ocr":
-        if task in ("markdown", "table"):
-            return "Parse the document into Markdown with all text and tables preserved in Traditional Chinese."
-        return "Extract all text from this image accurately."
+def _prompt_for_task(task: str) -> str:
     if task == "table":
         return "Table Recognition:"
     return "OCR:"
@@ -257,7 +251,7 @@ async def _infer(
     priority: int = PRIORITY_NORMAL,
 ) -> tuple[str, bool, float]:
     limit = min(max_tokens or MAX_TOKENS, MAX_TOKENS)
-    prompt_text = _prompt_for_task(model_name, task)
+    prompt_text = _prompt_for_task(task)
     with lane.admit():
         started = time.perf_counter()
         async with _gpu_lock.hold(tenant=tenant, priority=priority, max_wait=settings.mlx_ocr_queue_max_wait):

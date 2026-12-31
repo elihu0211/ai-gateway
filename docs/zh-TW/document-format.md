@@ -87,7 +87,7 @@ curl -s http://127.0.0.1:8002/v1/redact -F file=@scan.png -F entities=tw_id,phon
 | `quality` | 這一頁好不好讀，見[影像品質](#影像品質)；空白頁、失敗的頁、`sikadeer-ocr`、`kv`、去識別化，以及 `auto-ocr` 沒跑 `pp-ocr` 就升級的頁是 `null` |
 | `text` | 依[閱讀順序](api.md#閱讀順序)的純文字，不含 `⟦…⟧` 標記。`auto-ocr` 升級的頁是 `paddleocr-vl` 的輸出；`lines` 是升級前 `pp-ocr` 讀的行，文字可能和 `text` 不同，讀之前就升級的頁沒有行 |
 | `markdown` | `task=markdown` 時才有，否則 `null` |
-| `lines` | 每行的 `id`、`text`、`confidence`、[`status`](#行的-status)、`review`、`bbox`、`polygon`、`writing`；要求 `char_boxes` 時另有 `chars` |
+| `lines` | 每行的 `id`、`text`、`confidence`、[`status`](#行的-status)、`review`、`bbox`、`polygon`、`writing`、[`words`](api.md#詞框)；要求 `char_boxes` 時另有 `chars` |
 | `blocks` | 版面區塊：`id`、`type`、`bbox`、`line_ids`，表格另有 `html`。`task` 是 `markdown` 或 `json` 時才有 |
 | `fields` | 表單欄位：`key`、`value`、`confidence`、`bbox`、`review`。`task` 是 `markdown`、`json` 時由表格與「標籤：內容」的行組成，`kv` 時由完整模型找，沒有信心值 |
 | `model_versions` | 見[模型版本](api.md#模型版本)；文件 API 只回給主金鑰 |

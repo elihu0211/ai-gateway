@@ -354,10 +354,10 @@ class DualReadEngine:
                 **({"notes": [{"note": at, "polygon": points(part)} for at, part in enumerate(notes, 1)]} if notes else {})}
 
     @staticmethod
-    def _boxes(line: dict, reading: LineRead) -> None:
-        """記下此行字元框的來源：PP-OCRv6 讀到了什麼、在哪裡。"""
+    def _boxes(line: dict, reading: LineRead, chars: bool) -> None:
+        """記下此行詞框與字元框的來源：PP-OCRv6 讀到了什麼、在哪裡。chars：呼叫端另外要字元框。"""
         if reading.spans:
-            line["_chars"] = (reading.text, reading.confidences, reading.spans)
+            line["_chars"] = (reading.text, reading.confidences, reading.spans, chars)
 
     @staticmethod
     def _finish(segmented: Segmented, lines: list[dict], shape: tuple[int, ...]) -> list[dict]:
@@ -372,11 +372,11 @@ class DualReadEngine:
         for line in lines:
             polygon = line.pop("polygon")
             if "_chars" in line:  # 文字定稿時，行自身的多邊形在原始座標中切分
-                reading, confidences, spans = line.pop("_chars")
+                reading, confidences, spans, chars = line.pop("_chars")
                 # 攤平頁面上切的是平的行，每個四邊形各自沿彎曲帶回
                 frame, *back = ((polygon, segmented.page.to_page) if flattened
                                 else (segmented.page.original_points(polygon),))
-                line["_place"] = (reading, confidences, spans, frame, line["vertical"], (shape[1], shape[0]), *back)
+                line["_place"] = (reading, confidences, spans, chars, frame, line["vertical"], (shape[1], shape[0]), *back)
             points = np.clip(segmented.page.original_points(polygon), 0, limit)
             line["polygon"] = [[round(float(x)), round(float(y))] for x, y in points]
             if flattened:  # 邊在原始影像上是曲線，框包住全部
@@ -402,8 +402,7 @@ class DualReadEngine:
         for i, read in enumerate(reads):
             if read.text.strip():
                 line = self._place(segmented, i, {"text": read.text, "confidence": round(read.confidence, 3)})
-                if options.char_boxes:
-                    self._boxes(line, read)
+                self._boxes(line, read, options.char_boxes)
                 if covered(line):
                     line.update(status=REVIEW, marked=read.text)
                 lines.append(line)
@@ -411,7 +410,7 @@ class DualReadEngine:
 
     def first_pass(self, image: np.ndarray, options: ReadOptions = ReadOptions()) -> tuple[dict, list[np.ndarray]]:
         """兩個 CTC 讀取器與裁定。同時回傳仍有爭議行的裁切圖；把它們的第三讀法交給 apply_third_readings()，沒有第三讀取器則
-        呼叫 finalise()；之後 chars.attach() 給行加上字元框。"""
+        呼叫 finalise()；之後 chars.attach() 給行加上詞框與字元框。"""
         reader_b = self.reader_b
         clock = [time.perf_counter()]
         segmented = self.segment(image, options.dewarp)
@@ -453,8 +452,7 @@ class DualReadEngine:
                 "confidence": round(verdict.confidence, 3), "agreement": round(verdict.agreement, 3),
                 "differences": [asdict(d) for d in verdict.differences], "readings": readings,
                 "crop": segmented.crops[i]})
-            if options.char_boxes:
-                self._boxes(line, a)
+            self._boxes(line, a, options.char_boxes)
             lines.append(line)
         return self._finish(segmented, lines, shape)
 

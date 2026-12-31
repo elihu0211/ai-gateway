@@ -21,6 +21,7 @@ from aigw.images import FORMATS, NAMES, media_type
 from aigw.queueing import Rejected
 from aigw.settings import Ocr, load
 from pipeline.apple import bind_to_cpu
+from pipeline.chars import whole, word_spans, words
 from pipeline.layout import reading_order
 from pipeline.pixels import to_rgb
 
@@ -104,6 +105,24 @@ def version() -> str | None:
         return f"macOS {system}, revision {Vision.VNRecognizeTextRequest.alloc().init().revision()}"
 
 
+def _vision_words(best: Any, line: dict, width: int, height: int) -> list[dict]:
+    """行中各詞（以空白分開的片段）由 Apple Vision 給的框。Vision 沒有逐詞信心值，用該行的；任一詞要不到框時整行算一個
+    詞。"""
+    text, spans, boxes = line["text"], word_spans(line["text"]), []
+    for start, end in spans:
+        # NSRange 以 UTF-16 單位計，罕用漢字占兩個
+        first, length = (len(part.encode("utf-16-le")) // 2 for part in (text[:start], text[start:end]))
+        found, _ = best.boundingBoxForRange_error_(Foundation.NSMakeRange(first, length), None)
+        if found is None:
+            x0, y0, x1, y1 = line["bbox"]
+            return whole(text, line["confidence"], [[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+        corners = (found.topLeft(), found.topRight(), found.bottomRight(), found.bottomLeft())
+        boxes.append({"confidence": line["confidence"],
+                      "polygon": [[min(width, max(0, round(at.x * width))),
+                                   min(height, max(0, round((1 - at.y) * height)))] for at in corners]})
+    return words(text, spans, boxes)
+
+
 def vision_lines(image: Image.Image):
     """對解碼像素執行 Apple Vision；框為左上起算的 [x0, y0, x1, y1]。"""
     width, height = image.size
@@ -133,8 +152,10 @@ def vision_lines(image: Image.Image):
             y0 = max(0, int((1 - box.origin.y - box.size.height) * height))
             y1 = min(height, int((1 - box.origin.y) * height) + 1)
             if x1 > x0 and y1 > y0:
-                lines.append({"text": str(best.string()), "confidence": round(float(best.confidence()), 2),
-                              "bbox": [x0, y0, x1, y1]})
+                line = {"text": str(best.string()), "confidence": round(float(best.confidence()), 2),
+                        "bbox": [x0, y0, x1, y1]}
+                line["words"] = _vision_words(best, line, width, height)
+                lines.append(line)
     return reading_order(lines)
 
 

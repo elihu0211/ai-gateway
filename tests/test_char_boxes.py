@@ -175,7 +175,7 @@ class Attach(unittest.TestCase):
     FRAME = np.array([(0, 0), (100, 0), (100, 10), (0, 10)], np.float32)
 
     def line(self, text, reading="\u91cd\u91cf", spans=((0.0, 0.5), (0.5, 1.0))):
-        return {"text": text, "confidence": 0.5, "_place": (reading, [0.9, 0.8], list(spans), self.FRAME, False, (200, 50))}
+        return {"text": text, "confidence": 0.5, "_place": (reading, [0.9, 0.8], list(spans), True, self.FRAME, False, (200, 50))}
 
     def test_chars_follow_the_final_text(self):
         line = attach({"lines": [self.line("\u91cd\u91cc")]})["lines"][0]
@@ -189,9 +189,37 @@ class Attach(unittest.TestCase):
         self.assertEqual(line["chars"][2]["confidence"], 0.5)
         self.assertEqual(line["chars"][2]["polygon"][0][0], 75)  # 它分用最後一個字元的那一半
 
-    def test_a_line_without_remembered_places_is_left_alone(self):
-        line = attach({"lines": [{"text": "x"}]})["lines"][0]
+    def test_a_line_without_remembered_places_is_one_word(self):
+        square = [[0, 0], [9, 0], [9, 9], [0, 9]]
+        line = attach({"lines": [{"text": "a b", "confidence": 0.5, "polygon": square}]})["lines"][0]
         self.assertNotIn("chars", line)
+        self.assertEqual(line["words"], [{"text": "a b", "start": 0, "end": 3, "confidence": 0.5, "polygon": square}])
+
+
+class Words(unittest.TestCase):
+    FRAME = np.array([(0, 0), (100, 0), (100, 10), (0, 10)], np.float32)
+
+    def attach(self, text, reading, confidences=None, chars=False):
+        count = len(reading)
+        spans = [(i / count, (i + 1) / count) for i in range(count)]
+        line = {"text": text, "confidence": 0.5,
+                "_place": (reading, confidences or [0.9] * count, spans, chars, self.FRAME, False, (200, 50))}
+        return attach({"lines": [line]})["lines"][0]
+
+    def test_words_are_the_runs_between_spaces_and_nothing_else_is_cut(self):
+        text = "N25.033964 ABC-123 合計1,234"
+        line = self.attach(text, text)
+        self.assertEqual([word["text"] for word in line["words"]], ["N25.033964", "ABC-123", "合計1,234"])
+        self.assertEqual([text[word["start"]:word["end"]] for word in line["words"]],
+                         [word["text"] for word in line["words"]])
+        self.assertNotIn("chars", line)
+
+    def test_a_word_spans_its_characters_and_the_weakest_one_counts(self):
+        line = self.attach("ab cd", "ab cd", [0.9, 0.6, 0.9, 0.8, 0.9], chars=True)
+        self.assertEqual([word["polygon"] for word in line["words"]],
+                         [[[0, 0], [40, 0], [40, 10], [0, 10]], [[60, 0], [100, 0], [100, 10], [60, 10]]])
+        self.assertEqual([word["confidence"] for word in line["words"]], [0.6, 0.8])
+        self.assertEqual(len(line["chars"]), 5)
 
 
 class ThirdReading(unittest.TestCase):
@@ -218,7 +246,7 @@ class ThirdReading(unittest.TestCase):
         first = "\u6de8\u91cd"  # PP-OCRv6 讀到的內容；行文字是 Flash 的，多一個字元
         line = apply_third_readings(self.result(first, "\u6de8\u91cc\u91cc"), [first])["lines"][0]
         self.assertEqual(line["text"], first)
-        line["_place"] = (first, [0.9, 0.8], [(0.0, 0.5), (0.5, 1.0)],
+        line["_place"] = (first, [0.9, 0.8], [(0.0, 0.5), (0.5, 1.0)], True,
                           np.array([(0, 0), (100, 0), (100, 10), (0, 10)], np.float32), False, (200, 50))
         line = attach({"lines": [line]})["lines"][0]
         self.assertEqual("".join(c["text"] for c in line["chars"]), first)

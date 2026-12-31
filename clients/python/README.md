@@ -6,10 +6,12 @@
 from aigw_client import OcrClient
 
 client = OcrClient("https://ocr.example.org", api_key, model="hybrid-ocr")
-reading = client.read(png_bytes, banned_chars="凈", char_boxes=True)
+reading = client.read(png_bytes, banned_chars="凈", char_boxes=True, word_boxes=True)
 for line in reading.lines:
     print(line.text, line.status, [c.polygon for c in line.chars])
 ```
+
+每行的 `words` 是以空白分開的詞與它們的框（[詞框](../../docs/zh-TW/api.md#詞框)），把字配進表格時用它。`word_boxes=True` 表示沒有詞框就算錯（舊版閘道拋 `InvalidResponse`）。
 
 `pp-ocr` 與 `hybrid-ocr` 讀翻拍頁前會先攤平，`reading.dewarped` 會標明；`dewarp=False` 照原樣讀。
 
@@ -38,7 +40,7 @@ for page in document.pages:
 | `Document` | `model`：讀它的引擎，一般金鑰是 `None`；`pages`；`redactions`，沒給 `redact` 時是空的 |
 | `Redaction` | `page`；`type`，例如 `tw_id`；`bbox`：要遮的範圍，以原送出頁面的像素計 |
 | `Page` | `page`：在檔案中的頁碼，從 1 起算；`width`、`height`、`rotation`；`text`；`lines`；`review`：有疑慮但指不出是哪一行，或讀取被截斷時為真 |
-| `DocumentLine` | `text`；`confidence`，引擎沒給時是 `None`；`bbox`：轉正前、原送出頁面上的像素；`review`；`alternatives`：兩個讀取器不一致時各自讀到的內容；`status`：`hybrid-ocr` 兩個讀取器的比對結果 `agreed`、`resolved` 或 `review`，只有一個讀取器或閘道還不提供時是 `None` |
+| `DocumentLine` | `text`；`confidence`，引擎沒給時是 `None`；`bbox`：轉正前、原送出頁面上的像素；`review`；`alternatives`：兩個讀取器不一致時各自讀到的內容；`status`：`hybrid-ocr` 兩個讀取器的比對結果 `agreed`、`resolved` 或 `review`，只有一個讀取器或閘道還不提供時是 `None`；`words`：同 `Line.words` |
 
 - `redact=("tw_id", "arc", "passport")` 會用同一次讀取指出這類資料的位置，文字與行仍然保留原內容。太舊、不會找的閘道會拋出 `InvalidResponse`，不會當成乾淨的頁面放過。
 - `task` 預設 `text`；`dpi`（72 到 300，預設 200）是 PDF 轉圖的解析度。

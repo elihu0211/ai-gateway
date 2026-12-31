@@ -174,6 +174,20 @@ class Client(unittest.TestCase):
         with self.assertRaises(InvalidResponse):
             self.client.read(b"png", char_boxes=True)
 
+    def test_words_are_typed_and_must_cover_the_line_when_asked_for(self):
+        worded = json.loads(json.dumps(RESULT))
+        square = [[1, 2], [3, 2], [3, 4], [1, 4]]
+        for line in worded["lines"]:
+            line["words"] = [{"text": line["text"], "start": 0, "end": len(line["text"]), "confidence": 0.9,
+                              "polygon": square}]
+        Gateway.script = [(200, completion(worded), {}), (200, completion(), {}), (200, completion(), {})]
+        word = self.client.read(b"png", word_boxes=True).lines[1].words[0]
+        self.assertEqual((word.text, word.start, word.end, word.polygon[0]), ("230", 0, 3, (1, 2)))
+        self.assertNotIn("word_boxes", Gateway.seen[0][2])  # 閘道一定給詞框，不用送欄位
+        self.assertEqual(self.client.read(b"png").lines[1].words, ())  # 舊版閘道
+        with self.assertRaises(InvalidResponse):
+            self.client.read(b"png", word_boxes=True)
+
     def test_without_char_boxes_a_line_needs_none(self):
         plain = json.loads(json.dumps(RESULT))
         del plain["lines"][1]["chars"]

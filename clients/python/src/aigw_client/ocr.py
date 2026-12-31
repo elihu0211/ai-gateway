@@ -76,6 +76,15 @@ class Char:
 
 
 @dataclass(frozen=True)
+class Word:
+    text: str  # 行文字中以空白分開的一段：line.text[start:end]
+    start: int
+    end: int
+    confidence: float
+    polygon: tuple[tuple[int, int], ...]  # 左上、右上、右下、左下（依閱讀方向），影像像素
+
+
+@dataclass(frozen=True)
 class Line:
     text: str
     confidence: float
@@ -86,6 +95,7 @@ class Line:
     marked: str | None  # hybrid-ocr：需要人工查看處以 ⟦…⟧ 標示的文字
     chars: tuple[Char, ...] | None  # 讀取時要求 char_boxes 則 `text` 每個字元一個，否則為 None
     alternatives: tuple[str, ...] = ()  # hybrid-ocr：各讀取器對這一行讀到的內容，僅在與 `text` 不同時提供
+    words: tuple[Word, ...] = ()  # 閘道尚未提供詞框時為空
 
 
 @dataclass(frozen=True)
@@ -121,6 +131,7 @@ class DocumentLine:
     # hybrid-ocr：agreed | resolved | review，兩個讀取器比較的結果；它不取代 `review`。
     # None：只有一個讀取器，或閘道尚未提供
     status: str | None = None
+    words: tuple[Word, ...] = ()  # 閘道尚未提供詞框時為空
 
 
 @dataclass(frozen=True)
@@ -158,6 +169,11 @@ def _box(value: Iterable[Any]) -> tuple[int, int, int, int]:
     return x0, y0, x1, y1
 
 
+def _words(raw: Mapping[str, Any]) -> tuple[Word, ...]:
+    return tuple(Word(w["text"], int(w["start"]), int(w["end"]), float(w["confidence"]), _points(w["polygon"]))
+                 for w in raw.get("words", ()))
+
+
 def _line(raw: Mapping[str, Any]) -> Line:
     chars = raw.get("chars")
     read = (reading.get("text", "") for reading in raw.get("readings", {}).values())
@@ -166,7 +182,8 @@ def _line(raw: Mapping[str, Any]) -> Line:
                 status=raw.get("status"), marked=raw.get("marked"),
                 chars=None if chars is None else tuple(
                     Char(c["text"], float(c["confidence"]), _points(c["polygon"])) for c in chars),
-                alternatives=tuple(dict.fromkeys(text for text in read if text and text != raw["text"])))
+                alternatives=tuple(dict.fromkeys(text for text in read if text and text != raw["text"])),
+                words=_words(raw))
 
 
 def _region(raw: Mapping[str, Any]) -> Region:
@@ -174,20 +191,22 @@ def _region(raw: Mapping[str, Any]) -> Region:
                   text=raw.get("text", ""))
 
 
-def parse(body: Mapping[str, Any], char_boxes: bool = False) -> Reading:
+def parse(body: Mapping[str, Any], char_boxes: bool = False, word_boxes: bool = False) -> Reading:
     """以 response_format json_object 做的 chat completion 內容 -> Reading。
 
-    有 char_boxes 時，每一行的文字每個字元都必須有一個框：框屬於文字，缺框的行代表回應損壞，不在這裡補救。"""
+    有 char_boxes 時，每一行的文字每個字元都必須有一個框：框屬於文字，缺框的行代表回應損壞，不在這裡補救。
+    word_boxes 同理：每個非空白字元都必須屬於某個詞。"""
     try:
         choice = body["choices"][0]
         result = json.loads(choice["message"]["content"])
         truncated = choice.get("finish_reason") == "length"
     except (KeyError, IndexError, TypeError, ValueError) as error:
         raise InvalidResponse(f"not the documented result: {error!r}") from error
-    return parse_result(result, char_boxes, truncated)
+    return parse_result(result, char_boxes, truncated, word_boxes)
 
 
-def parse_result(result: Mapping[str, Any], char_boxes: bool = False, truncated: bool = False) -> Reading:
+def parse_result(result: Mapping[str, Any], char_boxes: bool = False, truncated: bool = False,
+                 word_boxes: bool = False) -> Reading:
     """結果本身，即該 chat completion 內容所含的物件 -> Reading。"""
     try:
         lines = tuple(_line(raw) for raw in result["lines"])
@@ -195,6 +214,11 @@ def parse_result(result: Mapping[str, Any], char_boxes: bool = False, truncated:
             for line in lines:
                 if line.chars is None or "".join(c.text for c in line.chars) != line.text:
                     raise InvalidResponse(f"char_boxes asked for, but the boxes do not match the line {line.text!r}")
+        if word_boxes:
+            for line in lines:
+                if ("".join("".join(w.text.split()) for w in line.words) != "".join(line.text.split())
+                        or any(line.text[w.start:w.end] != w.text for w in line.words)):
+                    raise InvalidResponse("word_boxes asked for, but the words do not cover a line")
         return Reading(
             text=result["text"], lines=lines, width=int(result["width"]),
             height=int(result["height"]), engine=result["engine"], seconds=float(result["seconds"]),
@@ -220,7 +244,8 @@ def _document_line(raw: Mapping[str, Any], alternatives: Mapping[str, tuple[str,
     return DocumentLine(text=_get(raw, "text", str), confidence=None if confidence is None else float(confidence),
                         bbox=(x0, y0, x1, y1), review=_get(raw, "review", bool),
                         alternatives=alternatives.get(_get(raw, "id", str), ()),
-                        status=_get(raw, "status", str, type(None)) if "status" in raw else None)
+                        status=_get(raw, "status", str, type(None)) if "status" in raw else None,
+                        words=_words(raw))
 
 
 def _page(raw: Mapping[str, Any], review: Iterable[Mapping[str, Any]], truncated: bool) -> Page:
@@ -462,12 +487,15 @@ class OcrClient:
         raise AssertionError("unreachable")  # pragma: no cover
 
     def read(self, image: bytes, media_type: str = "image/png", *, banned_chars: str = "",
-             char_boxes: bool = False, task: str = "text", dewarp: bool = True) -> Reading:
+             char_boxes: bool = False, task: str = "text", dewarp: bool = True,
+             word_boxes: bool = False) -> Reading:
         """一張影像 -> 它的讀取結果。遇到 RETRY_STATUS 與沒有回應時以退避方式重試。
+
+        word_boxes：要求每行都有詞框（`lines[].words`）；太舊、不給詞框的閘道拋 InvalidResponse。
 
         dewarp：拍照的頁面在讀取前先壓平，結果中的 `dewarped` 會說明。False 則照送出的樣子讀取。"""
         payload = self.request(image, media_type, banned_chars, char_boxes, task, dewarp)
-        return parse(self._send(self.url, payload)[0], char_boxes)
+        return parse(self._send(self.url, payload)[0], char_boxes, word_boxes)
 
     def read_file(self, file: bytes, media_type: str = "application/pdf", *, task: str = "text",
                   dpi: int = 200, redact: Collection[str] = ()) -> Document:

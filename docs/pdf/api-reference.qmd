@@ -1,5 +1,5 @@
 ---
-title: 智慧文件辨識與去識別化平台 API 使用說明
+title: 智慧文件辨識與去識別化平台 API 介面規格
 subtitle: 文字辨識與個資遮蔽
 type: reference
 version: "1.0.0"
@@ -8,7 +8,7 @@ status: active
 ---
 
 ```{=latex}
-\makecover[2]{API 使用說明}
+\makecover[2]{API 介面規格}
 ```
 
 {{< include ../zh-TW/api-quickstart.md >}}

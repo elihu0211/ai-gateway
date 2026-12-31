@@ -165,18 +165,22 @@ jobs:
           /usr/bin/python3 services/ocr/examples/documents.py two-pages.pdf --model pp-ocr | tee result.txt
           test -s result.txt
           OCR_MODEL=apple-vision services/ocr/examples/documents.sh samples/hello.png json
-          # LiteLLM 自己的 /v1/ocr：上傳檔案、從 0 起算的頁碼，以及 extra_body 中的選項
-          ocr() { curl -sS --fail-with-body http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY" "$@"; }
-          ocr -F model=pp-ocr -F file=@two-pages.pdf -F pages=1 | tee ocr.json
-          jq -e '.schema == "document.v1" and [.pages[].page] == [2] and (.pages[0].markdown | length > 0)' ocr.json
-          # chat 與 OCR 共用模型名稱；權重或端點過濾設錯時，只有部分呼叫會失敗
+          # 一般金鑰走文件 API：選頁、取 document.v1，回應不指名模型
+          docs() { curl -sS --fail-with-body "http://127.0.0.1:4000/v1/documents$1" -H "Authorization: Bearer $OCR_API_KEY" "${@:2}"; }
+          id="$(docs "" -F file=@two-pages.pdf -F pages=2 -F task=markdown -F model=pp-ocr | jq -r .id)"
+          for _ in $(seq 60); do
+            docs "/$id" | tee job.json | jq -e '.status == "completed" or .status == "failed"' >/dev/null && break
+            sleep 2
+          done
+          jq -e '.status == "completed" and (has("model") | not)' job.json
+          docs "/$id/result?format=document.v1" | tee doc.json
+          jq -e '.schema == "document.v1" and [.pages[].page] == [2] and (.pages[0].markdown | length > 0) and
+            (has("model") | not) and (.pages[0] | has("model_versions") | not)' doc.json
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:4000/v1/ocr -H "Authorization: Bearer $OCR_API_KEY")" = 404 ]
           jq -n --arg image "data:image/png;base64,$(base64 -i samples/hello.png)" '{model: "apple-vision",
             messages: [{role: "user", content: [{type: "image_url", image_url: {url: $image}}]}]}' >chat.json
-          for _ in $(seq 8); do
-            ocr -F model=apple-vision -F file=@samples/hello.png -F 'extra_body={"task": "text"}' | jq -e '.pages[0].text | length > 0'
-            curl -sS --fail-with-body http://127.0.0.1:4000/v1/chat/completions -H "Authorization: Bearer $OCR_API_KEY" \
-              -H "Content-Type: application/json" -d @chat.json | jq -e '.choices[0].message.content | length > 0'
-          done
+          curl -sS --fail-with-body http://127.0.0.1:4000/v1/chat/completions -H "Authorization: Bearer $OCR_API_KEY" \
+            -H "Content-Type: application/json" -d @chat.json | jq -e '.choices[0].message.content | length > 0'
           # 經由 LiteLLM 呼叫 redact 模型並帶自己的參數（extra_body），用一張沒有資料要塗的頁面
           /usr/bin/python3 services/redact/examples/redact.py samples/hello.png redacted.png --visual barcodes
           test -s redacted.png

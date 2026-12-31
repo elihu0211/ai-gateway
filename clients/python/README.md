@@ -21,7 +21,7 @@ for line in reading.lines:
 
 ## 整份 PDF
 
-`read_file` 把檔案原樣送到 [`POST /v1/ocr`](../../docs/zh-TW/api.md#ocr-端點)。閘道把頁面轉成圖再讀；除了 `apple-vision`，每個引擎還會先把頁面轉正：
+`read_file` 把檔案原樣上傳到[文件 API](../../docs/zh-TW/documents-api.md)，等它讀完再回傳。伺服器把頁面轉成圖再讀；除了 `apple-vision`，每個引擎還會先把頁面轉正：
 
 ```python
 document = client.read_file(pdf_bytes)  # 影像：client.read_file(png_bytes, "image/png")
@@ -35,15 +35,16 @@ for page in document.pages:
 
 | 型別 | 欄位 |
 | :--- | :--- |
-| `Document` | `model`：讀它的引擎；`pages`；`redactions`，沒給 `redact` 時是空的 |
+| `Document` | `model`：讀它的引擎，一般金鑰是 `None`；`pages`；`redactions`，沒給 `redact` 時是空的 |
 | `Redaction` | `page`；`type`，例如 `tw_id`；`bbox`：要遮的範圍，以原送出頁面的像素計 |
 | `Page` | `page`：在檔案中的頁碼，從 1 起算；`width`、`height`、`rotation`；`text`；`lines`；`review`：有疑慮但指不出是哪一行，或讀取被截斷時為真 |
 | `DocumentLine` | `text`；`confidence`，引擎沒給時是 `None`；`bbox`：轉正前、原送出頁面上的像素；`review`；`alternatives`：兩個讀取器不一致時各自讀到的內容；`status`：`hybrid-ocr` 兩個讀取器的比對結果 `agreed`、`resolved` 或 `review`，只有一個讀取器或閘道還不提供時是 `None` |
 
 - `redact=("tw_id", "arc", "passport")` 會用同一次讀取指出這類資料的位置，文字與行仍然保留原內容。太舊、不會找的閘道會拋出 `InvalidResponse`，不會當成乾淨的頁面放過。
 - `task` 預設 `text`；`dpi`（72 到 300，預設 200）是 PDF 轉圖的解析度。
-- 頁數超過閘道單次上限（`OCR_SYNC_MAX_PAGES`，預設 5）的檔案會以 413 `Rejected`。客戶端不會自動拆檔：分批送，或改用[文件 API](../../docs/zh-TW/documents-api.md)。
-- 只要有一頁讀不出來，整個呼叫失敗。
+- 客戶端代你輪詢直到完成，取回結果後刪除伺服器上的文件。`timeout` 是整個呼叫的等待上限。
+- 一份最多 200 頁、50 MB，超過時以 `Rejected` 或 `Unread` 回報。客戶端不會自動拆檔。
+- 只要有一頁讀不出來，整個呼叫以 `Unread` 失敗。
 - `sikadeer-ocr` 沒有行，`lines` 是空的。任務 `kv` 的 `text` 是空的，它的欄位這個客戶端不回傳。
 - 頁面或其中一行有 `review` 時，`page.text` 不算確認過。
 - 要不要人看，看 `line.review`，不是 `line.status`。`agreed` 不代表正確，`resolved` 的行也可能錯：見[各值的意思](../../docs/zh-TW/document-format.md#行的-status)。

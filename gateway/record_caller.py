@@ -1,6 +1,6 @@
 """把呼叫端位址寫進每個請求的用量紀錄，就像 LiteLLM 自己對 chat 請求所做的那樣。
 
-成功的 `/v1/ocr` 會遺失它：LiteLLM 把位址記在 `metadata`，紀錄卻取自 `litellm_metadata`，兩者之間只搬金鑰的
+成功的請求走 `litellm_metadata` 的路由（如 `/v1/responses`、`/v1/messages`）時會遺失它：LiteLLM 把位址記在 `metadata`，紀錄卻取自 `litellm_metadata`，兩者之間只搬金鑰的
 欄位。`/v1/documents` 從來沒有位址，還會採用呼叫端自己寫在主體裡的值。gateway/run.sh 讓 LiteLLM 在 worker
 啟動時、回應任何請求前執行 `install`。
 """
@@ -21,7 +21,7 @@ def expect(function: Callable[..., Any], *names: str) -> inspect.Signature:
 
 
 def carry_address(helpers: Any) -> None:
-    """用於 `/v1/ocr`。閘道記下的值取代呼叫端可能寫在 `litellm_metadata` 的值。"""
+    """用於紀錄取自 `litellm_metadata` 的路由。閘道記下的值取代呼叫端可能寫在 `litellm_metadata` 的值。"""
     merge = helpers.add_missing_spend_metadata_to_litellm_metadata
     expect(merge, "litellm_metadata", "metadata")
 

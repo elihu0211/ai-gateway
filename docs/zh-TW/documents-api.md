@@ -1,6 +1,6 @@
-# 文件 API：整份 PDF 的非同步辨識
+# 文件 API：影像與 PDF 的非同步辨識
 
-給要送整份 PDF 或多張影像的呼叫端。上傳後立刻拿到工作 ID，伺服器在背景拆頁併發辨識，你查進度、取結果、刪除，也能列出自己的文件、在完成時收到 [webhook](#webhook)。單張影像或 5 頁內的文件用 [`/v1/ocr`](api.md#ocr-端點) 即可，那裡的頁碼從 0 起算，這裡從 1。前提：服務已依[伺服器部署](deploy-server.md)裝好，OCR 權重已下載。欄位級的完整定義見 [OpenAPI 規格](../openapi/documents.yaml)。
+給要讀影像或 PDF 的呼叫端；讀檔案只有這一條路，只需要上傳 `file`。上傳後立刻拿到工作 ID，伺服器在背景拆頁併發辨識，你查進度、取結果、刪除，也能列出自己的文件、在完成時收到 [webhook](#webhook)。頁碼從 1 起算。`paddleocr-vl` 與 `uzhi-ocr` 不在這裡提供，只能經 [Chat Completions](api.md#chat-completions)。前提：服務已依[伺服器部署](deploy-server.md)裝好，OCR 權重已下載。欄位級的完整定義見 [OpenAPI 規格](../openapi/documents.yaml)。
 
 位址與其他端點相同：本機是 `http://127.0.0.1:4000`，其他機器用[對外公開](deploy-server.md#10-讓其他機器連入)的 `https://` 位址。
 
@@ -37,7 +37,7 @@ export OCR_API_KEY=sk-換成剛印出的金鑰
 **3. 上傳**，記下工作 ID：
 
 ```bash
-ID=$(curl -sS http://127.0.0.1:4000/v1/documents -H "Authorization: Bearer $OCR_API_KEY" -F file=@samples/hello.png -F model=pp-ocr | plutil -extract id raw -o - -) && echo "$ID"
+ID=$(curl -sS http://127.0.0.1:4000/v1/documents -H "Authorization: Bearer $OCR_API_KEY" -F file=@samples/hello.png | plutil -extract id raw -o - -) && echo "$ID"
 ```
 
 **4. 等到做完**。印出 `completed` 或 `failed` 就停；印出別的或出錯，多半是金鑰或服務的問題，見[錯誤](#錯誤)：
@@ -56,7 +56,7 @@ done
 curl -sS "http://127.0.0.1:4000/v1/documents/$ID/result?format=document.v1" -H "Authorization: Bearer $OCR_API_KEY"
 ```
 
-印出的是 [`document.v1`](document-format.md#結構)，和 `/v1/ocr` 同一結構：文字在 `pages[].text`，要人看的地方在 `review`。
+印出的是 [`document.v1`](document-format.md#結構)：文字在 `pages[].text`，要人看的地方在 `review`。
 
 **6. 刪除**。不刪的話，結果在 24 小時後自動刪除：
 
@@ -75,33 +75,34 @@ curl -sS -X DELETE http://127.0.0.1:4000/v1/documents/$ID -H "Authorization: Bea
 ## 2. 上傳
 
 ```bash
-curl -s http://127.0.0.1:4000/v1/documents -H "Authorization: Bearer $OCR_API_KEY" -H "Idempotency-Key: $(uuidgen)" -F file=@scan.pdf -F model=hybrid-ocr
+curl -s http://127.0.0.1:4000/v1/documents -H "Authorization: Bearer $OCR_API_KEY" -H "Idempotency-Key: $(uuidgen)" -F file=@scan.pdf
 ```
 
 | 欄位 | 值 | 預設 |
 | :--- | :--- | :--- |
-| `file` | PDF（不可加密碼）、PNG、JPEG、TIFF（可多頁）、WebP、BMP | 必填 |
+| `file` | PDF（不可加密碼）、PNG、JPEG、TIFF（可多頁）、WebP、BMP、HEIC | 必填 |
 | `model` | `hybrid-ocr`、`pp-ocr`、`sikadeer-ocr`、`apple-vision`、`auto-ocr`（[怎麼選](ocr-models.md)） | `hybrid-ocr` |
 | `task` | `text`、`markdown`、`json`、`kv`；`apple-vision` 與 `auto-ocr` 只有 `text`，`pp-ocr` 不做 `kv`。`markdown`、`json` 在 `pp-ocr` 與 `hybrid-ocr` 是版面與表格模型組合辨識出的行 | `text`；有 `document_annotation_format` 或 `stamp_fields` 時是 `markdown`（該模型只有 `kv` 能取欄位時是 `kv`） |
 | `dpi` | PDF 頁面渲染解析度，72 到 300 | 200 |
 | `pages` | 只讀這些頁，例如 `1-3,5`；頁碼維持原檔的。超出檔案頁數時工作 `failed` | 全部 |
-| `page_range` | 和 `pages` 相同，從 1 起算，例如 `1-3,5`；`/v1/ocr` 也收這個欄位。兩個都給回 `400` | 全部 |
-| `document_annotation_format` | 要取回的表單欄位，JSON 字串，寫法同 [`/v1/ocr`](api.md#取回表單欄位) | 無 |
+| `document_annotation_format` | 要取回的表單欄位，JSON 字串，寫法見[取回表單欄位](api.md#取回表單欄位) | 無 |
 | `stamp_fields` | 要[檢查漏蓋章](api.md#檢查漏蓋章)的欄位標籤；用逗號分開或重複這個欄位 | 無 |
 | `redact_entities` | 要找位置的[個資種類](redact-api.md#entities)，寫法同上 | 無 |
 | `banned_chars`、`char_boxes`、`dewarp` | 和 [Chat Completions](api.md#請求) 相同，只有 `pp-ocr` 與 `hybrid-ocr` 能做 | 無、`false`、`true` |
 | `metadata` | 字串的 JSON 物件，最多 16 組（鍵 64 字、值 512 字）；原樣回在文件、結果、清單與 webhook，用來對回你的資料 | 無 |
 
-`document_annotation`、`stamp_checks` 與 `redactions` 只在 `format=document.v1` 的結果裡。和 `/v1/ocr` 一樣，模型做不到的選項在上傳時回 `400`；沒有作用或打錯字的欄位不擋上傳，列在該結果的 `warnings`：`ignored_<名稱>`。
+`document_annotation`、`stamp_checks` 與 `redactions` 只在 `format=document.v1` 的結果裡。模型做不到的選項在上傳時回 `400`；沒有作用或打錯字的欄位不擋上傳，列在該結果的 `warnings`：`ignored_<名稱>`。
 
 回應是 `202`，`Location` 標頭指向工作，`Retry-After` 是多久後再問，內容是工作狀態：
 
 ```json
-{"id": "doc_5785a2f700069d093cfe87c0", "object": "document", "status": "queued", "model": "hybrid-ocr",
+{"id": "doc_5785a2f700069d093cfe87c0", "object": "document", "status": "queued",
  "task": "text", "filename": "scan.pdf", "bytes": 202394, "metadata": {}, "pages": {"total": null, "completed": 0, "failed": 0},
  "page_status": [], "review_lines": 0, "error": null, "created_at": 1797652000, "updated_at": 1797652000,
  "expires_at": 1797738400}
 ```
+
+`model`、各頁的 `model_versions`、引擎名稱與 `readings` 只回給主金鑰；一般金鑰的回應、SSE 事件與 webhook 都沒有，錯誤訊息裡的引擎名稱也換成 the reader。上面是一般金鑰看到的樣子。
 
 **重送不重做**：帶 `Idempotency-Key`（最長 255 字元）時，同一個鍵配同一份檔案與欄位會回原來那個工作，標頭多 `Idempotent-Replayed: true`；配不同內容回 `422`。鍵只在工作存在期間有效，各呼叫者互不影響。
 
@@ -145,7 +146,7 @@ curl -s "http://127.0.0.1:4000/v1/documents/$ID/result?format=document.v1" -H "A
 
 | `format` | 內容 |
 | :--- | :--- |
-| `document.v1`（建議） | [通用文件格式](document-format.md)，和 `/v1/ocr` 同一結構 |
+| `document.v1`（建議） | [通用文件格式](document-format.md) |
 | `json`（預設） | `status`、`error`、逐頁結果 `pages[]`、待覆核清單 `review[]` |
 | `text` | 純文字，頁與頁之間是換頁字元 `\f`；失敗的頁留空 |
 | `markdown` | 每頁一節，附待覆核與失敗註記；`auto-ocr` 由模型寫出的頁另註明 |
@@ -162,7 +163,7 @@ curl -s "http://127.0.0.1:4000/v1/documents/$ID/result?format=document.v1" -H "A
 | `parse_status` | 結構化 `task` 的解析結果，`repaired` 表示拿掉了不完整的欄位，`invalid` 表示 `text` 不是合法結構 |
 | `review` | 這一頁要人工看的處數 |
 
-[`model_versions`](api.md#模型版本) 逐頁記：讀到一半時服務更新過的文件，各頁的版本可能不同。沒讀成的頁沒有這個欄位。
+主金鑰另看得到逐頁的 [`model_versions`](api.md#模型版本)：讀到一半時服務更新過的文件，各頁的版本可能不同。沒讀成的頁沒有這個欄位。
 
 ### 待覆核
 

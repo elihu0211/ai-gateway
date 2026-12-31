@@ -29,7 +29,7 @@ import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from documents.results import document
+from documents.results import document, public
 from documents.store import Store
 
 FILE = "webhooks.json"  # 放在 documents 資料夾：它保存簽署密鑰，只有擁有者可讀
@@ -200,10 +200,11 @@ class Notifier:
             self.store.forget_event(event["id"])
 
     def _body(self, event: dict, job: dict) -> dict:
-        state = document(job, self.store.page_states(job["id"]))
+        # webhook 屬於某個使用者，主金鑰沒有使用者：一律照一般金鑰的內容送
+        state = public(document(job, self.store.page_states(job["id"])))
         return {"id": event["id"], "object": "event", "type": event["type"], "created_at": int(event["created"]),
                 "data": {name: state[name] for name in
-                         ("id", "object", "status", "model", "task", "pages", "review_lines", "metadata", "error")}}
+                         ("id", "object", "status", "task", "pages", "review_lines", "metadata", "error")}}
 
 
 def main(arguments: Sequence[str]) -> int:

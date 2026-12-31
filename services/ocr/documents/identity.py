@@ -31,6 +31,7 @@ NOT_GRANTED = "this key is limited to other routes and cannot use documents"
 class Caller:
     owner: str
     models: frozenset[str] | None  # None：不限制
+    master: bool = False  # 主金鑰：回應才帶模型名稱
 
     def may_use(self, model: str) -> bool:
         return self.models is None or model in self.models
@@ -65,7 +66,8 @@ class Gateway:
             raise HTTPException(503, "the gateway cannot confirm the API key, retry later")
         allowed: frozenset[str] | None = frozenset(model["id"] for model in models.get("data", []))
         status, body = self.get("/key/info", sent)
-        if status == 404:  # master key：有效，但沒有自己的紀錄
+        master = status == 404
+        if master:  # master key：有效，但沒有自己的紀錄
             key = next(iter(sent.values())).removeprefix("Bearer ")
             owner = "key:" + hashlib.sha256(key.encode()).hexdigest()
         elif status == 200:
@@ -82,7 +84,7 @@ class Gateway:
             raise HTTPException(403, NOT_GRANTED)
         else:  # 絕不因閘道異常而把使用者的金鑰轉為另一個擁有者
             raise HTTPException(503, "the gateway cannot confirm the API key, retry later")
-        return Caller(owner, allowed)
+        return Caller(owner, allowed, master)
 
     def _get(self, path: str, headers: Mapping[str, str]) -> tuple[int, dict]:
         request = urllib.request.Request(self.url + path, headers=dict(headers))

@@ -100,6 +100,10 @@ def _set_side_by_side(columns: list[list[dict]]) -> bool:
         for column, width in zip(columns, widths))
 
 
+def _is_body(line: dict) -> bool:
+    return len(line["text"].strip()) >= MIN_CHARS
+
+
 def _mostly_vertical(lines: list[dict]) -> bool:
     return sum(len(line["text"]) for line in lines if is_column(line)) * 2 > sum(len(line["text"]) for line in lines)
 
@@ -107,10 +111,12 @@ def _mostly_vertical(lines: list[dict]) -> bool:
 def reading_order(lines: list[dict]) -> list[dict]:
     """多為直書欄：由右至左。否則列由上至下、列內由左至右；但版面分欄時，在橫跨各欄的行之間逐欄讀。
 
-    計數的是字元而非行：直書旁偵測器常把標點各自找成行，數量比欄還多。"""
+    欄界與是否並排只看成段文字的長行（至少 MIN_CHARS 字）：表格儲存格與圖表刻度之間的空隙不是欄界，否則頁面角落的一張表就讓
+    整頁的內文逐列交錯。短行依位置歸欄。計數的是字元而非行：直書旁偵測器常把標點各自找成行，數量比欄還多。"""
     if _mostly_vertical(lines):
         return sorted(lines, key=lambda line: -line["bbox"][0])
-    gutters = _gutters(lines)
+    body = [line for line in lines if _is_body(line)]
+    gutters = _gutters(body)
     if not gutters:
         return _rows(lines)
 
@@ -124,7 +130,7 @@ def reading_order(lines: list[dict]) -> list[dict]:
         if not across:
             for line in stretch:
                 columns[sum(gutter < (line["bbox"][0] + line["bbox"][2]) / 2 for gutter in gutters)].append(line)
-        if not across and _set_side_by_side(columns):
+        if not across and _set_side_by_side([[line for line in column if _is_body(line)] for column in columns]):
             ordered += [line for column in columns for line in _rows(column)]
         else:
             ordered += _rows(stretch)

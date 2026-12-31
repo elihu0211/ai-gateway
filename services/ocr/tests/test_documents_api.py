@@ -173,7 +173,7 @@ class Api(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(headers.get_content_type(), "text/markdown")
         self.assertIn("## 第 2 頁", markdown)
 
-    async def test_an_upload_takes_the_options_of_v1_ocr(self):
+    async def test_an_upload_takes_the_read_options(self):
         self.documents.prepare = worker.prepare_document
         read_page = self.reader.read_page
 
@@ -188,7 +188,7 @@ class Api(unittest.IsolatedAsyncioTestCase):
         schema = {"type": "json_schema", "json_schema": {"name": "f", "schema": {
             "type": "object", "properties": {"姓名": {"type": "string"}}}}}
         status, _, job = await self.upload(document_annotation_format=json.dumps(schema), stamp_fields="章,簽名",
-                                           page_range="2", tsk="x", model="pp-ocr")
+                                           pages="2", tsk="x", model="pp-ocr")
         self.assertEqual((status, job["task"]), (202, "markdown"), job)
         await self.finished(job["id"])
         _, _, out = await self.call("GET", f"/v1/documents/{job['id']}/result?format=document.v1")
@@ -198,21 +198,55 @@ class Api(unittest.IsolatedAsyncioTestCase):
                          [("章", "missing"), ("簽名", "unknown")])
         self.assertIn({"page": 2, "code": "ignored_tsk"}, out["warnings"])
 
-    async def test_what_an_upload_cannot_do_is_refused_as_on_v1_ocr(self):
+    async def test_what_an_upload_cannot_do_is_refused(self):
         self.documents.prepare = worker.prepare_document
         schema = json.dumps({"type": "json_schema", "json_schema": {"schema": {
             "type": "object", "properties": {"a": {"type": "string"}}}}})
-        refusals: list[tuple[int, dict[str, Any]]] = [(400, {"pages": "1", "page_range": "1"}),
-                               (400, {"model": "apple-vision", "document_annotation_format": schema}),
+        refusals: list[tuple[int, dict[str, Any]]] = [(400, {"model": "apple-vision", "document_annotation_format": schema}),
                                (400, {"model": "pp-ocr", "task": "text", "stamp_fields": "章"}),
                                (400, {"model": "sikadeer-ocr", "banned_chars": "1"}),
-                               (400, {"bbox_annotation_format": "{}"}),
                                (422, {"document_annotation_format": "{oops"}),
                                (422, {"char_boxes": "perhaps"})]
         for status, fields in refusals:
             got, _, body = await self.upload(**fields)
             self.assertEqual(got, status, (fields, body))
         self.assertEqual(self.store.active(), 0)
+
+    async def test_markdown_unless_another_task_or_an_engine_without_it_is_asked_for(self):
+        schema = {"type": "json_schema", "json_schema": {"name": "f", "schema": {"type": "object"}}}
+        for model, task, asked, expected in (("pp-ocr", None, True, "markdown"), ("hybrid-ocr", None, False, "text"),
+                                             ("apple-vision", None, False, "text"), ("pp-ocr", "json", True, "json"),
+                                             ("sikadeer-ocr", None, True, "kv")):
+            fields: dict[str, object] = {"document_annotation_format": json.dumps(schema)} if asked else {}
+            chosen, _ = await worker.prepare_document(mock.Mock(), model, task, fields)
+            self.assertEqual(chosen, expected, (model, task, asked))
+
+    async def test_only_the_master_key_is_told_which_models_read(self):
+        read_page = self.reader.read_page
+
+        async def engines(job, number):
+            return {**await read_page(job, number), "model_versions": {"pp_ocrv6": "0a1b"}, "routed_to": "pp-ocr",
+                    "route_reason": "fast_ok"}
+
+        self.reader.read_page = engines
+        names = ("hybrid-ocr", "pp-ocr", "pp_ocr", "sikadeer", "model_versions", '"model"', "routed_to")
+        for key, told in (("sk-alice", False), ("sk-master", True)):
+            _, _, job = await self.upload(key=key)
+            await self.finished(job["id"], key)
+            path = f"/v1/documents/{job['id']}"
+            said = [job]
+            for suffix in ("", "/result", "/result?format=document.v1", "/events"):
+                said.append((await self.call("GET", path + suffix, key))[2])
+            said.append((await self.call("GET", "/v1/documents", key))[2])
+            for body in said:
+                text = body if isinstance(body, str) else json.dumps(body)
+                if not told:
+                    self.assertFalse([name for name in names if name in text], text)
+            self.assertEqual("model" in said[1], told)
+            self.assertEqual("model_versions" in said[2]["pages"][0], told)
+        status, _, body = await self.upload(model="whisper")
+        self.assertEqual(status, 422)
+        self.assertNotIn("hybrid-ocr", body["error"]["message"])
 
     async def test_an_option_makes_it_another_request(self):
         self.documents.prepare = worker.prepare_document
@@ -363,7 +397,7 @@ class Api(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 401)
         self.assertEqual(list(self.store.incoming.iterdir()), [])
         status, _, body = await self.upload(key="sk-limited", model="hybrid-ocr")
-        self.assertEqual((status, body["error"]["message"]), (403, "this key may not use hybrid-ocr"))
+        self.assertEqual((status, body["error"]["message"]), (403, "this key may not use the reader"))
         status, _, _ = await self.upload(key="sk-limited", model="apple-vision")
         self.assertEqual(status, 202)
 
@@ -405,7 +439,7 @@ class Api(unittest.IsolatedAsyncioTestCase):
     async def test_refused_uploads_leave_nothing_behind(self):
         cases: list[tuple[int, dict[str, Any]]] = [
             (415, {"file": b"just text"}),
-            (415, {"file": b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00"}),
+            (415, {"file": b"GIF89a\x01\x00\x01\x00"}),
             (400, {"file": b""}),
             (413, {"file": PNG + b"0" * 20_000}),
             (400, {"model": "pp-ocr", "task": "kv"}),
@@ -566,10 +600,23 @@ class Rendering(unittest.TestCase):
         self.assertEqual(page.getpixel((100, 50)), (0, 0, 0))
 
 
+class Heic(unittest.TestCase):
+    def test_a_heic_image_is_taken_and_decoded(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source, heic = pathlib.Path(folder, "page.png"), pathlib.Path(folder, "page.heic")
+            Image.new("RGB", (64, 32), "white").save(source)
+            subprocess.run(["sips", "-s", "format", "heic", str(source), "--out", str(heic)], check=True,
+                           capture_output=True)
+            with heic.open("rb") as file:
+                stored, _, _, kind = api.save(file, pathlib.Path(folder), 1_000_000)
+            self.assertEqual(kind, "image/heic")
+            self.assertEqual(render.count_pages(str(stored), kind), 1)
+            self.assertEqual(render.render(render.PageRef(str(stored), kind, 1, 200), 1_000_000).size, (64, 32))
+
+
 class Description(unittest.TestCase):
     def test_openapi_files_match_the_code(self):
         for target, text in ((export_openapi.TARGET, export_openapi.dump(worker.app)),
-                             (export_openapi.OCR_TARGET, export_openapi.as_yaml(export_openapi.ocr_spec(worker))),
                              (export_openapi.GATEWAY_TARGET, export_openapi.as_yaml(export_openapi.whole_spec(worker)))):
             self.assertEqual(target.read_text(), text, "run services/ocr/export_openapi.py")
 

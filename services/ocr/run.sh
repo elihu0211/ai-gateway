@@ -13,6 +13,6 @@ no_backup "$DOCUMENTS_DIR" || tmutil addexclusion "$DOCUMENTS_DIR" ||
   echo "warning: could not exclude $DOCUMENTS_DIR from Time Machine" >&2
 
 # 行程與執行緒數：services/ocr/config/ocr_config.yaml
-# 個資規則即去識別化服務的規則：/v1/ocr 的 `redact_entities`
+# 個資規則即去識別化服務的規則：/v1/documents 的 `redact_entities`
 export PYTHONPATH="$ROOT/lib:$ROOT/clients/python/src:$ROOT/services/redact/src:$ROOT/services/ocr/src:$ROOT/services/ocr"
 exec "$venv/bin/uvicorn" worker:app --host 127.0.0.1 --port "$PORT"

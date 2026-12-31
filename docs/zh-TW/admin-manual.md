@@ -286,7 +286,7 @@ curl -sS -H @- http://127.0.0.1:4000/v1/models <<<"Authorization: Bearer $TENANT
 清單以外的模型應回 403：
 
 ```bash
-curl -sS -o /dev/null -w '%{http_code}\n' -H @- http://127.0.0.1:4000/v1/ocr -F model=apple-vision -F file=@samples/hello.png <<<"Authorization: Bearer $TENANT_KEY"
+curl -sS -o /dev/null -w '%{http_code}\n' -H @- http://127.0.0.1:4000/v1/documents -F model=apple-vision -F file=@samples/hello.png <<<"Authorization: Bearer $TENANT_KEY"
 ```
 
 文件 API 這行應回 200：

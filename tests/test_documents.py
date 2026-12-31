@@ -512,7 +512,7 @@ class Formats(unittest.TestCase):
     def test_markdown_says_when_the_vision_model_wrote_a_page(self):
         pages = [{"number": 1, "status": "completed", "review": 0, "error": None,
                   "result": json.dumps({"text": "好", "lines": [], "routed_to": "paddleocr-vl"})}]
-        self.assertIn("本頁文字由 paddleocr-vl 寫出", as_markdown({**self.JOB, "model": "auto-ocr"}, pages))
+        self.assertIn("本頁文字由視覺模型寫出", as_markdown({**self.JOB, "model": "auto-ocr"}, pages))
         self.assertNotIn("paddleocr-vl", as_markdown(self.JOB, self.PAGES))
 
     def test_marks_of_the_full_model_need_a_person(self):

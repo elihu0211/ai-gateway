@@ -56,6 +56,70 @@ flowchart TB
 
 每一行由兩個不生成文字的讀取器各讀一次，語言模型只看中文爭議行與整頁欄位抽取。`pp-ocr` 只有 PP-OCRv6 一讀，不仲裁，只有被印章壓到、被另一張紙蓋住，或數字對不上的行標示覆核。前處理的步驟每次都跑，沒有開關。`auto-ocr` 照 `pp-ocr` 讀，模糊傳真頁與讀不好的頁另把整頁交給 `paddleocr-vl`，條件與退回方式見[雙階段路由](#分層前處理編譯過的運算與多租戶公平佇列)。模組對照與仲裁規則見[雙讀架構](../../services/ocr/docs/ARCHITECTURE.md)。
 
+## 辨識怎麼切換
+
+切換分三層：呼叫端的 `model` 決定走哪條路，`task` 決定要不要版面模型或完整版，最後只有 `hybrid-ocr`（逐行）與 `auto-ocr`（整頁）會在讀的中途改變做法。沒有任何一層依「混合版面」或「中日韓掃描」分流。
+
+### 依 model 與 task
+
+```mermaid
+flowchart TB
+    R["請求"] --> E{"端點"}
+    E -->|"/v1/documents"| D["model 省略時 hybrid-ocr<br/>不提供兩個 MLX 模型"]
+    E -->|"/v1/chat/completions"| M{"model"}
+    D --> M
+    M -->|"apple-vision"| AV["Apple Vision<br/>markdown、json 只在 Chat Completions"]
+    M -->|"auto-ocr"| AU["只做 text<br/>見下方升級圖"]
+    M -->|"paddleocr-vl、uzhi-ocr"| V["MLX 服務 :8004<br/>整頁生成"]
+    M -->|"redact"| RD["去識別化服務 :8002<br/>用 ocr_model 讀，預設 pp-ocr"]
+    M -->|"sikadeer-ocr"| F["full 池：SikaDeer-OCR 讀整頁"]
+    M -->|"pp-ocr、hybrid-ocr"| T{"task"}
+    RD --> T
+    T -->|"text"| P["pp-ocr：fast 池單讀<br/>hybrid-ocr：dual 池雙讀"]
+    T -->|"markdown、json"| S["同上的行＋版面與表格模型"]
+    T -->|"kv，限 hybrid-ocr"| F
+    V -->|"重複回 422、超時回 408"| X["不回傳半篇文字"]
+```
+
+`hybrid-ocr` 沒有版面與表格模型的檔案時，`markdown` 與 `json` 改由 full 池讀整頁；`pp-ocr` 不做 `kv`。
+
+### hybrid-ocr：逐行裁定
+
+```mermaid
+flowchart TB
+    I["頁面"] --> PRE["轉正、攤平翻拍、分開疊放的單據"]
+    PRE --> DET["PP-OCRv6 找行"]
+    DET --> A["讀者 A：PP-OCRv6"]
+    DET --> B["讀者 B：SikaDeer-Flash"]
+    A --> ARB{"仲裁"}
+    B --> ARB
+    ARB -->|"一致或可裁定"| OK["採用"]
+    ARB -->|"爭議且中文占一半以上"| G["SikaDeer-OCR 第三讀"]
+    ARB -->|"其他爭議"| RV["標 ⟦甲|乙⟧ 給人看"]
+    G -->|"與讀者 A 相同"| OK
+    G -->|"不同"| RV
+```
+
+第三讀只能確認讀者 A，不會寫進新文字。被印章或另一張紙蓋住的行，一律交給人看。
+
+### auto-ocr：整頁升級
+
+```mermaid
+flowchart TB
+    I["頁面"] --> PRE{"模糊傳真？"}
+    PRE -->|"是"| VL1["PaddleOCR-VL"]
+    PRE -->|"否"| PP["pp-ocr"]
+    VL1 -->|"有完整回答"| OUT["回傳模型文字，沒有行框"]
+    VL1 -->|"失敗"| PP
+    PP --> POST{"品質差、模糊、<br/>直書過半或低信心字 10 %？"}
+    POST -->|"否"| KEEP["回傳 pp-ocr 的結果"]
+    POST -->|"是"| VL2["PaddleOCR-VL<br/>讀前已失敗過就不再試"]
+    VL2 -->|"有完整回答"| OUT2["換成模型文字"]
+    VL2 -->|"失敗"| KEEP
+```
+
+失敗指連不上、超過 120 秒、被截斷、空白，或被[失控防護](ocr-models.md)擋下。門檻在 [`router.py`](../../services/ocr/src/pipeline/router.py)。
+
 ## 元件
 
 ```mermaid
@@ -254,17 +318,9 @@ OCR 管線為什麼這樣分工見[雙讀架構](../../services/ocr/docs/ARCHITE
 - **併批。** 同時在等的爭議行併成一次解碼呼叫，上限 `OCR_BATCH_LINES`，同尺寸的裁圖共用一批。
 - **不冷卻。** LiteLLM 預設把失敗的後端暫停一段時間。這裡每個模型只有一個後端，暫停等於全部拒絕。
 
-### 一個 OCR 模型，兩筆設定
+### 讀檔案只有文件 API
 
-LiteLLM 內建的 `/v1/ocr` 只接 Mistral 這類供應商，Chat Completions 走 OpenAI 格式，所以每個 OCR 模型在 `gateway/config.yaml` 有同名的兩筆，指向同一個服務。
-
-| 做法 | 採用 | 原因 |
-| :--- | :--- | :--- |
-| 同名兩筆，以 `weight` 與 `supported_endpoints` 分流 | 是 | 金鑰、模型限制、速率與用量兩個端點共用一份 |
-| 用 `order` 分流 | 否 | 失敗的呼叫會再送一次 |
-| 把 `/v1/ocr` 直接轉送到服務（pass-through） | 否 | 服務要自己驗金鑰，也套不到模型的速率限制與用量 |
-
-實測於 LiteLLM 1.114.3（2026-12）；升級時由 CI 的 install 工作再驗。
+`gateway/config.yaml` 每個模型一筆，供 Chat Completions 使用；讀影像與 PDF 檔走 `/v1/documents`，由閘道轉送到 OCR 服務。LiteLLM 內建的 `/v1/ocr` 與 `/ocr` 由 `gateway/api_contract.py` 一律回 404。
 
 ### 用程序，不用執行緒
 
@@ -360,7 +416,7 @@ PP-OCRv6 的偵測與辨識（讀取器 A）與 SikaDeer-Flash（讀取器 B）�
 
 #### Mac Studio M5 Max 48 GB 實測基準（`115ea8e`，2026-12-24，合成測試頁）
 
-部署 PR #64 + PR #65 後直接對 `http://127.0.0.1:8001/v1/ocr` 量測（`fast × 8`、`dual × 6`、`full × 2`、`rec_batch: 4`、`MERGE_LINES: 64`、`OCR_COREML=true`；24 行繁體中文 A4 頁 `1654×2339`、6 欄位中文表單 `900×500`、5 頁 200 DPI PDF）：
+部署 PR #64 + PR #65 後直接對 OCR 服務（`127.0.0.1:8001`）量測（`fast × 8`、`dual × 6`、`full × 2`、`rec_batch: 4`、`MERGE_LINES: 64`、`OCR_COREML=true`；24 行繁體中文 A4 頁 `1654×2339`、6 欄位中文表單 `900×500`、5 頁 200 DPI PDF）：
 
 | 負載 | 併發 / 總量 | 結果 | 吞吐量 / 耗時 | `p50` | `p95` |
 | :--- | :---: | :---: | :---: | :---: | :---: |

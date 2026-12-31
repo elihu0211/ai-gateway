@@ -32,7 +32,7 @@
 <table>
   <tr>
     <td width="33%" valign="top"><b>🔒 跑在自己的 Mac</b><br>模型在本機執行，輸入與結果不寫進紀錄。</td>
-    <td width="33%" valign="top"><b>🔌 OpenAI 相容</b><br>標準 Chat Completions，另有直接收檔案的 <a href="docs/zh-TW/api.md#ocr-端點"><code>/v1/ocr</code></a> 與給整份 PDF 的非同步<a href="docs/zh-TW/documents-api.md">文件 API</a>。</td>
+    <td width="33%" valign="top"><b>🔌 OpenAI 相容</b><br>標準 Chat Completions；讀影像與 PDF 走非同步<a href="docs/zh-TW/documents-api.md">文件 API</a>，只要上傳檔案。</td>
     <td width="33%" valign="top"><b>🚦 會排隊</b><br>有界佇列，滿了回 429；當掉或卡住的程序自動換掉。</td>
   </tr>
   <tr>
@@ -124,7 +124,7 @@ cd ~/macos-ai-gateway && scripts/service.sh install
 | [開發](docs/zh-TW/development.md) | 操作指南 | 修改、測試、新增服務、升級與發佈 |
 | [API 使用說明](docs/zh-TW/api-quickstart.md) | 指南 | 給第三方的精簡版，`api-reference.pdf` 的內容 |
 | [第三方串接規格書](docs/zh-TW/integration-spec.md) | 參考 | 交給串接方的一份文件；[整套對外 API 的 OpenAPI](docs/openapi/gateway.yaml) |
-| [API](docs/zh-TW/api.md) | 參考 | 選端點、欄位、錯誤與範例；[OpenAPI](docs/openapi/ocr.yaml) |
+| [API](docs/zh-TW/api.md) | 參考 | 選端點、欄位、錯誤與範例；[OpenAPI](docs/openapi/gateway.yaml) |
 | [用 Postman 呼叫](docs/zh-TW/postman.md) | 操作指南 | 匯入哪些檔案、設定、上傳圖片、取回表單欄位 |
 | [文件 API](docs/zh-TW/documents-api.md) | 操作指南 | 送整份 PDF，追進度、取結果；[OpenAPI](docs/openapi/documents.yaml) |
 | [設定](docs/zh-TW/configuration.md) | 參考 | 設定值、腳本、密鑰與檔案位置 |

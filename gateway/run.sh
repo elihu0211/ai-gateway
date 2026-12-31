@@ -44,7 +44,7 @@ export LITELLM_TELEMETRY_DISABLED=true
 grep -qs LITELLM_WORKER_STARTUP_HOOKS gateway/.venv/lib/python*/site-packages/litellm/proxy/proxy_server.py ||
   die "this LiteLLM version runs no startup hooks, which gateway/hide_internals.py needs"
 # 第二個 hook 把呼叫端位址寫進每筆用量紀錄：見 gateway/record_caller.py
-# 第三個讓所有公開路由回相同的錯誤，並讓 /v1/ocr 收得到它的選項：見 gateway/api_contract.py。
+# 第三個讓所有公開路由回相同的錯誤，並拿掉 /v1/ocr：見 gateway/api_contract.py。
 # 它回應的是前兩者處理後的內容。它和各服務共用 lib/aigw/errors.py。
 # 第四個讓能呼叫 API 的金鑰都能使用文件 API：見 gateway/documents_access.py。
 export PYTHONPATH="$ROOT/gateway:$ROOT/lib"

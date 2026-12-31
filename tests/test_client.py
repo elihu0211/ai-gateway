@@ -1,4 +1,3 @@
-import base64
 import errno
 import http.client
 import http.server
@@ -21,7 +20,7 @@ sys.path[:0] = [str(ROOT / "clients" / "python" / "src"), str(ROOT / "lib")]
 
 from aigw import document  # noqa: E402
 from aigw_client import (Document, DocumentLine, GatewayError, InvalidResponse, OcrClient, Page, Redaction,  # noqa: E402
-                         RateLimited, Rejected, Unauthorized, Unavailable, Untrusted)
+                         RateLimited, Rejected, Unauthorized, Unavailable, Unread, Untrusted)
 from aigw_client import ocr  # noqa: E402
 from aigw_client.ocr import parse  # noqa: E402
 
@@ -41,7 +40,7 @@ SECRET = "\u865b\u69cb\u7684\u5167\u5bb9"  # 代表頁面上寫的內容：不�
 def file_page(number: int, *lines: dict[str, Any], **extra: Any) -> dict[str, Any]:
     return {"page": number, "status": "ok", "width": 1654, "height": 2339, "rotation": 0,
             "text": "\n".join(line["text"] for line in lines), "markdown": None, "lines": list(lines), "blocks": [],
-            "fields": [], "model_versions": {}, "error": None, "index": number - 1, "images": [], **extra}
+            "fields": [], "model_versions": {}, "error": None, **extra}
 
 
 def file_line(name: str, text: str, **extra: Any) -> dict[str, Any]:
@@ -50,11 +49,19 @@ def file_line(name: str, text: str, **extra: Any) -> dict[str, Any]:
 
 
 def file_answer(*pages: dict[str, Any], **extra: Any) -> dict[str, Any]:
-    """閘道 POST /v1/ocr 的回應：document.v1 與 Mistral OCR API 的欄位。"""
+    """GET /v1/documents/{id}/result?format=document.v1 的回應。"""
     return {"schema": "document.v1", "id": None, "status": "completed", "model": "hybrid-ocr",
             "source": {"media_type": "application/pdf", "sha256": "00", "page_count": len(pages)},
-            "pages": list(pages), "review": [], "redactions": [], "output": None, "warnings": [],
-            "document_annotation": None, "usage_info": {"pages_processed": len(pages), "doc_size_bytes": 3}, **extra}
+            "pages": list(pages), "review": [], "redactions": [], "output": None, "warnings": [], **extra}
+
+
+def job(status: str = "queued", **more: Any) -> dict[str, Any]:
+    return {"id": "doc_1", "object": "document", "status": status, "error": None, **more}
+
+
+def read_as(result: Any) -> list:
+    """一次順利的 read_file：上傳時就讀完、取結果、刪除。"""
+    return [(202, job("completed"), {}), (200, result, {}), (200, {"deleted": True}, {})]
 
 
 def completion(result=RESULT, finish="stop"):
@@ -69,8 +76,9 @@ class Gateway(http.server.BaseHTTPRequestHandler):
     seen: list = []
 
     def do_POST(self):
-        length = int(self.headers["Content-Length"])
-        Gateway.seen.append((self.path, {k.lower(): v for k, v in self.headers.items()}, json.loads(self.rfile.read(length))))
+        sent = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        said = json.loads(sent) if self.headers.get("Content-Type") == "application/json" and sent else sent
+        Gateway.seen.append((self.path, {k.lower(): v for k, v in self.headers.items()}, said))
         status, body, headers = Gateway.script.pop(0)
         raw = body if isinstance(body, bytes) else json.dumps(body).encode()
         if status is None:
@@ -82,6 +90,8 @@ class Gateway(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
+
+    do_GET = do_DELETE = do_POST
 
     def log_message(self, format: str, *args: Any) -> None:
         pass
@@ -324,7 +334,7 @@ class Client(unittest.TestCase):
                     self.client.read(b"png")
                 self.assertIsNone(caught.exception.status)
                 self.assertEqual((len(Gateway.seen), len(self.slept)), (3, 2))  # 再要求一次，如同無法連線
-        Gateway.script = [(None, cut[0], {}), (200, file_answer(file_page(1)), {})]
+        Gateway.script = [(None, cut[0], {}), *read_as(file_answer(file_page(1)))]
         self.assertEqual(len(self.client.read_file(b"%PDF-").pages), 1)  # 下一次嘗試可能就成功
 
     def test_a_network_that_fails_while_the_answer_is_read_is_no_answer(self):
@@ -353,30 +363,51 @@ class Client(unittest.TestCase):
         Gateway.script = [(200, completion(finish="length"), {})]
         self.assertTrue(self.client.read(b"png").truncated)
 
-    def test_a_file_is_sent_whole_with_its_options_where_the_gateway_keeps_them(self):
-        Gateway.script = [(200, file_answer(file_page(1)), {})] * 2
+    def test_a_file_is_uploaded_followed_fetched_and_removed(self):
+        Gateway.script = [(202, job(), {"Retry-After": "2"}), (200, job("processing"), {"Retry-After": "3"}),
+                          (200, job("completed"), {}), (200, file_answer(file_page(1)), {}), (200, {}, {})]
         self.client.read_file(b"%PDF-", task="markdown", dpi=300)
-        self.client.read_file(b"\x89PNG", "image/png")
-        (path, headers, pdf), (_, _, image) = Gateway.seen
-        self.assertEqual(path, "/v1/ocr")
+        self.assertEqual([path for path, _, _ in Gateway.seen], [
+            "/v1/documents", "/v1/documents/doc_1", "/v1/documents/doc_1",
+            "/v1/documents/doc_1/result?format=document.v1", "/v1/documents/doc_1"])
+        self.assertEqual(self.slept, [2.0, 3.0])
+        _, headers, sent = Gateway.seen[0]
         self.assertEqual((headers["authorization"], headers["cf-access-client-id"]), ("Bearer key", "id"))
-        # 舊版閘道會默默丟掉 extra_body 以外的選項
-        self.assertEqual(pdf, {"model": "pp-ocr", "extra_body": {"task": "markdown", "dpi": 300}, "document": {
-            "type": "document_url",
-            "document_url": "data:application/pdf;base64," + base64.b64encode(b"%PDF-").decode()}})
-        self.assertEqual(image, {"model": "pp-ocr", "extra_body": {"task": "text", "dpi": 200}, "document": {
-            "type": "image_url", "image_url": "data:image/png;base64," + base64.b64encode(b"\x89PNG").decode()}})
+        self.assertTrue(headers["content-type"].startswith("multipart/form-data; boundary="))
+        for name, value in (("model", "pp-ocr"), ("task", "markdown"), ("dpi", "300")):
+            self.assertIn(f'name="{name}"\r\n\r\n{value}\r\n'.encode(), sent)
+        self.assertIn(b'filename="upload"\r\nContent-Type: application/pdf\r\n\r\n%PDF-\r\n', sent)
+        self.assertNotIn(b"redact_entities", sent)
+
+    def test_a_document_that_fails_is_not_a_result_and_is_removed(self):
+        Gateway.script = [(202, job("failed", error="cannot open the PDF"), {}), (200, {}, {})]
+        with self.assertRaises(Unread) as caught:
+            self.client.read_file(b"%PDF-")
+        self.assertEqual(caught.exception.message, "cannot open the PDF")
+        self.assertEqual(len(Gateway.seen), 2)
+
+    def test_a_document_not_read_in_time_is_given_up_and_removed(self):
+        Gateway.script = [(202, job(), {"Retry-After": "2"})] + [(200, job(), {"Retry-After": "2"})] * 3 + [(200, {}, {})]
+        with self.assertRaises(Unavailable):
+            self.client.read_file(b"%PDF-")
+        self.assertEqual((self.slept, Gateway.seen[-1][0]), ([2.0] * 3, "/v1/documents/doc_1"))
+
+    def test_an_upload_sent_again_is_the_same_document(self):
+        Gateway.script = [self.error(503), *read_as(file_answer(file_page(1)))]
+        self.client.read_file(b"%PDF-")
+        first, second = (headers["idempotency-key"] for _, headers, _ in Gateway.seen[:2])
+        self.assertEqual(first, second)
 
     def test_the_pages_of_a_file_are_typed(self):
         disputed = {"page": 2, "line_id": "p2-l1", "reason": "readers_disagree", "alternatives": [
             {"text": "230", "source": "pp_ocrv6"}, {"text": "280", "source": "sikadeer_flash"}]}
         doubtful = {"page": 2, "line_id": "p2-l2", "reason": "low_confidence", "alternatives": []}
-        Gateway.script = [(200, file_answer(
+        Gateway.script = read_as(file_answer(
             file_page(1, file_line("p1-l1", "\u91cd\u91cf")),
             file_page(2, file_line("p2-l1", "230", review=True, status="review"),
                       file_line("p2-l2", "kg", review=True, confidence=None, status=None),
                       rotation=90, width=2339, height=1654),
-            review=[disputed, doubtful]), {})]
+            review=[disputed, doubtful]))
         self.assertEqual(self.client.read_file(b"%PDF-"), Document(model="hybrid-ocr", pages=(
             Page(page=1, width=1654, height=2339, rotation=0, text="\u91cd\u91cf", review=False, lines=(
                 DocumentLine("\u91cd\u91cf", 0.93, (37, 142, 544, 199), False, ()),)),
@@ -387,15 +418,15 @@ class Client(unittest.TestCase):
     def test_a_gateway_that_gives_no_status_yet_is_read_all_the_same(self):
         line = file_line("p1-l1", "230")
         self.assertNotIn("status", line)
-        Gateway.script = [(200, file_answer(file_page(1, line, {**line, "status": "resolved"})), {})]
+        Gateway.script = read_as(file_answer(file_page(1, line, {**line, "status": "resolved"})))
         page, = self.client.read_file(b"%PDF-").pages
         self.assertEqual([line.status for line in page.lines], [None, "resolved"])
 
     def test_a_page_is_for_a_person_when_no_line_can_say_so(self):
         whole = {"line_id": None, "reason": "readers_disagree", "alternatives": [{"text": "1", "source": None}]}
-        Gateway.script = [(200, file_answer(
+        Gateway.script = read_as(file_answer(
             *(file_page(number) for number in (1, 2, 3, 4)), review=[{"page": 2, **whole}],
-            warnings=[{"page": 3, "code": "truncated"}, {"page": 4, "code": "decoder_busy"}]), {})]
+            warnings=[{"page": 3, "code": "truncated"}, {"page": 4, "code": "decoder_busy"}]))
         pages = self.client.read_file(b"%PDF-").pages
         self.assertEqual([(page.review, page.lines) for page in pages], [(False, ()), (True, ()), (True, ()), (False, ())])
 
@@ -411,30 +442,29 @@ class Client(unittest.TestCase):
                 (single, "text", Page(1, 100, 50, 0, "230", (DocumentLine("230", 0.9, (1, 2, 3, 4), False, ()),), False)),
                 (full, "text", Page(1, 100, 50, 0, "1", (), True)),
                 ({**full, "text": '{"fields": []}'}, "kv", Page(1, 100, 50, 0, "", (), True))):  # kv 沒有文字
-            Gateway.script = [(200, document.ocr([result], "application/pdf", b"%PDF-", task), {})]
+            Gateway.script = read_as(document.ocr([result], "application/pdf", b"%PDF-", task))
             self.assertEqual(self.client.read_file(b"%PDF-", task=task), Document(result["engine"], (page,)))
 
     def test_where_personal_data_stands(self):
         read = {"width": 100, "height": 50, "engine": "pp-ocr", "text": "", "lines": [],
                 "redactions": [{"type": "tw_id", "source": "text", "bbox": [1, 2, 30, 40]}]}
-        Gateway.script = [(200, document.ocr([read], "application/pdf", b"%PDF-", "text", [3], 5,
-                                             redact_entities=("tw_id", "arc")), {})]
+        Gateway.script = read_as(document.ocr([read], "application/pdf", b"%PDF-", "text", [3], 5,
+                                              redact_entities=("tw_id", "arc")))
         found = self.client.read_file(b"%PDF-", redact=("arc", "tw_id")).redactions
         self.assertEqual(found, (Redaction(3, "tw_id", (1, 2, 30, 40)),))
-        self.assertEqual(Gateway.seen[0][2]["extra_body"]["redact_entities"], ["arc", "tw_id"])
+        self.assertIn(b'name="redact_entities"\r\n\r\narc,tw_id\r\n', Gateway.seen[0][2])
 
     def test_a_gateway_that_did_not_look_for_personal_data_does_not_pass_for_a_clean_page(self):
-        Gateway.script = [(200, file_answer(file_page(1)), {})] * 2
+        Gateway.script = read_as(file_answer(file_page(1))) * 2
         self.assertEqual(self.client.read_file(b"%PDF-").redactions, ())
         with self.assertRaises(InvalidResponse):
             self.client.read_file(b"%PDF-", redact=("tw_id",))
 
     def test_a_file_is_retried_and_refused_like_an_image(self):
-        Gateway.script = [self.error(429, headers={"llm_provider-retry-after": "7"}), self.error(503),
-                          (200, file_answer(file_page(1)), {})]
+        Gateway.script = [self.error(429, headers={"Retry-After": "7"}), self.error(503),
+                          *read_as(file_answer(file_page(1)))]
         self.client.read_file(b"%PDF-")
         self.assertEqual(self.slept, [7.0, 2.0])
-        self.assertEqual({path for path, _, _ in Gateway.seen}, {"/v1/ocr"})
         for status, kind in ((413, Rejected), (415, Rejected), (422, Rejected), (401, Unauthorized)):
             Gateway.script, Gateway.seen = [self.error(status)], []
             with self.assertRaises(kind) as caught:
@@ -460,15 +490,15 @@ class Client(unittest.TestCase):
                 ("page", None), ("line_id", 1), ("alternatives", [SECRET]), ("alternatives", [{"text": 1}]))),
         ]
         for body in answers:
-            Gateway.script, Gateway.seen = [(200, body, {})], []
+            Gateway.script, Gateway.seen = read_as(body), []
             with self.subTest(body=body), self.assertRaises(InvalidResponse) as caught:
                 self.client.read_file(b"%PDF-")
-            self.assertEqual(len(Gateway.seen), 1)
+            self.assertEqual(len(Gateway.seen), 3)
             self.assertNotIn(SECRET, "".join(traceback.format_exception(caught.exception)))
         self.assertEqual(self.slept, [])
 
     def test_every_error_is_a_gateway_error(self):
-        for kind in (RateLimited, Unavailable, Untrusted, Unauthorized, Rejected, InvalidResponse):
+        for kind in (RateLimited, Unavailable, Untrusted, Unauthorized, Rejected, InvalidResponse, Unread):
             self.assertTrue(issubclass(kind, GatewayError))
 
 

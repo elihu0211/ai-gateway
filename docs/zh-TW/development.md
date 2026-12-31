@@ -48,7 +48,7 @@ python3 -m unittest discover -s tests
 uv run --project services/ocr python -m unittest discover -s services/ocr/tests
 ```
 
-改了對外 API（`/v1/documents`、`/v1/ocr`、Chat Completions）的欄位或路徑後重產 OpenAPI，否則上面的測試會失敗；整份對外 API 的 [`gateway.yaml`](../openapi/gateway.yaml) 由 `services/ocr/openapi_gateway.py` 組成，閘道與 MLX OCR 的部分在那裡手寫。[Postman 集合](../postman/)也要一起改，`tests/test_postman.py` 會檢查每個操作都有請求：
+改了對外 API（`/v1/documents`、Chat Completions）的欄位或路徑後重產 OpenAPI，否則上面的測試會失敗；整份對外 API 的 [`gateway.yaml`](../openapi/gateway.yaml) 由 `services/ocr/openapi_gateway.py` 組成，閘道與 MLX OCR 的部分在那裡手寫。[Postman 集合](../postman/)也要一起改，`tests/test_postman.py` 會檢查每個操作都有請求：
 
 ```bash
 uv run --project services/ocr python services/ocr/export_openapi.py
@@ -174,9 +174,9 @@ scripts/backup.sh && scripts/setup.sh
 
 閘道靠 LiteLLM 的啟動掛鉤，不讓一般呼叫端看到內部位址與版本（[安全](security.md#9-推論層與外部網路怎麼隔開)）。新版沒有掛鉤，或掛不上去，`gateway/run.sh` 就起不來，不會默默把它們送出去；這時改 `gateway/hide_internals.py`。升級後用一般金鑰與主金鑰各打一次 `/model/info`：前者的 `api_base` 應是 `http://hidden/…`，後者是原位址。另用一般金鑰打一次 `/health`，應得到 `403`。
 
-第二個掛鉤 `gateway/record_caller.py` 把來源 IP 補進 OCR 與文件請求的用量紀錄，接不上時閘道同樣不啟動。升級後各送一次 `/v1/ocr` 與 `/v1/documents`，在 **Logs** 確認兩筆都有來源 IP。
+第二個掛鉤 `gateway/record_caller.py` 把來源 IP 補進 `/v1/responses` 這類路由的用量紀錄，接不上時閘道同樣不啟動。升級後送一次 `/v1/responses`，在 **Logs** 確認有來源 IP。
 
-第三個掛鉤 `gateway/api_contract.py` 讓第三方只看到一種 API：把 `/v1/ocr` 最外層的選項送到服務，並把每個公開端點的錯誤改成[同一種格式](document-format.md#錯誤)。它包住 LiteLLM 的私有函式 `_parse_ocr_request`，因為公開的 hook 拿到的表單已經解析過，重複的欄位與 `1e5` 這類文字救不回來。函式不見或參數變了，閘道就不啟動。升級後送一次 `-F task=json -F dpi=300`，確認 `warnings` 沒有 `ignored_task`、內容是 JSON；再用錯的金鑰打一次，`error.code` 應是 `unauthenticated`。
+第三個掛鉤 `gateway/api_contract.py` 讓第三方只看到一種 API：讓 LiteLLM 內建的 `/v1/ocr` 與 `/ocr` 回 404（讀檔案只有 `/v1/documents`），並把每個公開端點的錯誤改成[同一種格式](document-format.md#錯誤)。升級後打一次 `/v1/ocr` 應回 404；再用錯的金鑰打一次其他端點，`error.code` 應是 `unauthenticated`。
 
 ## 升級 OCR 模型
 

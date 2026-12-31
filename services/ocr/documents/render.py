@@ -8,6 +8,7 @@ import math
 import os
 import threading
 import time
+from pathlib import Path
 from typing import NamedTuple, cast
 
 from PIL import Image, UnidentifiedImageError
@@ -70,6 +71,10 @@ def count_pages(path: str, kind: str) -> int:
 def render(page: PageRef, max_pixels: int) -> Image.Image:
     if page.media_type == "application/pdf":
         return _render_pdf(page, max_pixels)
+    if page.media_type == "image/heic":
+        # HEIC 由 macOS ImageIO 解碼，只在讀取用的行程載入
+        from vision import decode_image
+        return decode_image(Path(page.path).read_bytes())
     try:
         with Image.open(page.path, formats=FORMATS) as image:
             image.seek(page.number - 1)

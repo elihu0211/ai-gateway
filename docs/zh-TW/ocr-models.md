@@ -1,6 +1,6 @@
 # OCR 模型怎麼選
 
-給要決定 `model` 填什麼的人。管線怎麼運作見[雙讀架構](../../services/ocr/docs/ARCHITECTURE.md)，錯誤率數字在[OCR 實測](ocr-evaluation.md)，呼叫方式在 [API](api.md)。
+給要決定 `model` 填什麼的人。各模型之間何時切換見[辨識怎麼切換](architecture.md#辨識怎麼切換)，管線怎麼運作見[雙讀架構](../../services/ocr/docs/ARCHITECTURE.md)，錯誤率數字在[OCR 實測](ocr-evaluation.md)，呼叫方式在 [API](api.md)。
 
 | 模型 | 做法 | 適用 | 代價 |
 | :--- | :--- | :--- | :--- |
@@ -14,6 +14,8 @@
 
 整頁文件本身有文字層時，直接取字，不要送 OCR。
 
+視覺語言模型（`paddleocr-vl`、`uzhi-ocr`）偶爾會不斷重複同一段。服務邊生成邊檢查：重複到失控回 `422`，超過 `MLX_OCR_JOB_TIMEOUT` 回 `408`，都不回傳半篇文字；呼叫端離開就停止生成。`auto-ocr` 收到這些錯誤會退回 `pp-ocr`。兩個模型第一次使用才載入、之後常駐，合計約 4 GB，生成時峰值約 5.3 GB（M4 Pro，查證於 2026-12）。
+
 ## `task`
 
 | `task` | `hybrid-ocr` | `pp-ocr` | `sikadeer-ocr` |
@@ -22,9 +24,9 @@
 | `markdown`、`json` | 雙讀的行＋版面與表格 | 單讀的行＋版面與表格 | 完整版讀整頁 |
 | `kv` | 完整版讀整頁 | 回 400 | 完整版讀整頁 |
 
-`apple-vision` 預設做 `text`；macOS 26+ 且已編譯 `vision-docs-native` 時，Chat Completions 與 `/v1/ocr` 的 `markdown` 與 `json` 直接走原生 `RecognizeDocumentsRequest` 輸出段落、清單、表格與條碼。文件 API 仍只接受 `apple-vision` 的 `text`。`auto-ocr`、`paddleocr-vl` 與 `uzhi-ocr` 只做 `text`（MLX 服務的 `/v1/ocr` 把產出放在 `pages[].markdown`）。
+`apple-vision` 預設做 `text`；macOS 26+ 且已編譯 `vision-docs-native` 時，Chat Completions 的 `markdown` 與 `json` 直接走原生 `RecognizeDocumentsRequest` 輸出段落、清單、表格與條碼。文件 API 仍只接受 `apple-vision` 的 `text`。`auto-ocr`、`paddleocr-vl` 與 `uzhi-ocr` 只做 `text`（MLX 的兩個模型只能經 Chat Completions 使用，文件 API 不提供）。
 
-`sikadeer-ocr` 照[官方教學](https://github.com/OpenFormosa/sikadeer-ocr/blob/main/docs/tutorials/02-read.md)選（查證於 2026-12）：照片、筆記、單據用 `text`，印刷文件與書頁用 `markdown`。一行字的高度最好有 30 像素以上，長邊會縮到 1280 像素，所以整頁小字先裁出要讀的區域。`/v1/ocr` 不給 `task` 時是 `markdown`，讀單據要自己寫 `text`。
+`sikadeer-ocr` 照[官方教學](https://github.com/OpenFormosa/sikadeer-ocr/blob/main/docs/tutorials/02-read.md)選（查證於 2026-12）：照片、筆記、單據用 `text`，印刷文件與書頁用 `markdown`。一行字的高度最好有 30 像素以上，長邊會縮到 1280 像素，所以整頁小字先裁出要讀的區域。不給 `task` 時是 `text`。
 
 版面與表格由 PP-DocLayoutV3 找出標題、段落、表格與印章，有框線的表格照框線切格，沒有框線的交給 SLANet_plus；格子裡的字全部來自辨識出的行。整頁轉了 90、180、270 度會先轉正（`apple-vision` 以外都適用）；只有一兩行字的小圖不轉。一塊佔不到頁面四分之一的文字（大紙上貼的小紙片、卡片），以這塊文字的方向為準，不看整頁。
 
@@ -110,6 +112,6 @@
 | 勾選框有沒有打勾不判讀；沒有框線的表格由模型推測欄位 | 重要欄位人工覆核 |
 | Apple Vision 可能輸出簡體字，各模型都可能輸出異體字 | 繁中文件用 `pp-ocr` 或 `hybrid-ocr`（依 [`OCR_LANGUAGES`](configuration.md) 不輸出簡體字）；比對前做字形正規化 |
 | 不支援注音 | 無 |
-| OCR 服務的 Chat Completions 與單張影像 `/v1/ocr` 可用 HEIC（macOS ImageIO）；文件 API、去識別化與 MLX OCR 不解 HEIC | 轉成 JPEG 或 PNG 再送 |
+| 文件 API 與 OCR 服務的 Chat Completions 可用 HEIC（macOS ImageIO）；去識別化與 MLX OCR 不解 HEIC | 轉成 JPEG 或 PNG 再送 |
 
 沒有覆核標記不代表讀對。寫進正式紀錄前，要有自己的校驗規則或人工覆核。

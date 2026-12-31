@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -106,6 +107,14 @@ class Disconnect(unittest.TestCase):
             caller.close()
         self.assertTrue(Stub.closed.acquire(timeout=10), f"{path}: the gateway went on waiting for the service")
 
+    def test_the_ocr_routes_of_litellm_answer_404(self):
+        for path in ("/v1/ocr", "/ocr"):
+            request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=b"{}", method="POST",
+                                             headers={"Authorization": f"Bearer {KEY}", "Content-Type": "application/json"})
+            with self.assertRaises(urllib.error.HTTPError) as refused:
+                urllib.request.urlopen(request, timeout=10)
+            self.assertEqual(refused.exception.code, 404, path)
+
     def test_a_chat_call(self):
         for model in ("pp-ocr", "redact", "paddleocr-vl"):
             with self.subTest(model):
@@ -115,9 +124,6 @@ class Disconnect(unittest.TestCase):
     def test_a_streamed_chat_call(self):
         self.abandon("/v1/chat/completions", {"model": "pp-ocr", "stream": True, "messages": [
             {"role": "user", "content": [{"type": "image_url", "image_url": {"url": IMAGE}}]}]})
-
-    def test_an_ocr_call(self):
-        self.abandon("/v1/ocr", {"model": "pp-ocr", "document": {"type": "image_url", "image_url": IMAGE}})
 
 
 if __name__ == "__main__":

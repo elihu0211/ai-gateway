@@ -58,6 +58,11 @@ class Rows(unittest.TestCase):
         page = [{"name": f"r{i}", "text": PROSE, "bbox": [40 - 10 * i, 100 + 22 * i, 640, 145 + 22 * i]} for i in range(4)]
         self.assertEqual(names(page), "r0 r1 r2 r3")
 
+    def test_a_table_under_one_column_does_not_interleave_the_columns(self):
+        cells = [line(f"c{row}{i}", 450 + 80 * i, 300 + 30 * row, 30, "1") for row in range(3) for i in range(4)]
+        read = names(column("L", 0, count=12) + column("R", 450) + cells).split()
+        self.assertEqual(read[:16], [f"L{i}" for i in range(12)] + [f"R{i}" for i in range(4)])
+
     def test_labels_and_their_values(self):
         page = []
         for i, (label, value) in enumerate((("Name", "Wang"), ("Address", "a long street address in a city"),

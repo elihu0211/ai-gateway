@@ -11,7 +11,6 @@
     "hybrid_ocr_pages_per_min": 203.4,
     "hybrid_ocr_c1_p50_s": 0.594,
     "kv_c1_s": 6.359,
-    "pdf_5p_s": 2.889,
     "mixed_burst_34_jobs_s": 28.77,
     "mixed_burst_peak_footprint_gb": 25.15,
     "mdpbench_152p_pp_ocr_cer": 0.37,

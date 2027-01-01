@@ -114,6 +114,8 @@ curl -s https://ai.example.com/v1/documents -H "Authorization: Bearer $API_KEY" 
 
 `document_annotation_format`、`stamp_fields` 與 `redact_entities` 的結果在 `format=document.v1`。
 
+**發票與收據：** 讀到時 `format=document.v1` 多一個 `invoices`（欄位、品項與覆核標記），不需任何參數，見[發票與收據擷取](invoice-receipt.md)。
+
 **遮蔽（`task=redact`）：** 另收 `redact_visual`、`mask_review`、`pad`、`fill`、`dry_run`，意義同遮蔽的同步請求。完成後 `GET /v1/documents/{id}/result?format=redacted` 回塗好的檔案（單頁影像為 PNG，其他為 PDF），`format=json` 回塗了什麼、在哪裡，不含原文。任一頁失敗就沒有檔案。金鑰要有 `redact` 權限。
 
 回應 `202`，`Location` 指向工作，`Retry-After` 是多久後再問。**重送**同一個 `Idempotency-Key` 配同樣的檔案與欄位，回原來的工作並帶 `Idempotent-Replayed: true`；配不同內容回 `422`。網路不確定有沒有送到時，用同一個鍵重送。

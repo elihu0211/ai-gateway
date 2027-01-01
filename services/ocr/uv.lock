@@ -405,6 +405,7 @@ dependencies = [
     { name = "sikadeer-ocr" },
     { name = "torch" },
     { name = "uvicorn" },
+    { name = "zxing-cpp" },
 ]
 
 [package.dev-dependencies]
@@ -435,6 +436,7 @@ requires-dist = [
     { name = "sikadeer-ocr", git = "https://github.com/OpenFormosa/sikadeer-ocr?rev=efee55f0efcf879573e4a2f77547783ec98de104" },
     { name = "torch", specifier = ">=2.4" },
     { name = "uvicorn", specifier = ">=0.58" },
+    { name = "zxing-cpp", specifier = ">=2.3" },
 ]
 
 [package.metadata.requires-dev]
@@ -960,4 +962,13 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/2a/8d/e6c8ee4df75940ddecb6f5e7b2753a9a3914e6cd357e7238987661723d81/zhon-2.1.1.tar.gz", hash = "sha256:c8da424fad4aa698ddd3e1735515b49ff522c84dd1091e8fafd986ac7c6898f0", size = 84448, upload-time = "2024-11-20T00:29:10.119Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/be/13/b8d6ca3a41bf5959bc3915678837385bf668162a7295140d81ccae0b96b7/zhon-2.1.1-py3-none-any.whl", hash = "sha256:9ec0d42229ae60708a045270f755ccefb48f2689f2a6ce0bc6597abf6c4a9871", size = 83933, upload-time = "2024-11-20T00:29:08.209Z" },
+]
+
+[[package]]
+name = "zxing-cpp"
+version = "3.2.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/7a/62/70a7611eb4a01b882965e4daabaa6741cc1d74d2c9f99e95893d5777c4fa/zxing_cpp-3.2.3.tar.gz", hash = "sha256:040b2f05bef019a802f77279657a0f7e2c667e2f38e65b8963f81500b955fa6b", size = 1449816, upload-time = "2026-12-28T17:26:55.955Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/34/bd/7ab11bbf9d5aed01c783d1e8bbafbd28947b766f3fb9cc052906962515f7/zxing_cpp-3.2.3-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:c8a0415b1eefff3196900a94c812cd8f4014be9472be56160656a3b0d7136341", size = 891962, upload-time = "2026-12-28T17:26:30.779Z" },
 ]

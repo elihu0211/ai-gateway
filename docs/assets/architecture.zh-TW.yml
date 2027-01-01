@@ -47,7 +47,8 @@ bands:
   - color: purple
     name: 組合與核對
     rows:
-      - - {id: layout, at: [12, 17], text: [版面、表格、欄位, PP-DocLayoutV3・SLANet_plus]}
+      - - {id: invoices, at: [1, 9], text: [發票與收據, 欄位・品項・QR]}
+        - {id: layout, at: [12, 17], text: [版面、表格、欄位, PP-DocLayoutV3・SLANet_plus]}
         - {id: checks, at: [34, 15], text: [金額與日期核對, 規則・不一致就待覆核]}
 edges:
   - {from: app, to: entry, label: /v1}
@@ -68,3 +69,4 @@ edges:
   - {from: dual.right, to: sika.left, arrow: both, label: 爭議行}
   - {from: dual.bottom, to: layout.top}
   - {from: layout.right, to: checks.left}
+  - {from: layout.left, to: invoices.right, style: dashed}

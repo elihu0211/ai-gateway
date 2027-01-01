@@ -21,11 +21,7 @@
 | 可搜尋的 PDF | 上傳時要求 `output=pdf`，完成後以 `format=pdf` 取回。原始檔在工作結束時就刪除，不能等取結果時才產生；這份 PDF 含原始頁面的影像，保存說明要跟著改 |
 | 去識別化自己的 REST 入口 | 轉送路由要自己驗金鑰，也套不到速率限制與用量（[文件格式](document-format.md#尚未做)） |
 
-另有 `document_annotation_format` 支援陣列（取品項清單）可以做。
-
-## 已排定、尚未實作
-
-- [發票與收據擷取](invoice-receipt.md)：固定欄位、QR Code 解碼、品項明細。
+另有 `document_annotation_format` 支援陣列（取自訂的品項清單）可以做；發票與收據的固定品項見[發票與收據擷取](invoice-receipt.md)。
 
 ## 不做的事
 

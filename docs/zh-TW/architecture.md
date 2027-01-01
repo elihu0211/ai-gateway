@@ -28,6 +28,7 @@ flowchart TB
   LINES["行文字與框"]
   S["逐張組合版面與表格<br/>PP-DocLayoutV3<br/>框線或 SLANet_plus"]
   CH["核對金額與日期<br/>規則，只警告"]
+  INV["發票與收據的欄位、品項<br/>規則與 QR Code"]
   FULL["整頁轉正後<br/>SikaDeer-OCR<br/>讀整頁"]
   AV["Apple Vision"]
   VL["paddleocr-vl :8004 讀轉正後的整頁<br/>沒有完整回答就用 pp-ocr"]
@@ -42,6 +43,7 @@ flowchart TB
   LINES -->|"text"| RES
   LINES -->|"markdown、json"| S
   S --> CH --> RES
+  LINES -->|"像發票或收據的頁"| INV --> RES
   entry -->|"sikadeer-ocr、kv"| FULL
   entry -->|"apple-vision"| AV
   FULL --> RES

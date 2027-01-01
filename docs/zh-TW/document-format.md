@@ -72,6 +72,7 @@ curl -s http://127.0.0.1:8002/v1/redact -F file=@scan.png -F entities=tw_id,phon
 | `source` | 原始檔的格式、SHA-256 與頁數 |
 | `pages` | 逐頁結果 |
 | `review` | 要人看的地方 |
+| `invoices` | 讀到發票或收據時才有：一張單據一項，見[發票與收據擷取](invoice-receipt.md) |
 | `redactions` | 塗掉的地方，見[去識別化](#去識別化)；文件 API 要求 `redact_entities` 時是該遮的地方，還沒塗 |
 | `redact_entities` | 要求 `redact_entities` 時才有：找過的個資種類，見[個資的位置](api.md#個資的位置) |
 | `output` | 產生的檔案：`{media_type, data}`，`data` 是 data URI；只有去識別化有 |

@@ -1,6 +1,6 @@
 # 發票與收據擷取
 
-給要拿本服務接會計系統的人，以及要實作這項功能的人。**「現在能做的」是現行行為；「規劃」以下尚未實作。** 這項功能排在分段續傳與非同步去識別化之後。
+給要拿本服務接會計系統的人。端點見[文件 API](documents-api.md)：以 `format=document.v1` 取回的結果帶 `invoices`。
 
 ## 分工
 
@@ -13,32 +13,95 @@
 | 標示要人覆核的欄位 | 會計科目、部門與專案歸屬 |
 | 回報每個值的來源 | 營業稅申報、付款、簽核流程 |
 
-## 現在能做的
+## 何時出現
 
-端點與欄位見[文件 API](documents-api.md)與[取回表單欄位](api.md#取回表單欄位)。
+讀到符合電子發票格式的 QR Code，或頁面同時有單據名稱（統一發票、電子發票證明聯、收據）與總額標籤時，`document.v1` 多一個 `invoices` 陣列。**不加開關，也不用給 schema**；其他文件的回應不變。
 
-| 需求 | 做法 | 限制 |
-| :--- | :--- | :--- |
-| 表頭欄位 | `document_annotation_format` 給 JSON Schema | 只認「標籤右邊一格」與「標籤：內容」；不收陣列 |
-| 金額與日期核對 | `task` 是 `markdown` 或 `json` 時的 [`warnings`](document-format.md#核對的警告) | 只比對讀得完整的金額；不修正 |
-| 人工覆核 | `review` 與欄位警告 | 信心高而讀錯的值不一定被標示 |
-| 印章 | `stamp_fields` | 只看紅色與藍色 |
-| 一張影像有多張單據 | 自動分開讀 | 列剛好對齊時會混在一起 |
-| 批次 | 非同步工作、webhook、冪等上傳、到期刪除 | 沒有跨文件查詢 |
+- 一頁上的每張單據各一項；跨頁的單據不合併。
+- `/v1/ocr` 與文件 API 的 `format=document.v1` 相同。
+- 沒有逐行結果的讀法（完整模型、`kv`）不產生 `invoices`。
 
-不讀 QR Code 與條碼的內容，不驗統一編號，不擷取品項明細。
+## 回應
+
+```json
+{
+  "page": 1,
+  "kind": "tw_einvoice",
+  "number": {"value": "AB11223344", "source": "qr", "bbox": [97, 224, 358, 258], "review": false},
+  "date": {"value": "2026-12-01", "source": "qr", "bbox": null, "review": false},
+  "seller": {"name": {"value": "虛構文具行", "source": "text", "bbox": [148, 36, 308, 75], "review": false},
+             "tax_id": {"value": "04595257", "source": "qr", "bbox": null, "review": false}},
+  "buyer": {"name": null, "tax_id": null},
+  "net_amount": null,
+  "tax_amount": null,
+  "total_amount": {"value": 154, "source": "qr", "bbox": [325, 308, 428, 331], "review": false},
+  "items": [{"description": "原子筆", "quantity": 2, "unit_price": 30, "amount": 60, "source": "text", "review": false}],
+  "warnings": []
+}
+```
+
+| 規則 | 內容 |
+| :--- | :--- |
+| `kind` | `tw_einvoice`、`tw_uniform_invoice`（三聯式與二聯式）、`receipt` |
+| 值 | 金額是數字，日期是西元 `YYYY-MM-DD`；沒有的給 `null`，不推論 |
+| `source` | `qr` 或 `text` |
+| 兩個來源不一致 | 取 `qr` 的值，設 `review`，加警告 `qr_text_differ` |
+| 統一編號檢查碼不符 | 保留讀到的值，設 `review`，加警告 `tax_id_invalid` |
+| 金額核對 | 未稅加稅額、品項加總、中文大寫與總額不符時，沿用現有的[核對警告](document-format.md#核對的警告)的代碼 |
+| 條碼記不下全部品項 | 頁面上讀到的品項少於總筆數時加警告 `items_incomplete` |
+| 位置 | `bbox` 是原圖座標；值來自條碼而頁面文字沒有時，是條碼的框 |
+| 條碼原文 | 不回傳：營業人自行使用區與加密驗證資訊不屬於欄位 |
+
+## 處理流程
+
+```mermaid
+flowchart LR
+    page["原始解析度頁面"] --> qr["QR Code 解碼"]
+    page --> ocr["現有辨識<br/>行、框、表格"]
+    qr --> extract["欄位與品項擷取<br/>固定規則"]
+    ocr --> extract
+    extract --> check["核對與標示覆核"]
+    check --> out["document.v1 invoices"]
+```
+
+| 部分 | 做法 |
+| :--- | :--- |
+| QR Code | [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp)，在攤平與縮圖之前讀原始頁面；條碼原文不存進頁面結果 |
+| 欄位 | 依標籤與相對位置的固定規則，不用語言模型 |
+| 品項 | 品名、數量、單價、金額欄位下的各列，沿用金額核對的找法；沒有表格時，只有條碼筆數等於總筆數才用條碼的品項 |
+| 程式位置 | 擷取與核對是 `services/ocr/src/pipeline/invoices.py` 的純函式，結果隨頁面存下，`lib/aigw/document.py` 併成 `invoices` |
+
+解碼器的選擇依 2027-01-01 在開發機上的比較：虛構發票的 16 張合成影像（UTF-8 與 Big5、四種大小、清晰與模擬拍攝）。
+
+| 解碼器 | 左側條碼位元組完全相同 | 備註 |
+| :--- | ---: | :--- |
+| zxing-cpp | 12／16 | Python 套件，直接給位元組 |
+| Apple Vision | 12／16 | 另需 Swift 輔助程式；Big5 的字串是亂碼，要自己解 QR 位元流 |
+| OpenCV | 4／16 | |
+
+zxing-cpp 與 Apple Vision 沒讀到的是同樣 4 張：最小兩種尺寸的模擬拍攝。真實照片與熱感紙尚未量。
+
+## 目前的限制
+
+| 項目 | 限制 |
+| :--- | :--- |
+| 正確率 | 自製的虛構版面（`pp-ocr`）欄位全部讀對、品項 98.9 %，只表示規則符合這些版面；**真實的拍攝、掃描、熱感紙與手開單據未量** |
+| QR Code | 小尺寸的模擬拍攝讀不出來時，改用文字 |
+| 三聯式的賣方 | 只印在發票章裡時給 `null` |
+| 品項 | 認得有欄標題的表格，與「單價 x 數量」的明細 |
+| 自訂欄位 | `document_annotation_format` 不收陣列，見[取回表單欄位](api.md#取回表單欄位) |
 
 ## 主流服務提供什麼
 
 [Azure Document Intelligence 的發票模型][azure]與 [Amazon Textract AnalyzeExpense][textract] 都是固定欄位、不必自己寫 schema（2026-12 查）。
 
-| 類別 | 兩家共有的欄位 | 本服務現況 |
+| 類別 | 兩家共有的欄位 | 本服務 |
 | :--- | :--- | :--- |
-| 單據 | 號碼、日期、到期日、採購單號、付款條件 | 自己給 schema 才有 |
-| 雙方 | 賣方與買方的名稱、地址、稅籍編號 | 同上 |
-| 金額 | 未稅、稅額、折扣、總額、應付 | 同上；另有內部核對 |
-| 品項 | 品名、數量、單價、金額、品號 | **沒有** |
-| 位置與信心 | 每個欄位的框與信心值 | 行有框與信心值 |
+| 單據 | 號碼、日期、到期日、採購單號、付款條件 | 號碼、日期 |
+| 雙方 | 賣方與買方的名稱、地址、稅籍編號 | 名稱、統一編號 |
+| 金額 | 未稅、稅額、折扣、總額、應付 | 未稅、稅額、總額 |
+| 品項 | 品名、數量、單價、金額、品號 | 品名、數量、單價、金額 |
+| 位置與信心 | 每個欄位的框與信心值 | 框與覆核標記 |
 
 [azure]: https://github.com/Azure-Samples/document-intelligence-code-samples/blob/main/schema/2024-11-30-ga/invoice.md
 [textract]: https://docs.aws.amazon.com/textract/latest/dg/invoices-receipts.html
@@ -84,37 +147,3 @@
 
 檢查碼只能抓出讀錯，抓不出號碼屬於別家公司。
 
-## 規劃
-
-### 回應
-
-偵測到發票或收據時，`document.v1` 自動多一個 `invoices` 陣列，一張單據一項。**不加開關，也不用給 schema**。
-
-```json
-{
-  "kind": "tw_einvoice",
-  "number": {"value": "AB11223344", "source": "qr", "review": false},
-  "date": {"value": "2026-12-01", "source": "qr", "review": false},
-  "seller_tax_id": {"value": "04595257", "source": "qr", "review": false},
-  "total": {"value": 154, "source": "qr", "review": false},
-  "items": [{"description": "文具", "quantity": 1, "unit_price": 154, "amount": 154, "source": "text", "review": false}],
-  "warnings": []
-}
-```
-
-- `source` 是 `qr` 或 `text`。兩邊都有而不一致時，取 `qr` 的值並設 `review`。
-- 沒有的值給 `null`，不推論，和現行欄位擷取相同。
-- 只增加欄位，現有回應不變。
-
-### 順序
-
-| 步 | 內容 | 完成條件 |
-| ---: | :--- | :--- |
-| 1 | QR Code 解碼（本機 Apple Vision）、統編檢查碼 | 以虛構發票驗證兩種中文編碼與左右接續 |
-| 2 | `invoices` 的固定欄位：電子發票、三聯式與二聯式、收據 | 題庫新增欄位正確率，各版面都有基準 |
-| 3 | 品項明細 | 明細加總與總額核對通過率有量測 |
-| 4 | schema 支援陣列 | 自訂欄位也能取品項 |
-
-### 上線前要量的
-
-現有發票題庫是虛構的單一版面，只能驗讀字，**不能代表真實發票的欄位正確率**。第 2 步需要多種版面的真實樣本：拍攝、掃描、感熱紙褪色、手開收據。真實樣本含個資與營業資料，留在私有題庫，不進本 repo。

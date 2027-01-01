@@ -757,6 +757,540 @@
      }
     }
    }
+  },
+  "invoices": {
+   "description": "僅讀到發票或收據時：一張單據一項。見 docs/zh-TW/invoice-receipt.md",
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "page",
+     "kind",
+     "number",
+     "date",
+     "seller",
+     "buyer",
+     "net_amount",
+     "tax_amount",
+     "total_amount",
+     "items",
+     "warnings"
+    ],
+    "properties": {
+     "page": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "kind": {
+      "enum": [
+       "tw_einvoice",
+       "tw_uniform_invoice",
+       "receipt"
+      ]
+     },
+     "number": {
+      "anyOf": [
+       {
+        "type": "object",
+        "required": [
+         "value",
+         "source",
+         "bbox",
+         "review"
+        ],
+        "properties": {
+         "value": {
+          "type": "string"
+         },
+         "source": {
+          "enum": [
+           "qr",
+           "text"
+          ]
+         },
+         "bbox": {
+          "anyOf": [
+           {
+            "type": "array",
+            "items": {
+             "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "review": {
+          "type": "boolean"
+         }
+        }
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "date": {
+      "anyOf": [
+       {
+        "type": "object",
+        "required": [
+         "value",
+         "source",
+         "bbox",
+         "review"
+        ],
+        "properties": {
+         "value": {
+          "type": "string"
+         },
+         "source": {
+          "enum": [
+           "qr",
+           "text"
+          ]
+         },
+         "bbox": {
+          "anyOf": [
+           {
+            "type": "array",
+            "items": {
+             "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "review": {
+          "type": "boolean"
+         }
+        }
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "seller": {
+      "type": "object",
+      "required": [
+       "name",
+       "tax_id"
+      ],
+      "properties": {
+       "name": {
+        "anyOf": [
+         {
+          "type": "object",
+          "required": [
+           "value",
+           "source",
+           "bbox",
+           "review"
+          ],
+          "properties": {
+           "value": {
+            "type": "string"
+           },
+           "source": {
+            "enum": [
+             "qr",
+             "text"
+            ]
+           },
+           "bbox": {
+            "anyOf": [
+             {
+              "type": "array",
+              "items": {
+               "type": "number"
+              },
+              "minItems": 4,
+              "maxItems": 4
+             },
+             {
+              "type": "null"
+             }
+            ]
+           },
+           "review": {
+            "type": "boolean"
+           }
+          }
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "tax_id": {
+        "anyOf": [
+         {
+          "type": "object",
+          "required": [
+           "value",
+           "source",
+           "bbox",
+           "review"
+          ],
+          "properties": {
+           "value": {
+            "type": "string"
+           },
+           "source": {
+            "enum": [
+             "qr",
+             "text"
+            ]
+           },
+           "bbox": {
+            "anyOf": [
+             {
+              "type": "array",
+              "items": {
+               "type": "number"
+              },
+              "minItems": 4,
+              "maxItems": 4
+             },
+             {
+              "type": "null"
+             }
+            ]
+           },
+           "review": {
+            "type": "boolean"
+           }
+          }
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      }
+     },
+     "buyer": {
+      "type": "object",
+      "required": [
+       "name",
+       "tax_id"
+      ],
+      "properties": {
+       "name": {
+        "anyOf": [
+         {
+          "type": "object",
+          "required": [
+           "value",
+           "source",
+           "bbox",
+           "review"
+          ],
+          "properties": {
+           "value": {
+            "type": "string"
+           },
+           "source": {
+            "enum": [
+             "qr",
+             "text"
+            ]
+           },
+           "bbox": {
+            "anyOf": [
+             {
+              "type": "array",
+              "items": {
+               "type": "number"
+              },
+              "minItems": 4,
+              "maxItems": 4
+             },
+             {
+              "type": "null"
+             }
+            ]
+           },
+           "review": {
+            "type": "boolean"
+           }
+          }
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "tax_id": {
+        "anyOf": [
+         {
+          "type": "object",
+          "required": [
+           "value",
+           "source",
+           "bbox",
+           "review"
+          ],
+          "properties": {
+           "value": {
+            "type": "string"
+           },
+           "source": {
+            "enum": [
+             "qr",
+             "text"
+            ]
+           },
+           "bbox": {
+            "anyOf": [
+             {
+              "type": "array",
+              "items": {
+               "type": "number"
+              },
+              "minItems": 4,
+              "maxItems": 4
+             },
+             {
+              "type": "null"
+             }
+            ]
+           },
+           "review": {
+            "type": "boolean"
+           }
+          }
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      }
+     },
+     "net_amount": {
+      "anyOf": [
+       {
+        "type": "object",
+        "required": [
+         "value",
+         "source",
+         "bbox",
+         "review"
+        ],
+        "properties": {
+         "value": {
+          "type": "number"
+         },
+         "source": {
+          "enum": [
+           "qr",
+           "text"
+          ]
+         },
+         "bbox": {
+          "anyOf": [
+           {
+            "type": "array",
+            "items": {
+             "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "review": {
+          "type": "boolean"
+         }
+        }
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "tax_amount": {
+      "anyOf": [
+       {
+        "type": "object",
+        "required": [
+         "value",
+         "source",
+         "bbox",
+         "review"
+        ],
+        "properties": {
+         "value": {
+          "type": "number"
+         },
+         "source": {
+          "enum": [
+           "qr",
+           "text"
+          ]
+         },
+         "bbox": {
+          "anyOf": [
+           {
+            "type": "array",
+            "items": {
+             "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "review": {
+          "type": "boolean"
+         }
+        }
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "total_amount": {
+      "anyOf": [
+       {
+        "type": "object",
+        "required": [
+         "value",
+         "source",
+         "bbox",
+         "review"
+        ],
+        "properties": {
+         "value": {
+          "type": "number"
+         },
+         "source": {
+          "enum": [
+           "qr",
+           "text"
+          ]
+         },
+         "bbox": {
+          "anyOf": [
+           {
+            "type": "array",
+            "items": {
+             "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "review": {
+          "type": "boolean"
+         }
+        }
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "description",
+        "quantity",
+        "unit_price",
+        "amount",
+        "source",
+        "review"
+       ],
+       "properties": {
+        "description": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "quantity": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "unit_price": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "amount": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "source": {
+         "enum": [
+          "qr",
+          "text"
+         ]
+        },
+        "review": {
+         "type": "boolean"
+        }
+       }
+      }
+     },
+     "warnings": {
+      "type": "array",
+      "items": {
+       "enum": [
+        "qr_text_differ",
+        "tax_id_invalid",
+        "items_incomplete",
+        "amounts_do_not_add_up",
+        "amounts_do_not_multiply",
+        "amount_in_words_differs"
+       ]
+      }
+     }
+    }
+   }
   }
  }
 }

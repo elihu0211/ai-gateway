@@ -67,6 +67,7 @@ from documents.store import Store
 from pipeline.arbiter import apply_third_readings, finalise
 from pipeline.chars import attach
 from pipeline.inference import InferenceProcess
+from pipeline.invoices import looks_like
 from pipeline.native import native
 from pipeline.router import should_escalate_to_vlm
 import numpy as np
@@ -527,6 +528,9 @@ class PoolReader:
             job["lane"] == "fast" and job["model"] == "pp-ocr"
         ):
             result = await self.run("fast", jobs.describe, (source, result, job["task"], stamp_fields), tenant=tenant)
+        if looks_like(result.get("lines", [])):
+            if found := await self.run("fast", jobs.invoices, (source, result), tenant=tenant):
+                result["invoices"] = found
         if entities:
             result["redactions"] = await self.run("fast", jobs.personal_data, (source, result, entities), tenant=tenant)
             if not asked.get("char_boxes"):  # 讀它們是為了放置框
@@ -915,6 +919,9 @@ async def read_one(body: ChatRequest, source, request: Request, stamp_fields: Se
         (width, height), result = await run_hybrid(source, options, request)
     if layout and not single_pass:  # 請求已在佇列道中持有位置
         result = await submit("fast", jobs.describe, (source, result, body.task, stamp_fields), request)
+    if looks_like(result.get("lines", [])):
+        if found := await submit("fast", jobs.invoices, (source, result), request):
+            result["invoices"] = found
     if entities:
         result["redactions"] = await submit("fast", jobs.personal_data, (source, result, entities), request)
         if not body.char_boxes:  # 讀它們是為了放置框

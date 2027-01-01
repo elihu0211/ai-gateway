@@ -40,6 +40,7 @@ _BUYER_NAME = re.compile("(?:買受人|發票抬頭|抬頭)[:：]?")
 _SELLER_NAME = re.compile("(?:營業人名稱|賣方名稱|商店名稱|店名)[:：]?")
 _COMPANY = re.compile("(?:公司|商行|企業社|超商|商店|書局|藥局|診所|餐廳|[行社坊店館])$")
 _NET = re.compile("銷售額合計|應稅銷售額|未稅(?:金額|合計)?|銷售額|小計")
+_SLIP_NET = re.compile("銷售額合計|應稅銷售額|未稅(?:金額|合計)?|銷售額")  # 小單的「小計」是含稅的
 _TAX = re.compile("營業稅額?|稅額")
 _TOTALS = tuple(re.compile(p) for p in ("總計", "總金額|總額|應[收付繳]金額|實[收付]金額", "(?<!銷售額)(?<!未稅)合計"))
 # 收銀機統一發票與紙本電子發票：辨識常漏掉「總計」那一行，改由下面幾個印法認總額與賣方
@@ -539,7 +540,7 @@ def _one(lines: Sequence[Line], shown: Sequence[Box], places: Sequence[int], cod
                    "tax_id": build.field(seller_id, code.seller if code else None, code_box)},
         "buyer": {"name": build.field(_name(lines, places, _BUYER_NAME)),
                   "tax_id": build.field(buyer_id, code.buyer if code else None, code_box)},
-        "net_amount": build.field(_amount(lines, places, _NET), code.net if code else None, code_box),
+        "net_amount": build.field(_amount(lines, places, _SLIP_NET if slip else _NET), code.net if code else None, code_box),
         "tax_amount": build.field(_amount(lines, places, _TAX)),
         "total_amount": build.field(total, code.total if code else None, code_box),
     }

@@ -201,6 +201,12 @@ class RegisterSlips(unittest.TestCase):
             found, = self.read(line("AB12345678", 0, 60), line(printed, 0, 200))
             self.assertEqual(found["total_amount"]["value"], 27, printed)
 
+    def test_the_subtotal_of_a_slip_is_not_its_amount_before_tax(self):
+        found, = self.read(line("AB12345678", 0, 60), line("小計：45元", 0, 200))
+        self.assertIsNone(found["net_amount"])
+        found, = self.read(line("AB12345678", 0, 60), line("銷售額 43", 0, 170), line("合計 45", 0, 200))
+        self.assertEqual(found["net_amount"]["value"], 43)
+
     def test_a_subtotal_elsewhere_is_not_a_total(self):
         self.assertEqual(invoices.of_page([line("收據", 0, 0), line("小計 60", 0, 30)]), [])
 

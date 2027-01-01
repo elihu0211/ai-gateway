@@ -418,7 +418,25 @@ uv run --project services/ocr python services/ocr/comparison/scans.py --truth tr
 - **不換成 DT-OCR-1.0**：整頁比 Uzhi 差。它原本的用法是版面模型切塊再逐塊讀，這條路沒有量。
 - **整頁 Uzhi 最好，裁好的區塊 PaddleOCR-VL 最好。**
 - `paddleocr-vl` 與 `pp-ocr` 是較早一次的讀法，不是和另外兩個接著量的。這裡的整頁數字也沒有模擬 `auto-ocr` 失敗時退回 `pp-ocr`，改它的後援模型前要照服務的行為重量。
-- 只在 M4 Pro 上量；伺服器與表格結構沒有量。
+- 這張表只在 M4 Pro 上量；表格結構沒有量。
+
+### GLM-OCR
+
+[GLM-OCR](https://huggingface.co/mlx-community/GLM-OCR-bf16)（MIT，版本 `24f1540`，提示詞 `Text Recognition:`）沒有裝進服務。同一套題目在伺服器（M5 Max）上把它和 `uzhi-ocr`、`paddleocr-vl` 接著各讀一次，量法同上（2027-01）。
+
+| 項目 | GLM-OCR | `uzhi-ocr` | `paddleocr-vl` |
+| :--- | ---: | ---: | ---: |
+| 整頁（152）CER | 29.3 % | **27.1 %** | 37.8 % |
+| 整頁數字串全對 | 55.6 % | **71.3 %** | 46.9 % |
+| 區塊（379）CER | 6.5 % | 4.8 % | **3.5 %** |
+| 直書區塊（41）CER | 26.3 % | 20.8 % | **10.1 %** |
+| CJK（31）CER | 5.4 % | **2.8 %** | 41.1 % |
+| CJK 數字串全對 | **96.5 %** | 77.6 % | 77.6 % |
+| 整頁秒數（中位，含 SSH 通道傳輸） | 4.2 | 3.2 | 3.0 |
+
+- **不導入 GLM-OCR**：整頁和區塊都沒有勝過現有的兩個模型。整頁和 `uzhi-ocr` 的差距很小，95 % 信賴區間大幅重疊。
+- 它在 CJK 那組的數字串明顯較好，但 MDPBench 整頁反而較差。
+- 官方先用版面模型切塊再辨識的流程沒有量。
 
 ## 測法
 

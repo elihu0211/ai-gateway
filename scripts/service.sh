@@ -153,6 +153,21 @@ status)
     fi
     awk -F'= ' '/^\tstate =/{s=$2} /^\tpid =/{p=$2} /^\tlast exit code =/{e=$2} END{print s, (p ? "pid " p : ""), (e ? "last exit " e : "")}' <<<"$info"
   done
+  # 伺服器上的版本是哪一版。update.sh 把遠端的版本 tag 放在 refs/releases，不是 refs/tags
+  if commit="$(git -C "$ROOT" rev-parse --short=7 HEAD 2>/dev/null)"; then
+    tag="$(git -C "$ROOT" for-each-ref --merged HEAD --sort=version:refname --format='%(refname:lstrip=2)' refs/releases |
+      { grep -xE 'v[0-9]+\.[0-9]+\.[0-9]+' || true; } | tail -n 1)"
+    if [ -z "$tag" ]; then
+      echo "version: $commit"
+    else
+      ahead="$(git -C "$ROOT" rev-list --count "refs/releases/$tag..HEAD")"
+      if [ "$ahead" = 0 ]; then
+        echo "version: $tag ($commit)"
+      else
+        echo "version: $commit, $ahead commit(s) after $tag"
+      fi
+    fi
+  fi
   if [ "$AUTO_UPDATE" = true ]; then
     printf 'last automatic update: '
     cat "$ROOT/var/release-result" 2>/dev/null || echo "none yet"

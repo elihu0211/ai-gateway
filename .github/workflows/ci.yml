@@ -237,18 +237,108 @@ jobs:
       - name: Uninstall
         run: scripts/service.sh uninstall
 
+  # 伺服器上是舊版的 update.sh 套用新版的腳本，而 install 新舊兩邊是同一份。這裡先照上一個版本裝好，再讓它的 update 工
+  # 作部署這個提交：設定、資料庫遷移與服務定義都走一次真正的升級。
+  upgrade:
+    if: github.event_name != 'pull_request' || github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      SKIP_GATED_MODELS: "1"
+      HEALTH_TRIES: "180"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # 需要版本標籤與歷史
+          persist-credentials: false
+      - name: Tools
+        run: brew install uv postgresql@18
+      - name: A keychain that launchd jobs can read without a prompt
+        run: |
+          security create-keychain -p ci ci.keychain
+          security set-keychain-settings ci.keychain
+          security unlock-keychain -p ci ci.keychain
+          security list-keychains -d user -s ci.keychain login.keychain
+          security default-keychain -d user -s ci.keychain
+      - name: PostgreSQL
+        run: |
+          brew services start postgresql@18
+          for _ in $(seq 60); do "$(brew --prefix postgresql@18)/bin/pg_isready" -q && exit 0; sleep 1; done
+          exit 1
+      # 這個提交簽成版本號最大的標籤，放在本機磁碟上的「遠端」；checkout 退回它之前的最新版本
+      - name: Publish this commit as a signed release, and go back to the release before it
+        run: |
+          target="$(git rev-parse HEAD)"
+          old=""
+          for tag in $(git tag --merged HEAD --list 'v*' --sort=version:refname | grep -xE 'v[0-9]+\.[0-9]+\.[0-9]+'); do
+            [ "$(git rev-parse "$tag^{commit}")" = "$target" ] || old="$tag"
+          done
+          echo "upgrading from ${old:?no release before this commit} to ${target:0:7}"
+          git checkout -q -B main
+          git config branch.main.remote origin
+          git config branch.main.merge refs/heads/main
+          git clone -q --bare . "$RUNNER_TEMP/origin.git"
+          ssh-keygen -q -t ed25519 -N "" -f "$RUNNER_TEMP/release"
+          git -C "$RUNNER_TEMP/origin.git" -c user.name=ci -c user.email=ci@example.com -c gpg.format=ssh \
+            -c user.signingKey="$RUNNER_TEMP/release" tag -s -m v999.0.0 v999.0.0 "$target"
+          git config "url.$RUNNER_TEMP/origin.git.insteadOf" "$(git config remote.origin.url)"
+          git checkout -q -B main "$old"
+
+          settings="$HOME/Library/Application Support/macos-ai-gateway"
+          mkdir -p "$settings"
+          echo "release namespaces=\"git\" $(cat "$RUNNER_TEMP/release.pub")" >"$settings/allowed_signers"
+          # launchd 不會把這個 job 的環境變數傳下去
+          printf '%s\n' AUTO_UPDATE=true SKIP_GATED_MODELS=1 HEALTH_TRIES=180 >>"$settings/settings.env"
+          echo "TARGET=$target" >>"$GITHUB_ENV"
+      - name: Install the release before
+        run: scripts/setup.sh && scripts/service.sh install && scripts/healthcheck.sh
+      - name: Its update job deploys this commit
+        run: |
+          cat >gateway/.venv/bin/curl <<'SH'
+          #!/bin/bash
+          case "$*" in
+          *//api.github.com/*) echo '{"check_runs": [{"conclusion": "success"}]}' ;;
+          *) exec /usr/bin/curl "$@" ;;
+          esac
+          SH
+          chmod +x gateway/.venv/bin/curl
+          job="gui/$(id -u)/local.macos-ai-gateway.update"
+          launchctl kickstart "$job"
+          for _ in $(seq 180); do
+            ! grep -qE '^(ok|failed) ' var/release-result 2>/dev/null || break
+            launchctl print "$job" >/dev/null || break
+            sleep 5
+          done
+          rm gateway/.venv/bin/curl
+          cat "$HOME/Library/Logs/macos-ai-gateway/update.log"
+          grep '^ok .* v999\.0\.0: updated to ' var/release-result
+          [ "$(git rev-parse HEAD)" = "$TARGET" ]
+          scripts/service.sh status | tee "$RUNNER_TEMP/status.txt"
+          grep '^version: v999\.0\.0 ' "$RUNNER_TEMP/status.txt"
+      - name: Logs
+        if: failure()
+        run: |
+          scripts/service.sh status || true
+          tail -n 80 "$HOME"/Library/Logs/macos-ai-gateway/*.log || true
+      - name: Uninstall
+        run: scripts/service.sh uninstall
+
   # scripts/update.sh 與分支規則只看這一項檢查
   ci:
     if: always()
-    needs: [lint, test, install]
+    needs: [lint, test, install, upgrade]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every job that should have run passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
-          # 一般人的 pull request 只跑 lint；Dependabot 的以及其他所有事件三個都跑
-          WANT: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' && 'success skipped skipped' || 'success success success' }}
+          # 一般人的 pull request 只跑 lint；Dependabot 的以及其他所有事件四個都跑
+          WANT: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' && 'success skipped skipped skipped' || 'success success success success' }}
         run: |
           echo "$RESULTS (want $WANT)"
           [ "$RESULTS" = "$WANT" ]

@@ -184,6 +184,30 @@ class UpdateJob(unittest.TestCase):
         self.assertIn(f"last automatic update: {line}\n", status)
         self.assertRegex(status, r"update +x +last exit 1\n")
 
+    def test_status_shows_which_version_is_checked_out(self):
+        env = {**self.env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+               "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+
+        def git(*arguments):
+            done = subprocess.run(["git", *arguments], cwd=self.root, env=env, check=True, capture_output=True, text=True)
+            return done.stdout.strip()
+
+        def commit(message):
+            git("commit", "-q", "--allow-empty", "-m", message)
+            return git("rev-parse", "--short=7", "HEAD")
+
+        self.assertNotIn("version:", self.service("status"))  # 不是 git checkout
+        git("init", "-q")
+        first = commit("first")
+        self.assertIn(f"version: {first}\n", self.service("status"))
+        git("update-ref", "refs/releases/v1.9.0", "HEAD")
+        git("update-ref", "refs/releases/v1.10.0", "HEAD")
+        git("update-ref", "refs/releases/v2.0.0-rc1", "HEAD")
+        self.assertIn(f"version: v1.10.0 ({first})\n", self.service("status"))
+        second = commit("second")
+        self.assertIn(f"version: {second}, 1 commit(s) after v1.10.0\n", self.service("status"))
+
 
 if __name__ == "__main__":
     unittest.main()

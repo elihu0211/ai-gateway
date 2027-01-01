@@ -7,12 +7,12 @@ Apple Silicon Mac 上自架的 AI 閘道：LiteLLM（`:4000`）提供 OpenAI 相
 ```bash
 scripts/test.sh                      # 四組單元測試與型別檢查，推送前跑
 scripts/test.sh --live               # 服務已啟動時，另跑冒煙測試
-gh workflow run ci.yml --ref <分支>  # 完整 CI（test、install）
+gh workflow run ci.yml --ref <分支>  # 完整 CI（test、install、upgrade）
 ```
 
-- PR 上的 `ci` 只跑 `lint`，綠燈不代表測試過了。改到安裝腳本、launchd 或 `gateway/config.yaml`，合併前手動觸發完整 CI。
+- PR 上的 `ci` 只跑 `lint`，綠燈不代表測試過了。改到安裝腳本、`update.sh`、launchd 或 `gateway/config.yaml`，合併前手動觸發完整 CI。
 - 各 `run.sh` 不吃參數，`--help` 也會啟動真的服務：要知道行為就讀檔。
-- 伺服器更新時，是舊版 `scripts/update.sh` 執行新腳本，CI 兩邊都是新版：改 `update.sh`、`setup.sh`、`service.sh` 或 `healthcheck.sh`，合併前拿改動前的 `update.sh` 跑新腳本。
+- 伺服器更新時，是舊版 `scripts/update.sh` 執行新腳本：完整 CI 的 `upgrade` 工作從上一個版本升上來驗這一段。改 `update.sh`、`setup.sh`、`service.sh` 或 `healthcheck.sh`，合併前它要通過。
 - 各改動範圍要手動驗什麼：[改完要驗什麼](docs/zh-TW/development.md#改完要驗什麼)。
 
 ## 一起改

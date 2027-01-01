@@ -76,14 +76,15 @@ SIKADEER_FULL_MODEL_DIR=/tmp/sikadeer-tiny OCR_QUEUE_FULL=2 services/ocr/run.sh
 
 ## CI 做什麼
 
-[`ci.yml`](../../.github/workflows/ci.yml) 由 GitHub 代管的 runner 執行。**PR 只跑 `lint`**，在 Linux 上；Dependabot 的 PR 例外，三項都跑。推送到 `main`、每週排程（抓 Homebrew、runner 映像與模型主機的變動）與手動觸發，才會全部跑：
+[`ci.yml`](../../.github/workflows/ci.yml) 由 GitHub 代管的 runner 執行。**PR 只跑 `lint`**，在 Linux 上；Dependabot 的 PR 例外，全部都跑。推送到 `main`、每週排程（抓 Homebrew、runner 映像與模型主機的變動）與手動觸發，才會全部跑：
 
 | 工作 | 內容 |
 | :--- | :--- |
 | `lint` | 每種觸發都跑：shellcheck、ruff（語法與 pyflakes）、actionlint |
 | `test` | 人開的 PR 不跑，在 macOS 上：`scripts/test.sh`，四組 `unittest`：排隊、仲裁、部署腳本；走 HTTP 的文件 API；去識別化；MLX OCR |
 | `install` | 人開的 PR 不跑，在 macOS 上：在乾淨的 Mac 上照部署步驟安裝、裝成 launchd 服務、冒煙測試、讓 `update` 工作部署一個測試用的已簽署版本、用虛擬金鑰呼叫聊天與文件 API、呼叫端斷線時閘道停止等待（`tests/test_gateway_disconnect.py`）、備份、移除 |
-| `ci` | 該跑的工作都成功才成功：三項都要，PR 上則是只有 `lint`。`update.sh` 只認這一項，而且是看 `main` 上的提交，那裡三項都跑過 |
+| `upgrade` | 人開的 PR 不跑，在 macOS 上：照目前提交之前的最新版本安裝，再讓那一版的 `update` 工作把目前提交當成已簽署版本部署。只涵蓋從上一版升級，伺服器落後更多版時沒有測到 |
+| `ci` | 該跑的工作都成功才成功：四項都要，PR 上則是只有 `lint`。`update.sh` 只認這一項，而且是看 `main` 上的提交，那裡四項都跑過 |
 
 ### 在自己的 Mac 上測
 
@@ -115,7 +116,7 @@ uv tool install pre-commit && pre-commit install
 
 [`.pre-commit-config.yaml`](../../.pre-commit-config.yaml) 列出它們。工具與版本就是 `lint` 工作的，有測試保證兩邊一樣。沒通過 hook 的提交不會成立；`git commit --no-verify` 可以略過，而 pull request 的 `lint` 工作會把前三項再跑一次。
 
-`install` 工作需要一台乾淨的機器，所以改到安裝腳本、launchd、`gateway/config.yaml` 或那個工作會動到的檔案時，合併前用手動觸發檢查：
+`install` 與 `upgrade` 工作需要一台乾淨的機器，所以改到安裝腳本、`update.sh`、launchd、`gateway/config.yaml` 或這兩個工作會動到的檔案時，合併前用手動觸發檢查：
 
 ```bash
 gh workflow run ci.yml --ref <你的分支>

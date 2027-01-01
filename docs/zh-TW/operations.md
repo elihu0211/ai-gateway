@@ -9,6 +9,7 @@
 | 每天 | 服務是否都在、佇列是否塞住 | `scripts/service.sh status` |
 | 每週 | 有沒有新備份（每天 03:30 自動做） | `ls -lt "$HOME/Library/Application Support/macos-ai-gateway/backups" \| head -3` |
 | 改設定或異常後 | 每個引擎實際辨識一次 | `scripts/healthcheck.sh` |
+| 要知道目前是哪一版 | 看 `version:` 那一行 | `scripts/service.sh status` |
 | 有新版本 | [更新](#更新)（服務會中斷，挑離峰） | `scripts/update.sh` |
 
 服務健康狀態裡 `pending` 長時間貼近 `slots + queue`，或 `rejected` 一直增加，代表處理不完。日誌在 `~/Library/Logs/macos-ai-gateway/`。

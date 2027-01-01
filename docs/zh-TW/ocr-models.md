@@ -10,7 +10,7 @@
 | `apple-vision` | Apple Vision（macOS 26+ 另附原生 Swift `RecognizeDocumentsRequest` 輔助程式 `services/ocr/vision-docs-native`，支援結構化段落、清單、表格與條碼） | 印刷頁；執行時不用下載的模型 | 直書與手寫讀得差 |
 | `auto-ocr` | 先看頁面是否模糊傳真；否則先跑 `pp-ocr`，再依品質、直書或低信心行的字數比例決定是否改送 `paddleocr-vl` | 難度不一的頁面，想先走快路徑 | 只做 `text`；升級後整頁文字由 VLM 改寫，前檢升級時 `lines` 是空的；`:8004` 不通、太忙、沒回字或回答被截斷時退回 `pp-ocr` |
 | `paddleocr-vl` | `mlx-community/PaddleOCR-VL-1.8-bf16`（Apple Silicon 原生 MLX BF16，獨立服務 `:8004`） | 複雜表格、跨欄排版 | VLM 自回歸較慢，會生成整頁文字；重要數字與 `hybrid-ocr` 交叉覆核。只收單張影像，不拆 PDF；大圖縮到約 2.8 百萬像素再讀 |
-| `uzhi-ocr` | `Uzhi-AI/Uzhi-OCR-Luma-3.1`（0.85B `qwen3_5`，Apache 2.0，Apple Silicon MLX `:8004`） | 高密度表格、公式與印章干擾文件 | 會生成整頁文字。預設順序要等台灣繁中 `golden.py` 實測後再定。只收單張影像，不拆 PDF |
+| `uzhi-ocr` | `Uzhi-AI/Uzhi-OCR-Luma-3.1`（0.85B `qwen3_5`，Apache 2.0，Apple Silicon MLX `:8004`） | 高密度表格、公式與印章干擾文件 | 會生成整頁文字。整頁與區塊的比較見[實測](ocr-evaluation.md#dt-ocr-10-與-uzhi-讀整頁)。只收單張影像，不拆 PDF |
 
 整頁文件本身有文字層時，直接取字，不要送 OCR。
 
@@ -95,6 +95,28 @@
 | `auto-ocr` 升級到 `paddleocr-vl` 的頁 | 會，整頁由模型生成；`document.v1` 的 `warnings` 有 `vision_model_text` |
 
 完全不准生成時，把 `services/ocr/config/ocr_config.yaml` 的 `full.escalate` 設為 `false`：爭議行保留標記交給人看。這只約束 `hybrid-ocr` 的第三讀；`sikadeer-ocr`、`kv`、`paddleocr-vl`、`uzhi-ocr` 與升級後的 `auto-ocr` 仍會生成。
+
+## 主流架構與本專案的位置
+
+文件 OCR 目前常見的做法（查證於 2027-01）：
+
+| 做法 | 代表 | 本專案 |
+| :--- | :--- | :--- |
+| 偵測文字行，再逐行辨識；不生成文字 | PP-OCRv6 | `pp-ocr`；`hybrid-ocr` 在這上面加第二讀與覆核標記，是預設 |
+| 版面模型切區塊，小型 VLM 逐塊辨識 | [PaddleOCR-VL-1.8](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8)、[DT-OCR-1.0](https://huggingface.co/inclusionAI/DT-OCR-1.0) | 沒有採用：PaddleOCR-VL [分區讀比整頁差](ocr-evaluation.md#視覺模型讀整頁還是分區讀) |
+| 小型 VLM 直接讀整頁 | [Uzhi-OCR](https://huggingface.co/Uzhi-AI/Uzhi-OCR-Luma-3.1) | `uzhi-ocr`、`paddleocr-vl`；`auto-ocr` 的難頁交給 `paddleocr-vl` |
+
+VLM 讀整頁只回文字、沒有行框，所以去識別化、欄位與覆核標記仍以偵測加辨識為底。
+
+公開排行榜（[OmniDocBench](https://github.com/opendatalab/OmniDocBench)）前幾名的分數很接近，看過的模型說明頁沒有明確宣稱支援繁體中文或直書。換模型以自己的繁中題目[實測](ocr-evaluation.md#dt-ocr-10-與-uzhi-讀整頁)為準，不照排行榜。
+
+### 在 Mac 上跑哪個運算單元
+
+| 路線 | 本專案 |
+| :--- | :--- |
+| GPU，[MLX](https://github.com/Blaizzy/mlx-vlm) | VLM 用這條 |
+| GPU，Core ML 與 PyTorch MPS | PP-OCRv6、SikaDeer，見[推論](architecture.md#推論完整版用-gpu其餘用-cpu) |
+| Neural Engine，[Core AI](https://github.com/apple/coreai-models)（macOS 27） | 沒有採用。Apple 提供 PaddleOCR-VL 的匯出，但查不到公布的 OCR VLM 速度 |
 
 ## 限制
 

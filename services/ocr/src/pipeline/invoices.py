@@ -10,7 +10,7 @@ import binascii
 import math
 import re
 import statistics
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 from typing import Any, NamedTuple
 
@@ -18,6 +18,7 @@ from pipeline import checks
 
 Line = Mapping[str, Any]  # text, bbox；另可有 polygon, plain, status, contradicted, confidence, sheet, note, stamp
 Box = list[int]
+Registered = Callable[[str], "dict[str, str] | None"]  # 統一編號 -> 登記名
 
 LOW_CONFIDENCE = 0.5  # 與 aigw.document 相同
 
@@ -261,17 +262,30 @@ def _wrapped(lines: Sequence[Line], places: Sequence[int], at: int, step: int) -
 
 def _above_heading(lines: Sequence[Line], places: Sequence[int]) -> Value | None:
     """電子發票證明聯最上面是營業人的名稱或標誌：取緊貼在標題上方的那一行。"""
-    for anchor in places:
-        if not _HEADING.search(checks._written(lines[anchor])):
-            continue
-        top = lines[anchor]["bbox"][1]
-        height = lines[anchor]["bbox"][3] - top
-        over = [at for at in places if 0 < top - lines[at]["bbox"][1] <= 3 * height
-                and len(checks._written(lines[at])) >= 2 and not re.fullmatch(r"[\d\W]+", checks._written(lines[at]))
-                and not _NOT_A_NAME.search(checks._written(lines[at]))]
-        if over:
-            nearest = max(over, key=lambda at: lines[at]["bbox"][1])
-            return Value(*_wrapped(lines, places, nearest, -1))
+    headings = [at for at in places if _HEADING.search(checks._written(lines[at]))]
+    if not headings:
+        return None
+    # 只認最上面那一個：頁尾的「退貨憑電子發票證明聯正本辦理」上方是門市代號，不是營業人
+    anchor = min(headings, key=lambda at: lines[at]["bbox"][1])
+    top = lines[anchor]["bbox"][1]
+    height = lines[anchor]["bbox"][3] - top
+    over = {at: name for at in places if 0 < top - lines[at]["bbox"][1] <= 3 * height
+            and (name := _readable(lines[at]))}
+    if not over:
+        return None
+    nearest = max(over, key=lambda at: lines[at]["bbox"][1])
+    if over[nearest] != lines[nearest].get("plain", lines[nearest]["text"]).strip():
+        return Value(over[nearest], (nearest,))
+    return Value(*_wrapped(lines, places, nearest, -1))
+
+
+def _readable(line: Line) -> str | None:
+    """這一行可當名稱的文字。仲裁選中的讀法只剩一個字時（圖形標誌常這樣），改用另一個辨識器讀到的。"""
+    other = (reading["text"] for reading in line.get("readings", {}).values())
+    for text in (line.get("plain", line["text"]), *other):
+        text = text.strip()
+        if len(text) >= 2 and not re.fullmatch(r"[\d\W]+", text) and not _NOT_A_NAME.search(text):
+            return text
     return None
 
 
@@ -458,7 +472,7 @@ class _Builder:
 
 
 def _one(lines: Sequence[Line], shown: Sequence[Box], places: Sequence[int], code: Einvoice | None,
-         code_box: Box | None) -> dict[str, Any] | None:
+         code_box: Box | None, registered: Registered | None) -> dict[str, Any] | None:
     written = [checks._written(lines[at]) for at in places]
     kind = next((name for name, pattern in _NAMES if any(pattern.search(text) for text in written)), None)
     total = _amount(lines, places, *_TOTALS)
@@ -510,6 +524,11 @@ def _one(lines: Sequence[Line], shown: Sequence[Box], places: Sequence[int], cod
         found = party["tax_id"]
         if found and not valid_tax_id(found["value"]):
             build.warn("tax_id_invalid", found)
+
+    # 登記名另放一欄，不改寫單據上印的名稱。統編要覆核就不查：錯的統編會配到別家公司
+    tax_id = out["seller"]["tax_id"]
+    out["seller"]["registered_name"] = registered(tax_id["value"]) \
+        if registered and tax_id and not tax_id["review"] and valid_tax_id(tax_id["value"]) else None
 
     read = _table_items(lines, places) or _receipt_items(lines, places)
     items = [{"description": item.description, "quantity": _number(item.quantity),
@@ -583,7 +602,8 @@ def _level(box: Box, slope: float) -> Box:
 
 
 def of_page(lines: Sequence[Line], codes: Sequence[Code] = (), turn: int = 0,
-            size: tuple[int, int] = (0, 0)) -> list[dict[str, Any]]:
+            size: tuple[int, int] = (0, 0),
+            registered: Registered | None = None) -> list[dict[str, Any]]:
     """一頁上的每張發票或收據。`turn`：頁面轉正要逆時針轉的度數；回應的框一律是原頁座標。"""
     width, height = size
     shown = [list(line["bbox"]) for line in lines]
@@ -614,7 +634,7 @@ def of_page(lines: Sequence[Line], codes: Sequence[Code] = (), turn: int = 0,
     for places, n in groups:
         stamped = [at for at in places if read[at].get("stamp") != "text"]
         einvoice = None if n is None else parsed[n][0]
-        found = _one(read, shown, stamped, einvoice, None if n is None else original[n])
+        found = _one(read, shown, stamped, einvoice, None if n is None else original[n], registered)
         if found:
             out.append(found)
     return out

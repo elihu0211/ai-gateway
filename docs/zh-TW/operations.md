@@ -8,6 +8,7 @@
 | :--- | :--- | :--- |
 | 每天 | 服務是否都在、佇列是否塞住 | `scripts/service.sh status` |
 | 每週 | 有沒有新備份（每天 03:30 自動做） | `ls -lt "$HOME/Library/Application Support/macos-ai-gateway/backups" \| head -3` |
+| 每週 | 賣方登記名資料有沒有更新（每天 06:30 [排程](#排程)） | `tail -3 ~/Library/Logs/macos-ai-gateway/registry.log` |
 | 改設定或異常後 | 每個引擎實際辨識一次 | `scripts/healthcheck.sh` |
 | 有新版本 | [更新](#更新)（服務會中斷，挑離峰） | `scripts/update.sh` |
 
@@ -264,6 +265,71 @@ scripts/backup.sh
 ```
 
 備份只有資料庫，而且與資料庫在同一顆磁碟。要異地保存，讓 Time Machine 或同步工具涵蓋 `backups/` 這個資料夾；同步工具不要涵蓋旁邊的 `documents/`，裡面是使用者的文件，複製出去的那份不會跟著到期刪除。salt key 另存密碼管理器，`models/` 可以重新下載。
+
+## 排程
+
+定時工作用 macOS 內建的 **launchd**（使用者的 LaunchAgent），不用 cron，也不另裝排程器。`scripts/service.sh install` 產生 plist 並載入，不用手動編輯。
+
+| 工作 | 時間（本機時區，預設） | 執行 | 何時安裝 | 日誌 |
+| :--- | :--- | :--- | :--- | :--- |
+| `backup` | 每天 03:30 | `scripts/backup.sh` | 一定裝 | `backup.log` |
+| `update` | 每天 04:30 | `scripts/update.sh --release` | `AUTO_UPDATE=true` | `update.log` |
+| `registry` | 每天 06:30，另在登入載入時 | `scripts/registry.sh` | 一定裝 | `registry.log` |
+
+日誌都在 `~/Library/Logs/macos-ai-gateway/`，plist 在 `~/Library/LaunchAgents/local.macos-ai-gateway.<工作>.plist`。
+
+### 配置
+
+時間、下載網址、檢查門檻與重試次數寫在版控的 [`config/jobs.env`](../../config/jobs.env)，程式裡沒有寫死。主機的 `settings.env` 不能覆蓋它，git 裡寫的就是主機應有的狀態（GitOps）：
+
+```mermaid
+flowchart LR
+    edit["改 config/jobs.env"] --> pr["PR 與 CI"]
+    pr --> tag["簽章版本標籤"]
+    tag --> pull["主機拉取<br/>update.sh"]
+    pull --> apply["service.sh install<br/>重建 launchd 工作"]
+```
+
+開了[自動更新](#自動更新)的主機會自己拉取。手動改主機上的 plist，會在下次套用版本時被蓋掉；兩次發版之間不會持續比對。
+
+### 實作
+
+| 部分 | 語言與套件 |
+| :--- | :--- |
+| 排程與安裝 | Bash、macOS 內建的 launchd |
+| 下載 | 系統的 `curl` |
+| 檢查、建表、查詢 | Python 3.13，只用標準函式庫（`zipfile`、`csv`、`sqlite3`、`fcntl`） |
+
+沒有新增第三方套件。
+
+看狀態與上次結束碼：
+
+```bash
+scripts/service.sh status
+```
+
+不等排程、現在就跑一次登記名更新：
+
+```bash
+launchctl kickstart gui/$(id -u)/local.macos-ai-gateway.registry
+```
+
+### 和 Kubernetes CronJob 的對照
+
+`registry` 工作照 [CronJob](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/) 的做法設計：
+
+| CronJob | 這裡 |
+| :--- | :--- |
+| `schedule` | `StartCalendarInterval` |
+| `concurrencyPolicy: Forbid` | 檔案鎖 `var/registry.lock`；拿不到就略過這次 |
+| 錯過的排程（`startingDeadlineSeconds`） | 睡眠中錯過的，launchd 醒來補跑一次；關機錯過的，登入載入時補跑 |
+| 工作要可重複執行 | 來源沒有比現有資料新就不下載、不改檔 |
+| `backoffLimit` | `curl --retry`（`REGISTRY_RETRIES`），間隔逐次加倍 |
+| `activeDeadlineSeconds` | `REGISTRY_ATTEMPT_SECONDS`、`REGISTRY_TOTAL_SECONDS` |
+| 失敗不影響現況 | 建在旁邊、檢查過才改名換上；失敗保留舊檔 |
+| 告警 | 資料超過 `REGISTRY_STALE_DAYS` 天或一直抓不到時，`scripts/healthcheck.sh` 報警告 |
+
+資料內容與欄位見[賣方登記名規格書](seller-registry-spec.md)。
 
 ## 還原資料庫
 

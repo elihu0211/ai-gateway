@@ -30,7 +30,8 @@
   "number": {"value": "AB11223344", "source": "qr", "bbox": [97, 224, 358, 258], "review": false},
   "date": {"value": "2026-12-01", "source": "qr", "bbox": null, "review": false},
   "seller": {"name": {"value": "虛構文具行", "source": "text", "bbox": [148, 36, 308, 75], "review": false},
-             "tax_id": {"value": "04595257", "source": "qr", "bbox": null, "review": false}},
+             "tax_id": {"value": "04595257", "source": "qr", "bbox": null, "review": false},
+             "registered_name": {"value": "虛構商業股份有限公司", "source": "registry", "as_of": "2026-12-31"}},
   "buyer": {"name": null, "tax_id": null},
   "net_amount": null,
   "tax_amount": null,
@@ -88,7 +89,7 @@ zxing-cpp 與 Apple Vision 沒讀到的是同樣 4 張：最小兩種尺寸的�
 | 正確率 | 自製的虛構版面（`pp-ocr`）欄位全部讀對、品項 98.9 %，只表示規則符合這些版面；**真實的拍攝、掃描、熱感紙與手開單據未量** |
 | QR Code | 小尺寸的模擬拍攝讀不出來時，改用文字 |
 | 三聯式的賣方 | 只印在發票章裡時給 `null` |
-| 品項 | 認得有欄標題的表格、「單價 x 數量」的明細，與金額帶課稅別（`TX`、`T`）的收銀機明細。只憑版面位置認出的賣方名稱一律標記覆核 |
+| 品項 | 認得有欄標題的表格、「單價 x 數量」的明細，與金額帶課稅別（`TX`、`T`）的收銀機明細。只憑版面位置認出的賣方名稱一律標記覆核。電子發票取最上面那個「電子發票證明聯」標題的上一行，標誌在一個辨識器只讀出一個字時改用另一個的讀法；讀到的可能是品牌名，不是登記的營業人名稱；統編可信時另在 `seller.registered_name` 給[財政部稅籍登記名](seller-registry-spec.md) |
 | 自訂欄位 | `document_annotation_format` 不收陣列，見[取回表單欄位](api.md#取回表單欄位) |
 
 ## 主流服務提供什麼

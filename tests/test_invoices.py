@@ -169,5 +169,17 @@ class Page(unittest.TestCase):
         self.assertEqual([one["total_amount"]["value"] for one in invoices.of_page(lines)], [60, 70])
 
 
+class RegisterReceipts(unittest.TestCase):
+    def test_taxed_amounts_are_items(self):
+        page = [line("虛構超市股份", 100, 10), line("收銀機統一發票", 80, 40), line("虛構超市股份有限公司", 60, 70),
+                line("虛構豆漿", 20, 110), line("20TX", 300, 110), line("虛構門票", 20, 140), line("x2 $300T", 200, 170),
+                line("合計 320", 20, 210), line("99T", 300, 240), *[line("備註", 20, 600)]]
+        found, = invoices.of_page(page)
+        self.assertEqual([(i["description"], i["quantity"], i["amount"]) for i in found["items"]],
+                         [("虛構豆漿", None, 20), ("虛構門票", 2, 300)])
+        name = found["seller"]["name"]
+        self.assertEqual((name["value"], name["review"]), ("虛構超市股份有限公司", True))
+
+
 if __name__ == "__main__":
     unittest.main()

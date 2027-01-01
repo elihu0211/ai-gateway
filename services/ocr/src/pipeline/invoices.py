@@ -46,7 +46,8 @@ _TIMES = re.compile(r"^\$?(\d+(?:\.\d+)?)[xX×*＊](\d+(?:\.\d+)?)(?:\$?(-?[\d,]
 _PRICED = re.compile(r"^(?P<lead>.*?)\s*\$?\s?(?P<amount>-?\d[\d,]*(?:\.\d+)?)\s?(?:TX|T)$")
 _COUNT = re.compile(r"^[xX×*＊]\s?(\d+)$")
 _BARCODE = re.compile(r"^[\d\s-]{8,}$")
-_HEADING = re.compile("電子發票")
+_HEADING = re.compile("電子發票證明")
+_NOT_A_NAME = re.compile("發票|收執|證明|清單")
 _REGISTER = re.compile("收銀機")
 _WRAPPED = re.compile(r"^(?:.{0,3}分公司|(?:股份)?有?限公司|公司)$")  # 公司名稱折到下一行的後半
 _HEADS = {"description": re.compile("品名|品項|摘要|項目|名稱"), "quantity": re.compile("數量"),
@@ -266,7 +267,8 @@ def _above_heading(lines: Sequence[Line], places: Sequence[int]) -> Value | None
         top = lines[anchor]["bbox"][1]
         height = lines[anchor]["bbox"][3] - top
         over = [at for at in places if 0 < top - lines[at]["bbox"][1] <= 3 * height
-                and len(checks._written(lines[at])) >= 2 and not re.fullmatch(r"[\d\W]+", checks._written(lines[at]))]
+                and len(checks._written(lines[at])) >= 2 and not re.fullmatch(r"[\d\W]+", checks._written(lines[at]))
+                and not _NOT_A_NAME.search(checks._written(lines[at]))]
         if over:
             nearest = max(over, key=lambda at: lines[at]["bbox"][1])
             return Value(*_wrapped(lines, places, nearest, -1))
@@ -381,11 +383,12 @@ def _receipt_items(lines: Sequence[Line], places: Sequence[int]) -> list[tuple[I
         if at in taken:
             continue
         times = _TIMES.match(checks._written(lines[at]))
-        priced = None if times else _PRICED.match(lines[at]["text"].strip())
+        priced = _PRICED.match(lines[at]["text"].strip())
         if not times and (not priced or ends is not None and lines[at]["bbox"][1] >= ends - 2):
             continue
         used = [at]
-        quantity = price = None
+        quantity = price = total = None
+        name = ""
         if times:
             price, quantity = Decimal(times[1]), Decimal(times[2])
             total = _money(times[3]) if times[3] else None
@@ -393,15 +396,14 @@ def _receipt_items(lines: Sequence[Line], places: Sequence[int]) -> list[tuple[I
                 for other in _right_of(lines, places, at)[:1]:
                     total = _money(checks._written(lines[other]))
                     used.append(other)
-            name = ""
-        else:
+        elif priced:
             total, name = _money(priced["amount"]), priced["lead"].strip()
             count = _COUNT.match(name)
             if count:
                 quantity, name = Decimal(count[1]), ""
         if not name:
             beside = left_of(at)
-            named = beside or (above(at) if times or priced else [])
+            named = beside or above(at)
             used += named
             name = "".join(lines[other]["text"].strip() for other in named)
         taken.update(used)
@@ -480,10 +482,12 @@ def _one(lines: Sequence[Line], shown: Sequence[Box], places: Sequence[int], cod
         elif any(_BUYER_ID.search(checks._written(lines[at])) for at in outside):
             buyer_id = buyer_id or plain_id
     name = _name(lines, places, _SELLER_NAME) or _named(lines, stamp)
-    if name is None and kind == "tw_einvoice":
-        name = _above_heading(lines, places)
-    if name is None and bare and any(_REGISTER.search(text) for text in written):
-        name = _company(lines, places)
+    guessed = None  # 只憑版面位置認出的名稱（標誌、抬頭、字軌下方的公司行），一律請人覆核
+    if name is None and any(_REGISTER.search(text) for text in written):
+        guessed = _company(lines, places)
+    elif name is None and kind == "tw_einvoice":
+        guessed = _above_heading(lines, places)
+    name = name or guessed
     if name is None and not bare:
         name = _shop(lines, places)
 
@@ -500,6 +504,8 @@ def _one(lines: Sequence[Line], shown: Sequence[Box], places: Sequence[int], cod
         "tax_amount": build.field(_amount(lines, places, _TAX)),
         "total_amount": build.field(total, code.total if code else None, code_box),
     }
+    if guessed and out["seller"]["name"]:
+        out["seller"]["name"]["review"] = True
     for party in (out["seller"], out["buyer"]):
         found = party["tax_id"]
         if found and not valid_tax_id(found["value"]):

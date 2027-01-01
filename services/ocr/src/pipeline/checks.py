@@ -65,7 +65,7 @@ def dates(text: str) -> set[tuple[int, int, int]]:
     for year, month, day in _DATE.findall(unicodedata.normalize("NFKC", text)):
         if len(year) == 4 and year[:2] in ("19", "20"):
             common = int(year)
-        elif len(year) == 3 and year[0] == "1":
+        elif len(year) == 3 and year[0] == "1" or len(year) == 4 and year[:2] == "01":  # 收銀機印 0109
             common = int(year) + 1911
         else:
             continue

@@ -46,7 +46,7 @@ verified() { # <commit>
   slug="${url#*github.com[:/]}"
   slug="${slug%.git}"
   # app 15368 是 GitHub Actions：其他 app 的同名檢查不算數
-  runs="$(curl -sf -m 20 -H 'Accept: application/vnd.github+json' \
+  runs="$(curl -sfL -m 20 -H 'Accept: application/vnd.github+json' \
     "https://api.github.com/repos/$slug/commits/$1/check-runs?check_name=ci&app_id=15368&filter=latest")" ||
     die "cannot read the CI result of ${1:0:7} from GitHub; try again later"
   printf '%s' "$runs" | python3 -c '

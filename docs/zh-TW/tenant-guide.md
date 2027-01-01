@@ -39,7 +39,7 @@ printf '金鑰: ' && read -rs API_KEY && export API_KEY && echo
 **讀一張圖。** 下載範例表單（虛構資料），上傳：
 
 ```bash
-curl -sSO https://raw.githubusercontent.com/elihu0211/macos-ai-gateway/main/samples/form.png
+curl -sSO https://raw.githubusercontent.com/elihu0211/ai-gateway/main/samples/form.png
 ```
 
 ```bash

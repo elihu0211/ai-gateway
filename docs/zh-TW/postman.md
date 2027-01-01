@@ -19,8 +19,8 @@
 1. 在 Postman 按 **Use resources or import**（v11 是側欄的 **Import**）→ **Import**，把集合與一份環境檔拖進去。沒有下載倉庫時，改貼這兩個網址，一次一個：
 
    ```text
-   https://raw.githubusercontent.com/elihu0211/macos-ai-gateway/main/docs/postman/macos-ai-gateway.postman_collection.json
-   https://raw.githubusercontent.com/elihu0211/macos-ai-gateway/main/docs/postman/server.postman_environment.json
+   https://raw.githubusercontent.com/elihu0211/ai-gateway/main/docs/postman/macos-ai-gateway.postman_collection.json
+   https://raw.githubusercontent.com/elihu0211/ai-gateway/main/docs/postman/server.postman_environment.json
    ```
 
 2. 在右上角的環境選單選用剛匯入的環境。

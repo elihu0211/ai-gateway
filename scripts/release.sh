@@ -3,7 +3,7 @@
 # Run by a person on the development machine that holds the signing key. Signing is the approval: the server
 # deploys nothing on its own that this key has not signed (docs/zh-TW/operations.md).
 # Usage: scripts/release.sh v1.2.3 [user@server]   without a server, its `update` job takes the release at 04:30
-# A release that changes how pages are read or painted over first has to be no worse on the question bank (ocr-golden,
+# A release that changes how pages are read or painted over first has to be no worse on the question bank (ai-gateway-evals,
 # a repository of its own beside this one, or GOLDEN_DIR) than the one before: docs/zh-TW/operations.md#品質關卡
 source "$(dirname "$0")/env.sh"
 
@@ -96,7 +96,7 @@ read_as() { # <folder> <group> <commit>
 quality_gate() { # <newest release> <new commit>
   local newest="$1" new="$2" last golden group suites before after
   last="$(git rev-parse "refs/releases/$newest^{commit}")"
-  golden="${GOLDEN_DIR:-$ROOT/../ocr-golden}"
+  golden="${GOLDEN_DIR:-$ROOT/../ai-gateway-evals}"
   for group in $ENGINE_GROUPS; do
     paths_of "$group"
     ! git diff --quiet "$last" "$new" -- "${PATHS[@]}" || continue

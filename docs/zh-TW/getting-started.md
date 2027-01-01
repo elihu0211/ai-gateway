@@ -19,7 +19,7 @@ brew services start postgresql@18
 先[取得模型授權](deploy-server.md#5-取得模型授權)：在兩個 SikaDeer 模型頁同意條款，並把 token 存進 Keychain。
 
 ```bash
-git clone https://github.com/elihu0211/macos-ai-gateway.git ~/macos-ai-gateway
+git clone https://github.com/elihu0211/ai-gateway.git ~/macos-ai-gateway
 ```
 
 ```bash

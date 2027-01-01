@@ -70,7 +70,7 @@ flowchart LR
 | QR Code | [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp)，在攤平與縮圖之前讀原始頁面；條碼原文不存進頁面結果 |
 | 欄位 | 依標籤與相對位置的固定規則，不用語言模型 |
 | 品項 | 品名、數量、單價、金額欄位下的各列，沿用金額核對的找法；沒有表格時，只有條碼筆數等於總筆數才用條碼的品項 |
-| 程式位置 | 擷取與核對是 `services/ocr/src/pipeline/invoices.py` 的純函式，結果隨頁面存下，`lib/aigw/document.py` 併成 `invoices` |
+| 程式位置 | 擷取與核對是 `services/ocr/src/pipeline/invoices/` 的純函式（見[模板與插件](#模板與插件)），結果隨頁面存下，`lib/aigw/document.py` 併成 `invoices` |
 
 解碼器的選擇依 2027-01-01 在開發機上的比較：虛構發票的 16 張合成影像（UTF-8 與 Big5、四種大小、清晰與模擬拍攝）。
 
@@ -81,6 +81,28 @@ flowchart LR
 | OpenCV | 4／16 | |
 
 zxing-cpp 與 Apple Vision 沒讀到的是同樣 4 張：最小兩種尺寸的模擬拍攝。真實照片與熱感紙尚未量。
+
+## 模板與插件
+
+單據種類、標籤、版面比例，以及各欄位依序用哪些做法，都寫在 [`services/ocr/config/invoices.yaml`](../../services/ocr/config/invoices.yaml)。
+
+| 要改的事 | 改哪裡 |
+| :--- | :--- |
+| 新的標籤寫法、版面比例、單據種類 | 只改模板 |
+| 某類單據多一組例外（例如收銀機） | 模板的 `variants`：只寫要蓋過的鍵 |
+| 新的判讀做法 | `pipeline/invoices/strategies/` 寫一個函式並以名稱登記，再由模板取用 |
+
+- 模板用 pydantic 驗證，打錯的鍵、沒登記的做法、壞掉的規則在載入時就報錯。
+- QR Code 的位元組格式與統一編號檢查碼由官方規格固定，留在程式裡。
+- 模板放在 `services/ocr/` 之下，改它一樣要過發版的品質關卡。
+
+### 沒有採用的套件
+
+| 套件 | 不採用的原因 |
+| :--- | :--- |
+| [invoice2data](https://pypi.org/project/invoice2data) | 以供應商為單位的文字正規式模板；查到的文件沒有框座標，本服務每個欄位要回框、來源與覆核標記，也要讀 QR Code |
+| [python-stdnum](https://arthurdejong.org/python-stdnum/) 的 `tw.ubn` | 2.2 版仍要求總和被 10 整除，會拒絕現行被 5 整除的統一編號 |
+| [pluggy](https://pluggy.readthedocs.io/)、entry points | 用於跨套件發現或掛鉤呼叫；這裡的做法都在同一個服務內、由模板點名，一個登記表就夠 |
 
 ## 目前的限制
 

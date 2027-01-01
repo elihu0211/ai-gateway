@@ -88,7 +88,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | 建表 | `scripts/registry.sh` 呼叫 `lib/aigw/registry.py` | 下載、檢查、建 SQLite |
 | 查詢 | `lib/aigw/registry.py` | `name_of(tax_id)`，唯讀開檔 |
-| 併入 | `services/ocr/jobs.py` | 把 `name_of` 交給擷取；`pipeline/invoices.py` 不自己讀檔 |
+| 併入 | `services/ocr/jobs.py` | 把 `name_of` 交給擷取；`pipeline/invoices/` 不自己讀檔 |
 
 ## 驗證
 

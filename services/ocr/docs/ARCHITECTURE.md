@@ -79,7 +79,7 @@ flowchart TB
   OUT["文字與覆核標記<br/>每行框、信心度、讀法<br/>quality.py：這一頁好不好讀"]
   ST["structure.py<br/>逐張單據組合版面與表格"]
   CK["checks.py<br/>核對金額與日期"]
-  INV["invoices.py<br/>發票與收據的欄位、品項<br/>解原始頁面的 QR Code"]
+  INV["invoices/<br/>發票與收據的欄位、品項<br/>解原始頁面的 QR Code"]
   FULL["完整版（GPU）<br/>轉正後讀整頁"]
   VL["paddleocr-vl（:8004）讀轉正後的整頁<br/>沒有完整回答就用 pp-ocr"]
   IMG -->|"pp-ocr、hybrid-ocr、auto-ocr"| prep
@@ -250,6 +250,7 @@ stateDiagram-v2
 services/ocr/
 ├── config/
 │   ├── ocr_config.yaml          模型路徑、行程與執行緒、門檻
+│   ├── invoices.yaml            發票與收據的模板
 │   └── tw_common_chars.txt      繁體常用字
 ├── docs/ARCHITECTURE.md         本文件
 ├── native/                      影像運算的 C++ 原始碼：C 介面（ocr_native.h）、運算表與呼叫檢查、亮度、傾斜、直線段
@@ -277,7 +278,7 @@ services/ocr/
 │   │   ├── stamp_check.py       指定的欄位有沒有蓋章
 │   │   ├── labels.py            呼叫端給的標籤與頁面上的標籤是不是同一個
 │   │   ├── checks.py            核對金額與日期（只用標準函式庫）
-│   │   ├── invoices.py          發票與收據的固定欄位與品項；解析電子發票 QR Code
+│   │   ├── invoices/            發票與收據的欄位與品項：模板載入、組裝、strategies/ 插件、電子發票 QR Code
 │   │   ├── arbiter.py           對齊、比分、第三讀（只用標準函式庫）
 │   │   ├── router.py            `auto-ocr` 分流：哪些頁交給 paddleocr-vl
 │   │   ├── chars.py             每個字在頁面上的框

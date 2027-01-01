@@ -514,7 +514,8 @@ def _one(lines: Sequence[Line], shown: Sequence[Box], places: Sequence[int], cod
     read = _table_items(lines, places) or _receipt_items(lines, places)
     items = [{"description": item.description, "quantity": _number(item.quantity),
               "unit_price": _number(item.unit_price), "amount": _number(item.amount), "source": "text",
-              "review": any(_doubtful(lines[at]) for at in at_lines)} for item, at_lines in read]
+              "review": item.description is None or any(_doubtful(lines[at]) for at in at_lines)}
+             for item, at_lines in read]
     values = [item for item, _ in read]
     if not items and code and code.complete:
         values = list(code.items)

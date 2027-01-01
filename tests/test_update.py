@@ -81,6 +81,7 @@ class Checkout(unittest.TestCase):
         self.write(author / "scripts/service.sh", SERVICE)
         self.write(author / "scripts/backup.sh", BACKUP)
         self.write(author / "config/defaults.env", (ROOT / "config/defaults.env").read_text())
+        self.write(author / "config/jobs.env", (ROOT / "config/jobs.env").read_text())
         self.write(author / "services/demo/service.env", "PORT=1\n")
         for name in ("__init__.py", "settings.py"):
             self.write(author / "lib/aigw" / name, (ROOT / "lib/aigw" / name).read_text())

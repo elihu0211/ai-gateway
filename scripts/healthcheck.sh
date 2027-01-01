@@ -3,6 +3,7 @@
 # health 端點只能證明程序有回應；smoke test 才能證明它還能做事。
 # 用法：scripts/healthcheck.sh    HEALTH_TRIES 限制等待次數（每次間隔 2 秒，預設 90）
 source "$(dirname "$0")/env.sh"
+source "$ROOT/config/jobs.env"
 
 services_up() {
   local name
@@ -38,6 +39,11 @@ advise() {
     echo "warning: Time Machine keeps copies of deleted documents; run: tmutil addexclusion \"$DOCUMENTS_DIR\"" >&2
   [ "$(pmset -g | awk '$1 == "sleep" { print $2 }')" = 0 ] ||
     echo "warning: this Mac may sleep, which stops the services and can write memory to the disk (docs/zh-TW/deploy-server.md, step 1)" >&2
+  # 賣方登記名過期或一直抓不到：讀單據照常，只是沒有登記名或是舊的
+  if [ -n "$(find "$ROOT/var/registry.db" -mtime +"$REGISTRY_STALE_DAYS" 2>/dev/null)" ] ||
+    { [ -e "$ROOT/var/registry.failed" ] && [ ! -e "$ROOT/var/registry.db" ]; }; then
+    echo "warning: the seller registry is missing or older than $REGISTRY_STALE_DAYS days; see $LOG_DIR/registry.log" >&2
+  fi
   ! database_takes_anyone ||
     echo "warning: PostgreSQL takes connections without a password, so any account on this Mac can read and change the database (docs/zh-TW/deploy-server.md, step 4)" >&2
 }

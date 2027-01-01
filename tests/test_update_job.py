@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "local.macos-ai-gateway."
-OTHERS = ["backup", "demo", "gateway"]
+OTHERS = ["backup", "demo", "gateway", "registry"]
 
 # 已載入的 job 是以它命名的檔案；job 執行時檔案內存 pid
 LAUNCHCTL = """#!/bin/bash
@@ -50,7 +50,7 @@ class UpdateJob(unittest.TestCase):
         for name in ("env.sh", "service.sh"):
             self.write(self.root / "scripts" / name, (ROOT / "scripts" / name).read_text())
         self.write(self.root / "services/demo/service.env", "PORT=1\n")
-        for name in ("config/defaults.env", "lib/aigw/__init__.py", "lib/aigw/settings.py"):
+        for name in ("config/defaults.env", "config/jobs.env", "lib/aigw/__init__.py", "lib/aigw/settings.py"):
             self.write(self.root / name, (ROOT / name).read_text())
         # env.sh 把這個資料夾放在 PATH 最前面
         for name, text in (("launchctl", LAUNCHCTL), ("curl", "#!/bin/bash\n"), ("litellm", "#!/bin/bash\n"),
@@ -105,6 +105,21 @@ class UpdateJob(unittest.TestCase):
         self.assertFalse({"RunAtLoad", "KeepAlive"} & job.keys())
         backup = plistlib.loads((self.agents / f"{PREFIX}backup.plist").read_bytes())
         self.assertEqual((backup["StartCalendarInterval"], len(backup["ProgramArguments"])), ({"Hour": 3, "Minute": 30}, 2))
+
+    def test_the_registry_job_is_daily_and_catches_up_at_load(self):
+        self.service("install")
+        job = plistlib.loads((self.agents / f"{PREFIX}registry.plist").read_bytes())
+        self.assertEqual((job["StartCalendarInterval"], job["RunAtLoad"]), ({"Hour": 6, "Minute": 30}, True))
+        self.assertNotIn("KeepAlive", job)
+
+    def test_the_times_come_from_the_versioned_file(self):
+        jobs = self.root / "config/jobs.env"
+        jobs.write_text(jobs.read_text().replace("BACKUP_AT=03:30", "BACKUP_AT=08:05"))
+        self.service("install")
+        backup = plistlib.loads((self.agents / f"{PREFIX}backup.plist").read_bytes())
+        self.assertEqual(backup["StartCalendarInterval"], {"Hour": 8, "Minute": 5})
+        jobs.write_text(jobs.read_text().replace("BACKUP_AT=08:05", "BACKUP_AT=8點"))
+        self.assertIn("needs a time as HH:MM", self.service("install", code=1))
 
     def test_its_own_install_reloads_everything_else(self):
         self.settings.write_text("AUTO_UPDATE=true\n")

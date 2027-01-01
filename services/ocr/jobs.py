@@ -210,6 +210,7 @@ def invoices(job):
     """(來源, 讀取結果) -> 這一頁上的發票與收據。條碼在原始頁面上找：攤平與縮圖之前。"""
     import zxingcpp
 
+    from aigw import registry
     from pipeline.invoices import Code, of_page
 
     source, result = job
@@ -220,7 +221,7 @@ def invoices(job):
                    found.position.bottom_right, found.position.bottom_left)
         across, down = [point.x for point in corners], [point.y for point in corners]
         codes.append(Code(bytes(found.bytes), [min(across), min(down), max(across), max(down)]))
-    return of_page(result["lines"], codes, result.get("rotation", 0), image.size)
+    return of_page(result["lines"], codes, result.get("rotation", 0), image.size, registry.name_of)
 
 
 def unknown_entities(entities):

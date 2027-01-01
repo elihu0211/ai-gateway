@@ -181,5 +181,36 @@ class RegisterReceipts(unittest.TestCase):
         self.assertEqual((name["value"], name["review"]), ("虛構超市股份有限公司", True))
 
 
+class Headings(unittest.TestCase):
+    FOOT = [line("中高鐵", 20, 600), line("退貨憑電子發票證明聯正本辦理", 20, 630), line("總計 59", 20, 200)]
+
+    def seller(self, *top):
+        found, = invoices.of_page([*top, line("電子發票證明聯", 60, 100), *self.FOOT])
+        return found["seller"]["name"]
+
+    def test_the_footer_sentence_is_not_the_heading(self):
+        self.assertIsNone(self.seller(line("5", 100, 60)))
+
+    def test_a_logo_the_chosen_reading_lost_comes_from_the_other_one(self):
+        logo = {**line("5", 100, 60), "readings": {"pp_ocrv6": {"text": "7-ELEVEN"}, "sikadeer_flash": {"text": "5"}}}
+        name = self.seller(logo)
+        self.assertEqual((name["value"], name["review"]), ("7-ELEVEN", True))
+
+
+class RegisteredName(unittest.TestCase):
+    def seller(self, tax_id):
+        page = [line("收據", 0, 0), line("虛構超商", 0, 30), line(f"統一編號 {tax_id}", 0, 60), line("總計 60", 0, 90)]
+        found, = invoices.of_page(page, registered=lambda asked: {"value": f"虛構公司 {asked}"})
+        return found["seller"]
+
+    def test_it_is_added_beside_the_printed_name(self):
+        seller = self.seller(SELLER)
+        self.assertEqual(seller["registered_name"], {"value": f"虛構公司 {SELLER}"})
+        self.assertEqual(seller["name"]["value"], "虛構超商")
+
+    def test_a_doubtful_tax_id_is_not_looked_up(self):
+        self.assertIsNone(self.seller("12345678")["registered_name"])
+
+
 if __name__ == "__main__":
     unittest.main()

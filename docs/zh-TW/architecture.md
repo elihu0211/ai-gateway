@@ -241,10 +241,11 @@ flowchart TB
       S["每個服務一個<br/>ocr、redact、mlx-ocr"]
       B["backup<br/>每天 03:30"]
       U["update，選用<br/>每天 04:30"]
+      Y["registry<br/>每天 06:30"]
     end
     DB[("PostgreSQL<br/>brew services")]
     K["登入 Keychain<br/>五筆密鑰"]
-    F["models/、logs/、backups/"]
+    F["models/、logs/、backups/、var/registry.db"]
     H["GPU（Metal）<br/>Neural Engine"]
   end
   R -->|"update.sh 拉取：由你執行，或 update 工作"| srv
@@ -258,6 +259,7 @@ flowchart TB
   G --> S
   G --> DB
   B --> DB
+  Y -->|"下載財政部稅籍資料"| F
   G --> K
   S --> F
   S --> H

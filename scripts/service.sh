@@ -1,8 +1,9 @@
 #!/bin/bash
-# launchd 服務：每個模型服務一個、閘道、每日備份，以及在要求時的 WireGuard 與內部 HTTPS 入口。
+# launchd 服務：每個模型服務一個、閘道、每日備份與賣方登記名更新，以及在要求時的 WireGuard 與內部 HTTPS 入口。
 # 用法：scripts/service.sh install | uninstall [--documents] | restart | status
 #   --documents 同時刪除 documents API 的上傳檔與結果，之後不再有東西讓它們到期
 source "$(dirname "$0")/env.sh"
+source "$ROOT/config/jobs.env" # 定時工作的時間
 
 AGENT_DIR="${AGENT_DIR:-$HOME/Library/LaunchAgents}"
 PREFIX=local.macos-ai-gateway
@@ -13,8 +14,8 @@ long_running="$(services) gateway"
 # 放最後，因為它要等閘道：見 scripts/wireguard.sh
 [ "$WIREGUARD" != true ] || long_running="$long_running wireguard"
 # 每日 job；只有 settings.env 要求時才更新到最新的已簽章版本
-scheduled=backup
-[ "$AUTO_UPDATE" != true ] || scheduled="backup update"
+scheduled="backup registry"
+[ "$AUTO_UPDATE" != true ] || scheduled="$scheduled update"
 
 plist() { echo "$AGENT_DIR/$PREFIX.$1.plist"; }
 installed() {
@@ -25,17 +26,21 @@ installed() {
 }
 
 write_plist() {
-  local name="$1" script extra arguments="" hour=""
+  local name="$1" script extra arguments="" at=""
   case "$name" in
-  backup) script=scripts/backup.sh hour=3 ;;
-  update) script=scripts/update.sh hour=4 arguments="<string>--release</string>" ;;
+  backup) script=scripts/backup.sh at=$BACKUP_AT ;;
+  registry) script=scripts/registry.sh at=$REGISTRY_AT ;;
+  update) script=scripts/update.sh at=$UPDATE_AT arguments="<string>--release</string>" ;;
   gateway) script=gateway/run.sh ;;
   wireguard) script=scripts/wireguard.sh ;;
   lan) script=scripts/lan.sh ;;
   *) script="services/$name/run.sh" ;;
   esac
-  if [ -n "$hour" ]; then
-    extra="<key>StartCalendarInterval</key><dict><key>Hour</key><integer>$hour</integer><key>Minute</key><integer>30</integer></dict>"
+  if [ -n "$at" ]; then
+    [[ "$at" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die "config/jobs.env: $name needs a time as HH:MM, not $at"
+    extra="<key>StartCalendarInterval</key><dict><key>Hour</key><integer>$((10#${at%:*}))</integer><key>Minute</key><integer>$((10#${at#*:}))</integer></dict>"
+    # 關機時錯過的那次，登入載入時補跑；來源沒變就不下載
+    [ "$name" != registry ] || extra="<key>RunAtLoad</key><true/>$extra"
   else
     # Interactive：沒有它，launchd 會限制 job 的 CPU 與 I/O。預設 256 個開啟檔案的上限對伺服器太低。
     extra="<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>30</integer>

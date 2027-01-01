@@ -54,7 +54,7 @@ class WireGuard(unittest.TestCase):
         self.env = {"PATH": os.environ["PATH"], "HOME": str(self.tmp), "USER": "tester", "AGENT_DIR": str(self.agents),
                     "SETTINGS_FILE": str(self.settings), "LOG_DIR": str(self.tmp / "logs"), "CALLS": str(self.calls),
                     "GIVEN": str(self.given)}
-        for name in ("scripts/env.sh", "scripts/service.sh", "scripts/wireguard.sh", "config/defaults.env",
+        for name in ("scripts/env.sh", "scripts/service.sh", "scripts/wireguard.sh", "config/defaults.env", "config/jobs.env",
                      "scripts/wireguard_watch.py", "lib/aigw/__init__.py", "lib/aigw/settings.py"):
             self.write(self.root / name, (ROOT / name).read_text())
         self.write(self.root / "services/demo/service.env", "PORT=1\n")

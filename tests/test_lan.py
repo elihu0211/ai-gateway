@@ -52,7 +52,7 @@ class Tree(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
         self.root, self.settings = self.tmp / "server", self.tmp / "settings.env"
-        for name in ("scripts/env.sh", "scripts/lan.sh", "scripts/service.sh", "config/defaults.env", "deploy/Caddyfile",
+        for name in ("scripts/env.sh", "scripts/lan.sh", "scripts/service.sh", "config/defaults.env", "config/jobs.env", "deploy/Caddyfile",
                      "lib/aigw/__init__.py", "lib/aigw/settings.py"):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)

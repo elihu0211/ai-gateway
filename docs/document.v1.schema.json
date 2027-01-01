@@ -974,6 +974,34 @@
           "type": "null"
          }
         ]
+       },
+       "registered_name": {
+        "anyOf": [
+         {
+          "type": "object",
+          "required": [
+           "value",
+           "source",
+           "as_of"
+          ],
+          "properties": {
+           "value": {
+            "type": "string"
+           },
+           "source": {
+            "enum": [
+             "registry"
+            ]
+           },
+           "as_of": {
+            "type": "string"
+           }
+          }
+         },
+         {
+          "type": "null"
+         }
+        ]
        }
       }
      },

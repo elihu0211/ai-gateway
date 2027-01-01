@@ -40,8 +40,15 @@ _BUYER_NAME = re.compile("(?:買受人|發票抬頭|抬頭)[:：]?")
 _SELLER_NAME = re.compile("(?:營業人名稱|賣方名稱|商店名稱|店名)[:：]?")
 _COMPANY = re.compile("(?:公司|商行|企業社|超商|商店|書局|藥局|診所|餐廳|[行社坊店館])$")
 _NET = re.compile("銷售額合計|應稅銷售額|未稅(?:金額|合計)?|銷售額|小計")
+_SLIP_NET = re.compile("銷售額合計|應稅銷售額|未稅(?:金額|合計)?|銷售額")  # 小單的「小計」是含稅的
 _TAX = re.compile("營業稅額?|稅額")
 _TOTALS = tuple(re.compile(p) for p in ("總計", "總金額|總額|應[收付繳]金額|實[收付]金額", "(?<!銷售額)(?<!未稅)合計"))
+# 收銀機統一發票與紙本電子發票：辨識常漏掉「總計」那一行，改由下面幾個印法認總額與賣方
+_SLIP = re.compile("收銀機|紙本電子發票")
+_SLIP_TOTALS = tuple(re.compile(p) for p in ("小計", r"^金額(?=[:：$]|NT|\d)", "實收"))
+_LETTERS = re.compile(r"[A-Z]{2}")
+_DIGITS = re.compile(r"\d{8}")
+_NO = re.compile(r"^NO[.:]*(\d{8})$")
 _TIMES = re.compile(r"^\$?(\d+(?:\.\d+)?)[xX×*＊](\d+(?:\.\d+)?)(?:\$?(-?[\d,]+(?:\.\d+)?)(?:TX|T)?)?$")
 # 收銀機明細的金額帶課稅別：「$72TX」「20T」，前面可能是品名或數量
 _PRICED = re.compile(r"^(?P<lead>.*?)\s*\$?\s?(?P<amount>-?\d[\d,]*(?:\.\d+)?)\s?(?:TX|T)$")
@@ -209,6 +216,19 @@ def _first(lines: Sequence[Line], places: Sequence[int], pattern: re.Pattern[str
         found = pattern.search(checks._written(lines[at]))
         if found:
             return found, at
+    return None
+
+
+def _track_number(lines: Sequence[Line], places: Sequence[int], slip: bool) -> Value | None:
+    """字軌號碼。小單的字軌字母與數字常被找成左右兩行。"""
+    found = _first(lines, places, _NUMBER)
+    if found:
+        return Value(found[0][1] + found[0][2], (found[1],))
+    for at in places if slip else ():
+        if _LETTERS.fullmatch(checks._written(lines[at])):
+            for other in _right_of(lines, places, at)[:1]:
+                if _DIGITS.fullmatch(checks._written(lines[other])):
+                    return Value(checks._written(lines[at]) + checks._written(lines[other]), (at, other))
     return None
 
 
@@ -475,15 +495,19 @@ def _one(lines: Sequence[Line], shown: Sequence[Box], places: Sequence[int], cod
          code_box: Box | None, registered: Registered | None) -> dict[str, Any] | None:
     written = [checks._written(lines[at]) for at in places]
     kind = next((name for name, pattern in _NAMES if any(pattern.search(text) for text in written)), None)
+    slip = any(_SLIP.search(text) for text in written)
     total = _amount(lines, places, *_TOTALS)
+    stand_in = slip and total is None
+    if stand_in:
+        total = _amount(lines, places, *_SLIP_TOTALS)
+    number = _track_number(lines, places, slip)
     if code:
         kind = "tw_einvoice"
-    elif kind is None or total is None:
+    elif kind is None or total is None and not (slip and number):
         return None
     build = _Builder(lines, shown)
     bare = {"tw_uniform_invoice": True}.get(kind, False)
 
-    number = _first(lines, places, _NUMBER)
     stamp = _stamp_block(lines, places)
     outside = [at for at in places if at not in stamp]
     seller_id = _labelled(lines, outside, _SELLER_ID, _TAX_ID) or _labelled(lines, stamp, _PLAIN_ID, _TAX_ID)
@@ -495,6 +519,9 @@ def _one(lines: Sequence[Line], shown: Sequence[Box], places: Sequence[int], cod
             seller_id = seller_id or plain_id
         elif any(_BUYER_ID.search(checks._written(lines[at])) for at in outside):
             buyer_id = buyer_id or plain_id
+    if slip and seller_id is None:  # 「NO.」後面也可能是流水號，只收檢查碼相符的
+        seller_id = next((Value(found[1], (at,)) for at in outside
+                          if (found := _NO.match(checks._written(lines[at]))) and valid_tax_id(found[1])), None)
     name = _name(lines, places, _SELLER_NAME) or _named(lines, stamp)
     guessed = None  # 只憑版面位置認出的名稱（標誌、抬頭、字軌下方的公司行），一律請人覆核
     if name is None and any(_REGISTER.search(text) for text in written):
@@ -507,17 +534,18 @@ def _one(lines: Sequence[Line], shown: Sequence[Box], places: Sequence[int], cod
 
     out: dict[str, Any] = {
         "kind": kind,
-        "number": build.field(Value(number[0][1] + number[0][2], (number[1],)) if number else None,
-                              code.number if code else None, code_box),
+        "number": build.field(number, code.number if code else None, code_box),
         "date": build.field(_date(lines, places), code.date if code else None, code_box),
         "seller": {"name": build.field(name),
                    "tax_id": build.field(seller_id, code.seller if code else None, code_box)},
         "buyer": {"name": build.field(_name(lines, places, _BUYER_NAME)),
                   "tax_id": build.field(buyer_id, code.buyer if code else None, code_box)},
-        "net_amount": build.field(_amount(lines, places, _NET), code.net if code else None, code_box),
+        "net_amount": build.field(_amount(lines, places, _SLIP_NET if slip else _NET), code.net if code else None, code_box),
         "tax_amount": build.field(_amount(lines, places, _TAX)),
         "total_amount": build.field(total, code.total if code else None, code_box),
     }
+    if stand_in and not code and out["total_amount"]:
+        out["total_amount"]["review"] = True  # 不是印著「總計」的那一行
     if guessed and out["seller"]["name"]:
         out["seller"]["name"]["review"] = True
     for party in (out["seller"], out["buyer"]):

@@ -181,6 +181,57 @@ class RegisterReceipts(unittest.TestCase):
         self.assertEqual((name["value"], name["review"]), ("虛構超市股份有限公司", True))
 
 
+class RegisterSlips(unittest.TestCase):
+    """收銀機統一發票與 2012–13 年紙本電子發票的印法。"""
+    HEAD = [line("中華民國104年7-8月份", 0, 0), line("收銀機統一發票", 0, 30)]
+
+    def read(self, *lines):
+        return invoices.of_page([*self.HEAD, *lines])
+
+    def test_a_subtotal_stands_in_for_a_missing_total_and_says_so(self):
+        found, = self.read(line("AB 12345678", 0, 60), line("小計", 0, 200), line("$610", 300, 200))
+        self.assertEqual((found["total_amount"]["value"], found["total_amount"]["review"]), (610, True))
+
+    def test_a_printed_total_wins_over_the_subtotal(self):
+        found, = self.read(line("AB12345678", 0, 60), line("小計 352", 0, 200), line("合計 340", 0, 230))
+        self.assertEqual((found["total_amount"]["value"], found["total_amount"]["review"]), (340, False))
+
+    def test_the_amount_and_the_cash_taken_are_totals_of_a_slip_too(self):
+        for printed in ("金額：27", "實收 27"):
+            found, = self.read(line("AB12345678", 0, 60), line(printed, 0, 200))
+            self.assertEqual(found["total_amount"]["value"], 27, printed)
+
+    def test_the_subtotal_of_a_slip_is_not_its_amount_before_tax(self):
+        found, = self.read(line("AB12345678", 0, 60), line("小計：45元", 0, 200))
+        self.assertIsNone(found["net_amount"])
+        found, = self.read(line("AB12345678", 0, 60), line("銷售額 43", 0, 170), line("合計 45", 0, 200))
+        self.assertEqual(found["net_amount"]["value"], 43)
+
+    def test_a_subtotal_elsewhere_is_not_a_total(self):
+        self.assertEqual(invoices.of_page([line("收據", 0, 0), line("小計 60", 0, 30)]), [])
+
+    def test_a_slip_whose_total_is_unreadable_is_still_a_document(self):
+        found, = self.read(line("XJ84966026", 0, 60))
+        self.assertEqual((found["number"]["value"], found["total_amount"]), ("XJ84966026", None))
+
+    def test_a_heading_without_a_number_or_a_total_is_not(self):
+        self.assertEqual(self.read(line("24220850", 0, 60)), [])
+
+    def test_a_number_cut_between_its_letters_and_digits(self):
+        found, = self.read(line("QM", 0, 60, 50), line("24913700", 200, 60), line("合計 25", 0, 200))
+        self.assertEqual((found["number"]["value"], found["number"]["bbox"]), ("QM24913700", [0, 60, 360, 80]))
+
+    def test_the_tax_id_printed_after_no(self):
+        found, = self.read(line("AB12345678", 0, 60), line(f"NO .{SELLER}", 0, 90), line("合計 25", 0, 200))
+        self.assertEqual(found["seller"]["tax_id"]["value"], SELLER)
+        found, = self.read(line("AB12345678", 0, 60), line("NO.12345678", 0, 90), line("合計 25", 0, 200))
+        self.assertIsNone(found["seller"]["tax_id"])  # 檢查碼不符的多半是流水號
+
+    def test_a_year_of_the_republic_written_with_four_digits(self):
+        found, = self.read(line("AB12345678", 0, 60), line("0109-02-01 12:20", 0, 90), line("合計 25", 0, 200))
+        self.assertEqual(found["date"]["value"], "2020-02-01")
+
+
 class Headings(unittest.TestCase):
     FOOT = [line("中高鐵", 20, 600), line("退貨憑電子發票證明聯正本辦理", 20, 630), line("總計 59", 20, 200)]
 

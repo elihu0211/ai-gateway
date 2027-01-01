@@ -17,7 +17,7 @@ for line in reading.lines:
 
 在 `pp-ocr` 或 `hybrid-ocr` 用 `task="json"`（或 `"markdown"`）時，`reading.regions` 列出版面區域（`text`、`table`、`seal`、`image` 等）與它們在原送出影像上的框。
 
-安裝時固定到某個標籤：`macos-ai-gateway-client @ git+https://github.com/<owner>/macos-ai-gateway@<tag>#subdirectory=clients/python`。
+安裝時固定到某個標籤：`macos-ai-gateway-client @ git+https://github.com/<owner>/ai-gateway@<tag>#subdirectory=clients/python`。
 
 下列事情留在應用程式裡，因為取決於它自己的資料與政策：以影像雜湊做快取、每個案件的預算、斷路器、讀不出的頁面代表什麼，以及稽核紀錄。
 

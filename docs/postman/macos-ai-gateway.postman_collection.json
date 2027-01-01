@@ -3,7 +3,7 @@
   "_postman_id": "6a0f2c52-6a1f-4b0e-9c0c-3f6f2d8f6a11",
   "name": "macos-ai-gateway",
   "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-  "description": "在自己的 Mac 上執行的 OCR 與去識別化。範例資料都是虛構的。\n\n## 開始之前\n\n1. 匯入這份集合與同一個資料夾的環境檔：`local`（伺服器本機）或 `server`（從其他機器連入）。右上角選用該環境；用 `server` 時把 `gateway` 改成你的位址，不加 `/v1`。\n2. 在管理介面建一把虛擬金鑰，填進環境的 `api_key`。不要按 **Share**，按了會同步到 Postman 的雲端；想加密保存就按 **Secure** 放進 Local Vault。\n3. 先送「0. 確認連線」。上傳檔案的請求要先在 **Body** 的 `file` 選檔。`ocr_model` 要是伺服器上有權重的模型；`apple-vision` 不需要權重。\n\n## 選哪個端點\n\n| 要做什麼 | 資料夾 |\n| :--- | :--- |\n| 影像或 PDF 轉文字、座標、版面、表單欄位 | 2. 文件 API |\n| 已經在用 OpenAI SDK，一次一張影像 | 1. OCR：Chat Completions |\n| 把個資塗掉 | 3. 去識別化 |\n\n完整說明：[API](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/api.md)、[文件 API](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/documents-api.md)、[去識別化 API](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/redact-api.md)、[document.v1](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/document-format.md)。"
+  "description": "在自己的 Mac 上執行的 OCR 與去識別化。範例資料都是虛構的。\n\n## 開始之前\n\n1. 匯入這份集合與同一個資料夾的環境檔：`local`（伺服器本機）或 `server`（從其他機器連入）。右上角選用該環境；用 `server` 時把 `gateway` 改成你的位址，不加 `/v1`。\n2. 在管理介面建一把虛擬金鑰，填進環境的 `api_key`。不要按 **Share**，按了會同步到 Postman 的雲端；想加密保存就按 **Secure** 放進 Local Vault。\n3. 先送「0. 確認連線」。上傳檔案的請求要先在 **Body** 的 `file` 選檔。`ocr_model` 要是伺服器上有權重的模型；`apple-vision` 不需要權重。\n\n## 選哪個端點\n\n| 要做什麼 | 資料夾 |\n| :--- | :--- |\n| 影像或 PDF 轉文字、座標、版面、表單欄位 | 2. 文件 API |\n| 已經在用 OpenAI SDK，一次一張影像 | 1. OCR：Chat Completions |\n| 把個資塗掉 | 3. 去識別化 |\n\n完整說明：[API](https://github.com/elihu0211/ai-gateway/blob/main/docs/zh-TW/api.md)、[文件 API](https://github.com/elihu0211/ai-gateway/blob/main/docs/zh-TW/documents-api.md)、[去識別化 API](https://github.com/elihu0211/ai-gateway/blob/main/docs/zh-TW/redact-api.md)、[document.v1](https://github.com/elihu0211/ai-gateway/blob/main/docs/zh-TW/document-format.md)。"
  },
  "auth": {
   "type": "bearer",
@@ -156,7 +156,7 @@
   },
   {
    "name": "1. OCR：Chat Completions",
-   "description": "`POST /v1/chat/completions`：OpenAI 相容，一次一張影像，不收 PDF。結果在 `choices[0].message.content`。這裡的 `task` 放在最外層（OpenAI SDK 用 `extra_body`）。\n\n[欄位說明](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/api.md#請求)",
+   "description": "`POST /v1/chat/completions`：OpenAI 相容，一次一張影像，不收 PDF。結果在 `choices[0].message.content`。這裡的 `task` 放在最外層（OpenAI SDK 用 `extra_body`）。\n\n[欄位說明](https://github.com/elihu0211/ai-gateway/blob/main/docs/zh-TW/api.md#請求)",
    "item": [
     {
      "name": "純文字",
@@ -540,7 +540,7 @@
   },
   {
    "name": "2. 文件 API",
-   "description": "影像與 PDF 的非同步辨識。依序送出，或用 Run folder 一次跑完：上傳後 `document_id` 會自動填入，「看進度」會自己重問到做完。\n\n任何能呼叫 API 的金鑰都能用。這裡的 `pages` **從 1 起算**。\n\n[說明](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/documents-api.md)",
+   "description": "影像與 PDF 的非同步辨識。依序送出，或用 Run folder 一次跑完：上傳後 `document_id` 會自動填入，「看進度」會自己重問到做完。\n\n任何能呼叫 API 的金鑰都能用。這裡的 `pages` **從 1 起算**。\n\n[說明](https://github.com/elihu0211/ai-gateway/blob/main/docs/zh-TW/documents-api.md)",
    "item": [
     {
      "name": "1. 上傳",
@@ -2084,7 +2084,7 @@
   },
   {
    "name": "3. 去識別化",
-   "description": "`POST /v1/chat/completions`，`model` 固定是 `redact`。`content` 是 JSON 字串：塗好的影像（或 PDF）加上塗了哪裡，不含個資內容。\n\n沒找到不等於頁面乾淨，重要的頁面要由人看過。讀頁面的引擎是 `redact_ocr_model`；`apple-vision` 沒有逐字框，會塗掉整行。\n\n[欄位說明](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/redact-api.md)",
+   "description": "`POST /v1/chat/completions`，`model` 固定是 `redact`。`content` 是 JSON 字串：塗好的影像（或 PDF）加上塗了哪裡，不含個資內容。\n\n沒找到不等於頁面乾淨，重要的頁面要由人看過。讀頁面的引擎是 `redact_ocr_model`；`apple-vision` 沒有逐字框，會塗掉整行。\n\n[欄位說明](https://github.com/elihu0211/ai-gateway/blob/main/docs/zh-TW/redact-api.md)",
    "item": [
     {
      "name": "塗黑（預設）",
@@ -2477,7 +2477,7 @@
   },
   {
    "name": "4. 錯誤",
-   "description": "錯誤長什麼樣子、該不該重試。程式依狀態碼判斷，不要比對訊息；`429` 與 `503` 退避後重送，其他 4xx 修正後再送。\n\n[錯誤說明](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/api.md#錯誤)",
+   "description": "錯誤長什麼樣子、該不該重試。程式依狀態碼判斷，不要比對訊息；`429` 與 `503` 退避後重送，其他 4xx 修正後再送。\n\n[錯誤說明](https://github.com/elihu0211/ai-gateway/blob/main/docs/zh-TW/api.md#錯誤)",
    "item": [
     {
      "name": "401 沒有金鑰",
@@ -2840,7 +2840,7 @@
   },
   {
    "name": "5. 直連服務（只在伺服器本機）",
-   "description": "除錯用，不經過閘道，不需要金鑰。服務只聽 `127.0.0.1`，其他機器連不到。\n\n`/v1/redact` 只有直連才有。\n\n[document.v1](https://github.com/elihu0211/macos-ai-gateway/blob/main/docs/zh-TW/document-format.md#怎麼要求)",
+   "description": "除錯用，不經過閘道，不需要金鑰。服務只聽 `127.0.0.1`，其他機器連不到。\n\n`/v1/redact` 只有直連才有。\n\n[document.v1](https://github.com/elihu0211/ai-gateway/blob/main/docs/zh-TW/document-format.md#怎麼要求)",
    "item": [
     {
      "name": "OCR 健康狀態",

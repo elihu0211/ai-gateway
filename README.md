@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.zh-TW.svg" alt="macos-ai-gateway：在 Apple Silicon Mac 上自架 AI 閘道" width="100%">
+  <img src="docs/assets/banner.zh-TW.svg" alt="ai-gateway：在 Apple Silicon Mac 上自架 AI 閘道" width="100%">
 </p>
 
 <p align="center">
@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/elihu0211/macos-ai-gateway/actions/workflows/ci.yml"><img src="https://github.com/elihu0211/macos-ai-gateway/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="https://github.com/elihu0211/ai-gateway/actions/workflows/ci.yml"><img src="https://github.com/elihu0211/ai-gateway/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon)-lightgrey" alt="macOS on Apple Silicon">
   <img src="https://img.shields.io/badge/python-3.13-3776ab" alt="Python 3.13">
@@ -93,7 +93,7 @@ brew install uv postgresql@18 node && brew services start postgresql@18
 ```
 
 ```bash
-git clone https://github.com/elihu0211/macos-ai-gateway.git ~/macos-ai-gateway
+git clone https://github.com/elihu0211/ai-gateway.git ~/macos-ai-gateway
 ```
 
 `setup.sh` 會下載全部模型，少一個就停下，所以先[取得兩個 SikaDeer 模型的授權](docs/zh-TW/deploy-server.md#5-取得模型授權)：

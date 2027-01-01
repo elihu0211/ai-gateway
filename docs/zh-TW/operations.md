@@ -160,7 +160,7 @@ scripts/release.sh v1.0.0 <帳號>@<伺服器>
 | `services/redact/`、`services/ocr/`、`lib/` | `pp-ocr` 讀頁面的去識別化 | `redact` |
 | `services/mlx-ocr/`、`lib/aigw/images.py` | `paddleocr-vl`、`uzhi-ocr` | 整頁計分的（`cjk`、`mdpbench`） |
 
-需要旁邊的題庫倉庫 `ocr-golden`（私有；別的位置用 `GOLDEN_DIR` 指定）。上一版與新版都要有該組題組的全部讀法，缺一個、有一頁沒讀成（同一條 `golden run` 再跑一次只補那幾頁）或有一項變差就停。讀法的版本名稱是提交編號；該組程式相同的提交可以互相代用，所以 squash 合併前在分支上量的、或沒改到讀法的版本，都不用重量。
+需要旁邊的題庫倉庫 `ai-gateway-evals`（私有；別的位置用 `GOLDEN_DIR` 指定）。上一版與新版都要有該組題組的全部讀法，缺一個、有一頁沒讀成（同一條 `golden run` 再跑一次只補那幾頁）或有一項變差就停。讀法的版本名稱是提交編號；該組程式相同的提交可以互相代用，所以 squash 合併前在分支上量的、或沒改到讀法的版本，都不用重量。
 
 量一個提交（上一版沒量過時，用同樣方式量它的標籤）。先建一份那個提交的 checkout：
 
@@ -175,20 +175,20 @@ git worktree add --detach ../gate <提交>
 OCR 組不用啟動服務：
 
 ```bash
-(cd ../ocr-golden && uv run golden run --tree ../gate --engines pp-ocr,hybrid-ocr)
+(cd ../ai-gateway-evals && uv run golden run --tree ../gate --engines pp-ocr,hybrid-ocr)
 ```
 
 去識別化與 MLX 組要對執行中的服務量：讓相關服務跑那個提交（見[前景執行](development.md#前景執行)），`--version` 填 `git rev-parse --short=7 <提交>` 的結果：
 
 ```bash
-(cd ../ocr-golden && uv run golden run --service http://127.0.0.1:8002 --version <提交編號> --suites redact)
+(cd ../ai-gateway-evals && uv run golden run --service http://127.0.0.1:8002 --version <提交編號> --suites redact)
 ```
 
 ```bash
-(cd ../ocr-golden && uv run golden run --service http://127.0.0.1:8004 --version <提交編號> --engines paddleocr-vl,uzhi-ocr --suites cjk,mdpbench --at-once 1)
+(cd ../ai-gateway-evals && uv run golden run --service http://127.0.0.1:8004 --version <提交編號> --engines paddleocr-vl,uzhi-ocr --suites cjk,mdpbench --at-once 1)
 ```
 
-讀法提交進 `ocr-golden`。設了 `allowed_signers` 的伺服器，`update.sh` 只部署簽過的版本，所以受這道關卡保護；`update.sh --main` 與沒有 `allowed_signers` 的伺服器部署 `main` 上 CI 通過的提交，不驗簽章，也沒經過它。
+讀法提交進 `ai-gateway-evals`。設了 `allowed_signers` 的伺服器，`update.sh` 只部署簽過的版本，所以受這道關卡保護；`update.sh --main` 與沒有 `allowed_signers` 的伺服器部署 `main` 上 CI 通過的提交，不驗簽章，也沒經過它。
 
 伺服器只看版本號最大的那個標籤；`v1.0.0-rc1`、`client-v0.1.0` 這類名稱不算。`v*` 標籤推上去後不能改也不能刪，弄錯就用下一個版本號重發。
 

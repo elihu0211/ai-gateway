@@ -89,7 +89,7 @@ read -rs "KEY?HF_TOKEN: " && echo && printf 'add-generic-password -a "%s" -s HF_
 ## 6. 取得程式並建置
 
 ```bash
-git clone https://github.com/elihu0211/macos-ai-gateway.git ~/macos-ai-gateway
+git clone https://github.com/elihu0211/ai-gateway.git ~/macos-ai-gateway
 ```
 
 不要放在 `~/Documents`、`~/Desktop`、`~/Downloads`，launchd 服務讀不到。

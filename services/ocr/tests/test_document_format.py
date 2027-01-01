@@ -2,18 +2,25 @@
 
     uv run --project services/ocr python -m unittest discover -s services/ocr/tests
 """
+import io
 import json
 import pathlib
 import sys
 import unittest
 from typing import Any
 
+import numpy as np
+import zxingcpp
+from PIL import Image
+
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "services" / "ocr" / "src"), str(ROOT / "services" / "ocr")]
 
+import jobs  # noqa: E402
 from aigw import document, errors  # noqa: E402
 from aigw.queueing import Rejected  # noqa: E402
 from documents.render import select_pages  # noqa: E402
+from pipeline import invoices  # noqa: E402
 
 SCHEMA = json.loads((ROOT / "docs" / "document.v1.schema.json").read_text())
 TYPES: dict[str, Any] = {"object": dict, "array": list, "string": str, "integer": int, "number": (int, float),
@@ -71,6 +78,28 @@ class Format(unittest.TestCase):
                           ("丙", "stamped", 5, ["p5-s2"], False),  # 較貼切的標籤
                           ("丁", "unknown", None, [], True)])
         self.assertNotIn("stamps", document.ocr([READ], "image/png", b"x", "text"))
+
+    def test_invoices_are_there_only_when_one_was_read(self):
+        lines = [{"text": text, "confidence": 0.99, "bbox": [0, top, 90, top + 10]}
+                 for text, top in (("收據", 0), ("總計 60", 20))]
+        out = document.ocr([{**READ, "lines": lines, "invoices": invoices.of_page(lines)}], "image/png", b"x", "text")
+        check(out, SCHEMA)
+        self.assertEqual([(one["page"], one["kind"], one["total_amount"]["value"]) for one in out["invoices"]],
+                         [(1, "receipt", 60)])
+        self.assertNotIn("invoices", document.ocr([READ], "image/png", b"x", "text"))
+
+    def test_the_codes_are_read_from_the_page(self):
+        head = b"AB11223344115010599990000003c0000003f00000000" b"04595257" + b"A" * 22 + b"=="
+        code = zxingcpp.create_barcode(head + ":**********:1:1:1:原子筆:2:30".encode(), zxingcpp.BarcodeFormat.QRCode)
+        page = Image.new("L", (600, 600), 255)
+        page.paste(Image.fromarray(np.asarray(code.to_image(scale=4))), (50, 300))
+        uploaded = io.BytesIO()
+        page.save(uploaded, "PNG")
+        found, = jobs.invoices((uploaded.getvalue(), {"lines": [
+            {"text": "電子發票證明聯", "bbox": [0, 0, 200, 30]}, {"text": "總計 63", "bbox": [0, 40, 200, 70]}]}))
+        self.assertEqual((found["number"]["value"], found["number"]["source"]), ("AB11223344", "qr"))
+        self.assertEqual((found["date"]["value"], found["total_amount"]["value"]), ("2026-01-05", 63))
+        self.assertEqual(found["items"][0]["description"], "原子筆")
 
     def test_an_ocr_reading_fits_the_schema(self):
         out = document.ocr([READ], "image/png", b"x", "text")

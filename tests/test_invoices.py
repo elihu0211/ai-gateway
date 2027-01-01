@@ -1,0 +1,173 @@
+"""發票與收據擷取（services/ocr/src/pipeline/invoices.py）。條碼字串取自財政部規格的範例，其餘全部為虛構。"""
+import pathlib
+import sys
+import unittest
+from decimal import Decimal
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "services" / "ocr" / "src"))
+
+from pipeline import invoices  # noqa: E402
+
+# 規格的範例：AB11223344、1020523、銷售額 0x144、總計 0x154
+HEAD = b"AB11223344102052399990000014400000154000000000123456" + b"7ydXZt4LAN1UHN/j1juVcRA=="
+SELLER = "04595257"  # 檢查碼相符的虛構號碼
+
+
+def code(data, x=0, y=500):
+    return invoices.Code(data, [x, y, x + 100, y + 100])
+
+
+def line(text, x0, y0, x1=None, **extra):
+    return {"text": text, "bbox": [x0, y0, x1 or x0 + 20 * len(text), y0 + 20], "confidence": 0.99, **extra}
+
+
+class TaxId(unittest.TestCase):
+    def test_the_check_digit(self):
+        self.assertTrue(invoices.valid_tax_id(SELLER))
+        self.assertFalse(invoices.valid_tax_id("12345678"))
+        self.assertFalse(invoices.valid_tax_id("0459525"))
+
+    def test_a_seven_in_the_seventh_place_counts_as_one_or_zero(self):
+        self.assertTrue(invoices.valid_tax_id("10458570"))
+        self.assertTrue(invoices.valid_tax_id("10458574"))
+        self.assertTrue(invoices.valid_tax_id("10458575"))
+
+
+class Codes(unittest.TestCase):
+    def check(self, left, right):
+        found, = invoices.parse_codes([code(HEAD + left), code(right, x=130)])
+        self.assertEqual((found.number, found.date, found.net, found.total), ("AB11223344", "2013-05-23", 324, 340))
+        self.assertEqual((found.buyer, found.seller), (None, "01234567"))
+        self.assertEqual([(i.description, i.quantity, i.unit_price) for i in found.items],
+                         [("乾電池", 1, 105), ("口罩", 1, 210), ("牛奶", 1, 25)])
+        self.assertTrue(found.complete)
+
+    def test_big5(self):
+        self.check(":**********:3:3:0:乾電池:1:105:".encode("big5"), "**口罩:1:210:牛奶:1:25".encode("big5"))
+
+    def test_utf8(self):
+        self.check(":**********:3:3:1:乾電池:1:105:".encode(), "**口罩:1:210:牛奶:1:25".encode())
+
+    def test_base64_split_anywhere(self):
+        self.check(b":**********:3:3:2:5Lm+6Zu75rGg", b"**OjE6MTA1OuWPo+e9qToxOjIxMDrniZvlpbY6MToyNQ==")
+
+    def test_a_character_split_between_the_two_codes(self):
+        body = "乾電池:1:105:口罩:1:210:牛奶:1:25".encode()
+        self.check(b":**********:3:3:1:" + body[:4], b"**" + body[4:] + b"   ")
+
+    def test_fewer_items_in_the_codes_than_on_the_invoice(self):
+        found, = invoices.parse_codes([code(HEAD + ":**********:1:3:1:乾電池:1:105".encode())])
+        self.assertEqual((len(found.items), found.complete, found.listed), (1, False, 3))
+
+    def test_a_foreign_seller(self):
+        head = HEAD[:21] + b"0000000000000000" + HEAD[37:]
+        found, = invoices.parse_codes(
+            [code(head + ":**********:1:1:3:0000000000:0000016B63:訂閱:1:363.99".encode())])
+        self.assertEqual((found.total, found.items[0].unit_price), (Decimal("363.99"), Decimal("363.99")))
+
+    def test_other_codes_are_not_invoices(self):
+        self.assertEqual(invoices.parse_codes([code(b"https://example.com"), code(b"**:loose")]), [])
+
+
+def einvoice_lines(total="340"):
+    return [line("虛構文具行", 100, 10), line("電子發票證明聯", 80, 60), line("AB-11223344", 90, 110),
+            line("2013-05-23 10:00:00", 20, 150), line(f"總計 {total}", 250, 190), line("賣方 01234567", 20, 230),
+            line("銷貨明細", 130, 700), line("乾電池", 20, 740), line("105 x 1", 180, 740, 260), line("105TX", 300, 740),
+            line("口罩", 20, 780), line("210 x 1", 180, 780, 260), line("210TX", 300, 780),
+            line("牛奶", 20, 820), line("25 x 1", 180, 820, 260), line("25TX", 300, 820),
+            line("合計", 20, 860), line(total, 300, 860)]
+
+
+class Page(unittest.TestCase):
+    codes = [code(HEAD + ":**********:3:3:1:乾電池:1:105:".encode(), x=40, y=400),
+             code("**口罩:1:210:牛奶:1:25".encode(), x=200, y=400)]
+
+    def test_both_sources_agree(self):
+        found, = invoices.of_page(einvoice_lines(), self.codes)
+        self.assertEqual(found["kind"], "tw_einvoice")
+        self.assertEqual(found["number"]["value"], "AB11223344")
+        self.assertEqual((found["number"]["source"], found["number"]["review"]), ("qr", False))
+        self.assertEqual(found["total_amount"], {"value": 340, "source": "qr", "bbox": [250, 190, 370, 210],
+                                                 "review": False})
+        self.assertEqual(found["seller"]["name"]["value"], "虛構文具行")
+        self.assertEqual([item["amount"] for item in found["items"]], [105, 210, 25])
+        self.assertEqual(found["warnings"], ["tax_id_invalid"])  # 規格範例的 01234567 過不了檢查碼
+
+    def test_the_code_wins_over_a_misread_and_says_so(self):
+        found, = invoices.of_page(einvoice_lines(total="840"), self.codes)
+        self.assertEqual((found["total_amount"]["value"], found["total_amount"]["review"]), (340, True))
+        self.assertIn("qr_text_differ", found["warnings"])
+
+    def test_text_alone(self):
+        found, = invoices.of_page(einvoice_lines())
+        self.assertEqual((found["total_amount"]["value"], found["total_amount"]["source"]), (340, "text"))
+        self.assertEqual(found["date"]["value"], "2013-05-23")
+        self.assertEqual(len(found["items"]), 3)
+
+    def test_a_uniform_invoice_with_a_table(self):
+        lines = [line("統一發票（三聯式）", 100, 10), line("買受人：虛構科技股份有限公司", 20, 50),
+                 line(f"統一編號：{SELLER}", 20, 80), line("中華民國115年1月5日", 300, 80),
+                 line("品名", 20, 130, 80), line("數量", 200, 130), line("單價", 300, 130), line("金額", 400, 130),
+                 line("原子筆", 20, 170), line("2", 210, 170, 225), line("30", 310, 170), line("60", 410, 170),
+                 line("銷售額合計", 200, 300), line("60", 410, 300), line("營業稅", 200, 340), line("3", 410, 340),
+                 line("總計", 200, 380), line("63", 410, 380), line("陸拾參元整", 100, 420)]
+        found, = invoices.of_page(lines)
+        self.assertEqual(found["kind"], "tw_uniform_invoice")
+        self.assertEqual((found["buyer"]["tax_id"]["value"], found["seller"]["tax_id"]), (SELLER, None))
+        self.assertEqual(found["buyer"]["name"]["value"], "虛構科技股份有限公司")
+        self.assertEqual([found[name]["value"] for name in ("net_amount", "tax_amount", "total_amount")], [60, 3, 63])
+        self.assertEqual(found["items"], [{"description": "原子筆", "quantity": 2, "unit_price": 30, "amount": 60,
+                                           "source": "text", "review": False}])
+        self.assertEqual(found["warnings"], [])
+
+    def test_amounts_that_do_not_add_up(self):
+        lines = [line("收據", 100, 10), line("銷售額合計 60", 20, 100), line("營業稅 3", 20, 140), line("總計 68", 20, 180)]
+        found, = invoices.of_page(lines)
+        self.assertEqual(found["warnings"], ["amounts_do_not_add_up"])
+        self.assertTrue(found["total_amount"]["review"])
+
+    def test_a_doubtful_line_marks_its_field(self):
+        lines = [line("收據", 100, 10), line("總計 60", 20, 100, confidence=0.2)]
+        self.assertTrue(invoices.of_page(lines)[0]["total_amount"]["review"])
+
+    def test_other_documents_have_none(self):
+        self.assertEqual(invoices.of_page([line("會議紀錄", 0, 0), line("總計 60", 0, 40)]), [])
+        self.assertEqual(invoices.of_page([line("請保留收據", 0, 0)]), [])
+
+    def test_a_sideways_page(self):
+        width, height = 900, 500  # 轉正後是 500 x 900
+        sideways = [{**one, "bbox": [width - one["bbox"][3], one["bbox"][0], width - one["bbox"][1], one["bbox"][2]]}
+                    for one in einvoice_lines()]
+        found, = invoices.of_page(sideways, turn=90, size=(width, height))
+        self.assertEqual(found["total_amount"]["value"], 340)
+        self.assertEqual(found["total_amount"]["bbox"], sideways[4]["bbox"])
+
+    def test_a_tilted_page_is_read_row_by_row(self):
+        def tilted(text, x0, y0, x1):
+            drop = 0.05
+            polygon = [[x0, y0 + drop * x0], [x1, y0 + drop * x1], [x1, y0 + 20 + drop * x1], [x0, y0 + 20 + drop * x0]]
+            return {"text": text, "polygon": polygon,
+                    "bbox": [x0, int(y0 + drop * x0), x1, int(y0 + 20 + drop * x1)]}
+
+        lines = [tilted("收據", 100, 0, 200), tilted("品名", 0, 60, 80), tilted("數量", 400, 60, 460),
+                 tilted("單價", 560, 60, 620), tilted("金額", 720, 60, 780), tilted("原子筆", 0, 100, 80),
+                 tilted("2", 410, 100, 425), tilted("30", 570, 100, 600), tilted("60", 730, 100, 760),
+                 tilted("合計", 560, 180, 620), tilted("60", 730, 180, 760)]
+        found, = invoices.of_page(lines)
+        self.assertEqual([(i["description"], i["quantity"], i["amount"]) for i in found["items"]], [("原子筆", 2, 60)])
+
+    def test_the_seller_is_in_the_stamp_and_the_period_is_no_date(self):
+        lines = [line("統一發票（二聯式）", 100, 0), line("115年07-08月", 100, 30), line("總計 63", 20, 100),
+                 line("營業人蓋用統一發票專用章", 20, 200), line("虛構文具行", 40, 230), line(f"統一編號 {SELLER}", 40, 260)]
+        found, = invoices.of_page(lines)
+        self.assertEqual((found["seller"]["tax_id"]["value"], found["seller"]["name"]["value"]), (SELLER, "虛構文具行"))
+        self.assertEqual((found["buyer"]["tax_id"], found["date"]), (None, None))
+
+    def test_two_sheets_are_two_receipts(self):
+        lines = [line("收據", 0, 0, sheet=1), line("總計 60", 0, 40, sheet=1),
+                 line("收據", 500, 0, sheet=2), line("總計 70", 500, 40, sheet=2)]
+        self.assertEqual([one["total_amount"]["value"] for one in invoices.of_page(lines)], [60, 70])
+
+
+if __name__ == "__main__":
+    unittest.main()

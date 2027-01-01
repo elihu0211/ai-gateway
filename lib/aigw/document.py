@@ -111,6 +111,7 @@ def ocr(results: Sequence[Mapping[str, Any]], kind: str, data: bytes, task: str,
     warnings = [entry for _, _, noted in read for entry in noted]
     extra = _asked_for(numbers, results, stamp_fields, redact_entities)
     warnings += extra.pop("warnings", [])
+    extra.update(_invoices(numbers, results))
     return _document(results[0]["engine"], _source(kind, data, count or len(read)), [page for page, _, _ in read],
                      review=[entry for _, review, _ in read for entry in review], warnings=warnings, **extra)
 
@@ -128,6 +129,12 @@ def _asked_for(numbers: Sequence[int], results: Sequence[Mapping[str, Any]], sta
                              for kind, code in (("name", "names_unchecked"), ("address", "addresses_unchecked"))
                              if kind in redact_entities for at in numbers]
     return found
+
+
+def _invoices(numbers: Sequence[int], results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """讀到的發票與收據；沒有時文件不帶 `invoices`。"""
+    found = [{"page": at, **invoice} for at, result in zip(numbers, results) for invoice in result.get("invoices", [])]
+    return {"invoices": found} if found else {}
 
 
 def _stamps(numbers: Sequence[int], results: Sequence[Mapping[str, Any]], fields: Sequence[str]) -> dict[str, Any]:
@@ -238,6 +245,7 @@ def of_job(job: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> dict[st
     extra = _asked_for([at for at, _ in done], [result for _, result in done], asked.get("stamp_fields", ()),
                        asked.get("redact_entities", ()))
     warnings += extra.pop("warnings", [])
+    extra.update(_invoices([at for at, _ in done], [result for _, result in done]))
     if rows:
         warnings += [{"page": rows[0]["number"], "code": f"ignored_{name}"} for name in asked.get("ignored", ())]
     return {**_document(job["model"], source, pages, review=review, warnings=warnings, **extra),

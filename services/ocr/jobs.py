@@ -206,6 +206,23 @@ def describe(job):
     return document
 
 
+def invoices(job):
+    """(來源, 讀取結果) -> 這一頁上的發票與收據。條碼在原始頁面上找：攤平與縮圖之前。"""
+    import zxingcpp
+
+    from pipeline.invoices import Code, of_page
+
+    source, result = job
+    image: Any = load(source)
+    codes = []
+    for found in zxingcpp.read_barcodes(image, formats=zxingcpp.BarcodeFormats(zxingcpp.BarcodeFormat.QRCode)):
+        corners = (found.position.top_left, found.position.top_right,
+                   found.position.bottom_right, found.position.bottom_left)
+        across, down = [point.x for point in corners], [point.y for point in corners]
+        codes.append(Code(bytes(found.bytes), [min(across), min(down), max(across), max(down)]))
+    return of_page(result["lines"], codes, result.get("rotation", 0), image.size)
+
+
 def unknown_entities(entities):
     """在為此讀任何頁面之前，拒絕沒有對應規則的個資類型。"""
     from redaction import ENTITIES

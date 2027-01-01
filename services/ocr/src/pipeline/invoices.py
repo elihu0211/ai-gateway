@@ -42,6 +42,13 @@ _NET = re.compile("銷售額合計|應稅銷售額|未稅(?:金額|合計)?|銷�
 _TAX = re.compile("營業稅額?|稅額")
 _TOTALS = tuple(re.compile(p) for p in ("總計", "總金額|總額|應[收付繳]金額|實[收付]金額", "(?<!銷售額)(?<!未稅)合計"))
 _TIMES = re.compile(r"^\$?(\d+(?:\.\d+)?)[xX×*＊](\d+(?:\.\d+)?)(?:\$?(-?[\d,]+(?:\.\d+)?)(?:TX|T)?)?$")
+# 收銀機明細的金額帶課稅別：「$72TX」「20T」，前面可能是品名或數量
+_PRICED = re.compile(r"^(?P<lead>.*?)\s*\$?\s?(?P<amount>-?\d[\d,]*(?:\.\d+)?)\s?(?:TX|T)$")
+_COUNT = re.compile(r"^[xX×*＊]\s?(\d+)$")
+_BARCODE = re.compile(r"^[\d\s-]{8,}$")
+_HEADING = re.compile("電子發票")
+_REGISTER = re.compile("收銀機")
+_WRAPPED = re.compile(r"^(?:.{0,3}分公司|(?:股份)?有?限公司|公司)$")  # 公司名稱折到下一行的後半
 _HEADS = {"description": re.compile("品名|品項|摘要|項目|名稱"), "quantity": re.compile("數量"),
           "unit_price": re.compile("單價"), "amount": re.compile("金額|小計")}
 
@@ -239,6 +246,45 @@ def _shop(lines: Sequence[Line], places: Sequence[int]) -> Value | None:
     return None
 
 
+def _wrapped(lines: Sequence[Line], places: Sequence[int], at: int, step: int) -> tuple[str, tuple[int, ...]]:
+    """折成兩行的公司名稱。step 1：`at` 是前半；-1：`at` 是後半。"""
+    ordered = sorted(places, key=lambda other: lines[other]["bbox"][1])
+    other = ordered.index(at) + step
+    pair = [at]
+    if 0 <= other < len(ordered):
+        tail = ordered[other] if step > 0 else at
+        if _WRAPPED.match(checks._written(lines[tail])):
+            pair = sorted([at, ordered[other]], key=lambda one: lines[one]["bbox"][1])
+    return "".join(lines[one].get("plain", lines[one]["text"]).strip() for one in pair), tuple(pair)
+
+
+def _above_heading(lines: Sequence[Line], places: Sequence[int]) -> Value | None:
+    """電子發票證明聯最上面是營業人的名稱或標誌：取緊貼在標題上方的那一行。"""
+    for anchor in places:
+        if not _HEADING.search(checks._written(lines[anchor])):
+            continue
+        top = lines[anchor]["bbox"][1]
+        height = lines[anchor]["bbox"][3] - top
+        over = [at for at in places if 0 < top - lines[at]["bbox"][1] <= 3 * height
+                and len(checks._written(lines[at])) >= 2 and not re.fullmatch(r"[\d\W]+", checks._written(lines[at]))]
+        if over:
+            nearest = max(over, key=lambda at: lines[at]["bbox"][1])
+            return Value(*_wrapped(lines, places, nearest, -1))
+    return None
+
+
+def _company(lines: Sequence[Line], places: Sequence[int]) -> Value | None:
+    """收銀機統一發票把營業人印在字軌號碼下方。"""
+    bottom = max((lines[at]["bbox"][3] for at in places), default=0)
+    for at in sorted(places, key=lambda at: lines[at]["bbox"][1]):
+        text = checks._written(lines[at])
+        if lines[at]["bbox"][1] > bottom / 2:
+            break
+        if 4 <= len(text) <= 30 and text.endswith("公司") and not _BUYER_NAME.search(text):
+            return Value(*_wrapped(lines, places, at, 1))
+    return None
+
+
 def _stamp_block(lines: Sequence[Line], places: Sequence[int]) -> list[int]:
     """統一發票專用章的範圍：印著「專用章」那行下方、左右與它重疊的幾行。章裡的名稱與統一編號是賣方的。"""
     for anchor in places:
@@ -309,25 +355,58 @@ def _table_items(lines: Sequence[Line], places: Sequence[int]) -> list[tuple[Ite
 
 
 def _receipt_items(lines: Sequence[Line], places: Sequence[int]) -> list[tuple[Item, tuple[int, ...]]]:
-    """沒有欄標題的明細：左邊品名，中間「單價 x 數量」，右邊金額。"""
+    """沒有欄標題的明細：左邊品名，中間「單價 x 數量」，右邊金額；或金額帶課稅別，品名在同一行、左側或上一列。"""
+    order = sorted(places, key=lambda at: (lines[at]["bbox"][1], lines[at]["bbox"][0]))
+    ends = min((lines[at]["bbox"][1] for at in places
+                if any(p.search(checks._written(lines[at])) for p in (*_TOTALS, _NET, _TAX))), default=None)
+    taken: set[int] = set()
     items = []
-    for at in sorted(places, key=lambda at: lines[at]["bbox"][1]):
-        found = _TIMES.match(checks._written(lines[at]))
-        if not found:
+
+    def left_of(at: int) -> list[int]:
+        return sorted((other for other in places if other != at and other not in taken
+                       and lines[other]["bbox"][2] <= lines[at]["bbox"][0] + 2
+                       and checks._same_row(lines[at], lines[other])), key=lambda other: lines[other]["bbox"][0])
+
+    def above(at: int) -> list[int]:  # 上一列的品名；條碼號與別的金額不是
+        left, top, right, bottom = lines[at]["bbox"]
+        found = [other for other in places if other not in taken and other != at
+                 and 0 < top - lines[other]["bbox"][1] <= 2.5 * (bottom - top) and lines[other]["bbox"][0] <= right
+                 and not checks._same_row(lines[at], lines[other])
+                 and not _BARCODE.match(lines[other]["text"].strip())
+                 and not _PRICED.match(lines[other]["text"].strip())]
+        return [max(found, key=lambda other: lines[other]["bbox"][1])] if found else []
+
+    # 有「x 數量」的行先認，旁邊的金額才不會自己成為一項
+    for at in sorted(order, key=lambda at: not _TIMES.match(checks._written(lines[at]))):
+        if at in taken:
+            continue
+        times = _TIMES.match(checks._written(lines[at]))
+        priced = None if times else _PRICED.match(lines[at]["text"].strip())
+        if not times and (not priced or ends is not None and lines[at]["bbox"][1] >= ends - 2):
             continue
         used = [at]
-        price, quantity = Decimal(found[1]), Decimal(found[2])
-        total = _money(found[3]) if found[3] else None
-        if total is None:
-            for other in _right_of(lines, places, at)[:1]:
-                total = _money(checks._written(lines[other]))
-                used.append(other)
-        left = sorted((other for other in places if lines[other]["bbox"][2] <= lines[at]["bbox"][0] + 2
-                       and checks._same_row(lines[at], lines[other])), key=lambda other: lines[other]["bbox"][0])
-        used += left
-        name = "".join(lines[other]["text"].strip() for other in left) or None
-        items.append((Item(name, quantity, price, total), tuple(used)))
-    return items
+        quantity = price = None
+        if times:
+            price, quantity = Decimal(times[1]), Decimal(times[2])
+            total = _money(times[3]) if times[3] else None
+            if total is None:
+                for other in _right_of(lines, places, at)[:1]:
+                    total = _money(checks._written(lines[other]))
+                    used.append(other)
+            name = ""
+        else:
+            total, name = _money(priced["amount"]), priced["lead"].strip()
+            count = _COUNT.match(name)
+            if count:
+                quantity, name = Decimal(count[1]), ""
+        if not name:
+            beside = left_of(at)
+            named = beside or (above(at) if times or priced else [])
+            used += named
+            name = "".join(lines[other]["text"].strip() for other in named)
+        taken.update(used)
+        items.append((Item(name or None, quantity, price, total), tuple(used)))
+    return sorted(items, key=lambda found: lines[found[1][0]]["bbox"][1])
 
 
 # --- 組成一張單據 -----------------------------------------------------------------------------------------------------
@@ -400,7 +479,13 @@ def _one(lines: Sequence[Line], shown: Sequence[Box], places: Sequence[int], cod
             seller_id = seller_id or plain_id
         elif any(_BUYER_ID.search(checks._written(lines[at])) for at in outside):
             buyer_id = buyer_id or plain_id
-    name = _name(lines, places, _SELLER_NAME) or _named(lines, stamp) or (None if bare else _shop(lines, places))
+    name = _name(lines, places, _SELLER_NAME) or _named(lines, stamp)
+    if name is None and kind == "tw_einvoice":
+        name = _above_heading(lines, places)
+    if name is None and bare and any(_REGISTER.search(text) for text in written):
+        name = _company(lines, places)
+    if name is None and not bare:
+        name = _shop(lines, places)
 
     out: dict[str, Any] = {
         "kind": kind,

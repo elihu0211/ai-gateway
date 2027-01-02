@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Pinned LiteLLM Proxy environment with Admin UI and PostgreSQL support"
 requires-python = "==3.13.*"
 dependencies = [
-    "litellm[proxy,extra-proxy]==1.114.3",
+    "litellm[proxy,extra-proxy]==1.115.1",
 ]
 
 [tool.uv]

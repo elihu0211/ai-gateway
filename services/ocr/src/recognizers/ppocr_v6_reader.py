@@ -9,10 +9,12 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import onnxruntime
+
 from config import Config, Coreml
 from pipeline.detector import cpu_session, infer, read_yaml, split_wide
 from pipeline.fixed_shapes import best_frames
-from pipeline.inference import on_gpu
+from pipeline.inference import Remote, on_gpu
 from pipeline.versions import version_of
 from recognizers.base import LineRead, banned_indices, frames_to_text, simplified_indices
 
@@ -32,17 +34,31 @@ class PPOCRv6Reader:
         self.version = version_of(folder / "inference.onnx")
         # 一次呼叫一個執行緒、多個呼叫並行，同讀取器 B：一行太小不值得分給多執行緒，且此模型在批次中處理一行比單獨處理
         # 慢數倍。因此一次呼叫是一行（`a_batch`）一個執行緒，同時執行的呼叫數等於執行緒數（docs/zh-TW/architecture.md，
-        # 〈推論〉）
-        self.session = cpu_session(folder / "inference.onnx", 1)
+        # 〈推論〉）。啟用 GPU 推論行程時，CPU ONNX session 延遲至實際退回 CPU 才載入，節省每個 worker 記憶體。
+        self._model_path = folder / "inference.onnx"
+        self._session: onnxruntime.InferenceSession | None = None
         self.lanes = ThreadPoolExecutor(self.threads, thread_name_prefix="reader-a")
         # GPU 一次呼叫讀 `rec_batch` 行、取其中一個寬度，因此只看到少數形狀。Core ML 為每個形狀保留隨批次增長的緩衝區，
         # 更大批次也幾乎不會讀得更快。
         self.gpu_batch = coreml.rec_batch if coreml else batch
-        self.gpu = on_gpu(folder / "inference.onnx", self.session,
-                          [(self.gpu_batch, 3, height, w) for w in coreml.rec_widths], coreml) if coreml else None
+        self.gpu = on_gpu(
+            self._model_path,
+            lambda: self.session,
+            [(self.gpu_batch, 3, height, w) for w in coreml.rec_widths],
+            coreml,
+            declared=("batch", 3, height, "width"),
+        ) if coreml else None
+        if not isinstance(self.gpu, Remote):
+            self._session = cpu_session(self._model_path, 1)
         # 模型是多語的，在品質差的繁體頁面上會寫出簡體字形
         self.banned = simplified_indices(self.table) if traditional_only else []
         self.requested: dict[str, list[int]] = {}  # 呼叫端禁用字元的類別，以其送來的字串為鍵
+
+    @property
+    def session(self) -> onnxruntime.InferenceSession:
+        if self._session is None:
+            self._session = cpu_session(self._model_path, 1)
+        return self._session
 
     def classes(self, banned: str) -> list[int]:
         """永不勝出的類別：簡體字形（設定時）與此請求的字元。"""

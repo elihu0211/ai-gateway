@@ -16,7 +16,7 @@ import shutil
 import tempfile
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from multiprocessing import shared_memory
 from multiprocessing.connection import Client, Connection, Listener
 from pathlib import Path
@@ -33,6 +33,7 @@ SOCKET = "OCR_INFERENCE_SOCKET"  # 由執行推論行程的服務設定；其 wo
 READY_WAIT = 600  # 首次啟動編譯每個形狀，冷快取時需數分鐘
 REPLY_WAIT = 120  # 一次執行不到一秒；這一個不會回來了
 MERGE_LINES = 64  # 等待中請求合併讀取的行數
+FLASH_MPS_CACHE_LIMIT = 2 * 1024 * 1024 * 1024  # Flash MPS 高水位（2 GB），避免每批強制同步排空 GPU 管線
 
 
 def key() -> bytes:
@@ -142,7 +143,9 @@ class FlashGpu:
                 log_probs_all = log_probs_t.float().cpu().numpy()
                 lengths_all = lengths_t.cpu().numpy()
         finally:
-            torch.mps.empty_cache()
+            allocated = getattr(torch.mps, "driver_allocated_memory", None)
+            if allocated is None or allocated() >= FLASH_MPS_CACHE_LIMIT:
+                torch.mps.empty_cache()
         out: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
         offset = 0
         for tensor, _, _, banned in groups:
@@ -516,10 +519,30 @@ class Link:
 class Remote:
     """worker 持有以代替自己的 `FixedShapes`，有相同的 `fit`、`run` 與 `read`。"""
 
-    def __init__(self, link: Link, kind: str, cpu: onnxruntime.InferenceSession) -> None:
-        self.link, self.kind, self.cpu = link, kind, cpu
-        self.name = cpu.get_inputs()[0].name
-        self.declared = tuple(cpu.get_inputs()[0].shape)
+    def __init__(self, link: Link, kind: str,
+                 cpu: onnxruntime.InferenceSession | Callable[[], onnxruntime.InferenceSession],
+                 declared: Sequence[object] | None = None) -> None:
+        self.link, self.kind = link, kind
+        if callable(cpu):
+            if declared is None:
+                raise ValueError("declared input shape is required for lazy CPU fallback")
+            self._cpu_factory: Callable[[], onnxruntime.InferenceSession] | None = cpu
+            self._cpu_session: onnxruntime.InferenceSession | None = None
+            self.name: str | None = None
+            self.declared = tuple(declared)
+        else:
+            self._cpu_factory = None
+            self._cpu_session = cpu
+            self.name = cpu.get_inputs()[0].name
+            self.declared = tuple(cpu.get_inputs()[0].shape)
+
+    @property
+    def cpu(self) -> onnxruntime.InferenceSession:
+        if self._cpu_session is None:
+            assert self._cpu_factory is not None
+            self._cpu_session = self._cpu_factory()
+            self.name = self._cpu_session.get_inputs()[0].name
+        return self._cpu_session
 
     def fit(self, shape: Sequence[int], waste: float | None = None) -> Shape | None:
         shapes = self.link.built()
@@ -528,7 +551,9 @@ class Remote:
     def run(self, tensor: np.ndarray) -> np.ndarray:
         answer = self.link.call("run", self.kind, tensor)
         if answer is None:
-            return np.asarray(self.cpu.run(None, {self.name: tensor})[0])
+            session = self.cpu
+            name = self.name or session.get_inputs()[0].name
+            return np.asarray(session.run(None, {name: tensor})[0])
         return answer[0]
 
     def read(self, lines: np.ndarray, banned: Sequence[int]) -> tuple[np.ndarray, np.ndarray] | None:
@@ -553,7 +578,8 @@ class RemoteFlash:
         return None if answer is None else (answer[0], answer[1], answer[2])
 
 
-_links: dict[str, Link] = {}
+# 核心路徑按通道拆開連線：CoreML（det/rec）與 Flash（MPS）各自獨立 Link 與共享記憶體，使雙讀能真正並行
+_links: dict[tuple[str, str], Link] = {}
 
 
 def flash_on_gpu(folder: Path, full_folder: Path | None, vocab_size: int,
@@ -565,20 +591,21 @@ def flash_on_gpu(folder: Path, full_folder: Path | None, vocab_size: int,
     address = os.environ.get(SOCKET)
     if not address:
         return build_flash_from(folder, full_folder, vocab_size)
-    link = _links.setdefault(address, Link(address))
+    link = _links.setdefault((address, "flash"), Link(address))
     link.built(READY_WAIT)
     return RemoteFlash(link)
 
 
-def on_gpu(model: Path, cpu: onnxruntime.InferenceSession, shapes: Sequence[Shape],
-           options: Coreml) -> FixedShapes | Remote | None:
+def on_gpu(model: Path, cpu: onnxruntime.InferenceSession | Callable[[], onnxruntime.InferenceSession],
+           shapes: Sequence[Shape], options: Coreml,
+           declared: Sequence[object] | None = None) -> FixedShapes | Remote | None:
     """在 GPU 上做此模型工作的對象：服務中為其推論行程（`Remote`）；沒有推論行程的指令稿或工具則用自己的 session。全部由
     CPU 處理時為 None，見 `fixed_shapes.on_gpu`。"""
     address = os.environ.get(SOCKET)
     if not address:
-        return fixed_shapes.on_gpu(model, cpu, shapes, options)
+        return fixed_shapes.on_gpu(model, cpu() if callable(cpu) else cpu, shapes, options)
     if not options.enabled or not shapes:
         return None
-    link = _links.setdefault(address, Link(address))
+    link = _links.setdefault((address, "coreml"), Link(address))
     link.built(READY_WAIT)  # GPU 就緒時，該池才回報自己就緒
-    return Remote(link, model.parent.name, cpu)  # 模型在 det/ 與 rec/
+    return Remote(link, model.parent.name, cpu, declared=declared)  # 模型在 det/ 與 rec/

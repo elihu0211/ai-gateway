@@ -53,6 +53,35 @@ class MlxOcrServiceTests(unittest.TestCase):
         self.assertEqual(body["model"], "paddleocr-vl")
         self.assertIn("paddleocr-vl", body["models"])
         self.assertIn("uzhi-ocr", body["models"])
+        self.assertIn("bodies", body)
+
+    def test_passes_in_memory_image_without_temp_file(self) -> None:
+        seen: list[object] = []
+
+        def fake_stream(_model: object, _proc: object, _prompt: object, images: list[object], **_more: object):
+            seen.extend(images)
+            yield types.SimpleNamespace(text="臺北市", finish_reason="stop")
+
+        library = {"mlx_vlm": types.SimpleNamespace(stream_generate=fake_stream),
+                   "mlx_vlm.prompt_utils": types.SimpleNamespace(apply_chat_template=lambda *args, **more: "prompt")}
+        with mock.patch.dict(sys.modules, library), mock.patch.object(
+            worker, "weights_present", return_value=True
+        ), mock.patch.object(worker, "_ensure_loaded", return_value=(None, None, None)):
+            resp = self.client.post("/v1/chat/completions", json=_asked())
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(seen), 1)
+        self.assertIsInstance(seen[0], Image.Image)
+
+    def test_body_budget_rejects_with_429_and_oversize_with_413(self) -> None:
+        tight = worker.Bodies(worker.MAX_BODY, 10)
+        tight.places.add(worker.Place(10))
+        with mock.patch.object(worker, "bodies", tight):
+            resp = self.client.post("/v1/chat/completions", json=_asked())
+        self.assertEqual(resp.status_code, 429)
+        self.assertIn("request bodies", resp.json()["error"]["message"])
+        with mock.patch.object(worker, "MAX_BODY", 16):
+            resp = self.client.post("/v1/chat/completions", json=_asked())
+        self.assertEqual(resp.status_code, 413)
 
     def test_uzhi_ocr_mocked(self) -> None:
         with mock.patch.object(worker, "weights_present", return_value=True), mock.patch.object(

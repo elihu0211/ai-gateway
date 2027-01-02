@@ -334,6 +334,19 @@ class WorkerPoolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(results, [[(2, 5), (4, 5)], [(6, 5)], [(8, 5), (10, 5)]])
         self.assertEqual(pool.merged, 2)
 
+    async def test_merges_waiting_jobs_across_tenants_up_to_batch_limit(self):
+        pool = await self.pool(batch_limit=4)
+        busy = await self.occupy(pool)
+        results = await asyncio.gather(
+            pool.run(double, [1, 2], batch=True, tenant="tenant-a"),
+            pool.run(double, [3, 4], batch=True, tenant="tenant-b"),
+            pool.run(double, [5], batch=True, tenant="tenant-c"),
+        )
+        await busy
+        self.assertEqual(results[:2], [[(2, 4), (4, 4)], [(6, 4), (8, 4)]])
+        self.assertEqual(results[2], [(10, 1)])
+        self.assertEqual(pool.merged, 1)
+
     async def test_batch_limit_splits_calls(self):
         pool = await self.pool(batch_limit=3)
         busy = await self.occupy(pool)

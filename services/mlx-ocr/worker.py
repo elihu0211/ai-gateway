@@ -9,8 +9,6 @@ import asyncio
 import base64
 import contextlib
 import io
-import os
-import tempfile
 import threading
 import time
 from collections.abc import Mapping
@@ -27,6 +25,7 @@ from aigw.queueing import (
     FairLock,
     Lane,
     Overloaded,
+    Place,
     Rejected,
     priority_from_headers,
     tenant_from_headers,
@@ -195,38 +194,30 @@ def _looping(text: str) -> bool:
 
 def _run_mlx(image: Image.Image, model_name: str, prompt_text: str, max_tokens: int,
              stop: threading.Event | None = None) -> tuple[str, bool]:
-    """（文字, 是否在 max_tokens 停下而可能被截斷）。模型開始重複自己、超過時間或 `stop` 被設定時中止生成，不回傳半篇。"""
+    """（文字, 是否在 max_tokens 停下而可能被截斷）。影像直接由記憶體傳入 mlx-vlm，不寫暫存檔。模型開始重複自己、超過時間
+    或 `stop` 被設定時中止生成，不回傳半篇。"""
     from mlx_vlm import stream_generate
     from mlx_vlm.prompt_utils import apply_chat_template
 
     model, processor, config = _ensure_loaded(model_name)
     prompt = cast(str, apply_chat_template(processor, config, prompt_text, num_images=1))
     deadline = time.monotonic() + settings.mlx_ocr_job_timeout
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-        tmp_path = tmp.name
-    try:
-        image.save(tmp_path, format="PNG")
-        text, cut, pieces = "", False, stream_generate(model, processor, prompt, [tmp_path], max_tokens=max_tokens,
-                                                       temperature=0.0)
-        with contextlib.closing(pieces):
-            for count, piece in enumerate(pieces, 1):
-                text += piece.text
-                cut = piece.finish_reason == "length"
-                if stop is not None and stop.is_set():
-                    raise Abandoned
-                if time.monotonic() > deadline:
-                    raise Rejected(408, "the model did not finish this page in time")
-                if count % LOOP_EVERY == 0 and _looping(text):
-                    raise Rejected(422, "the model could not read this page: its answer kept repeating")
-        if _looping(text):
-            raise Rejected(422, "the model could not read this page: its answer kept repeating")
-        clean = getattr(processor, "clean_output", None)
-        return cast(str, clean(text)) if callable(clean) else text, cut
-    finally:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
+    text, cut, pieces = "", False, stream_generate(model, processor, prompt, cast(Any, [image]), max_tokens=max_tokens,
+                                                   temperature=0.0)
+    with contextlib.closing(pieces):
+        for count, piece in enumerate(pieces, 1):
+            text += piece.text
+            cut = piece.finish_reason == "length"
+            if stop is not None and stop.is_set():
+                raise Abandoned
+            if time.monotonic() > deadline:
+                raise Rejected(408, "the model did not finish this page in time")
+            if count % LOOP_EVERY == 0 and _looping(text):
+                raise Rejected(422, "the model could not read this page: its answer kept repeating")
+    if _looping(text):
+        raise Rejected(422, "the model could not read this page: its answer kept repeating")
+    clean = getattr(processor, "clean_output", None)
+    return cast(str, clean(text)) if callable(clean) else text, cut
 
 
 @app.get("/health")
@@ -243,6 +234,7 @@ async def health() -> dict[str, Any]:
         "weights_present": weights_present(MODEL),
         "memory_pressure": memory_pressure_level(),
         "lane": lane.stats(),
+        "bodies": bodies.stats(),
     }
 
 
@@ -278,27 +270,41 @@ async def _infer(
     return text, cut, round(elapsed, 3)
 
 
+async def _read_body(request: Request, place: Place) -> bytes:
+    """串流讀取請求本文至上限，超過後繼續排空串流以免呼叫端看到 broken pipe。"""
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size <= MAX_BODY:
+            chunks.append(chunk)
+        else:
+            chunks.clear()
+    if size > MAX_BODY:
+        raise HTTPException(413, f"request body larger than {settings.mlx_ocr_max_body_mb} MB")
+    place.size = size
+    return b"".join(chunks)
+
+
 @app.post("/v1/chat/completions", response_model=None)
 async def chat_completions(request: Request) -> JSONResponse | StreamingResponse:
-    raw = await request.body()
-    if len(raw) > MAX_BODY:
-        raise HTTPException(413, f"request body larger than {settings.mlx_ocr_max_body_mb} MB")
-    body = ChatRequest.model_validate_json(raw)
-    name = body.model.removeprefix("openai/")
-    if name not in MODELS:
-        raise HTTPException(404, f"unknown model {body.model}; available: {', '.join(MODELS)}")
-    if not weights_present(name):
-        raise HTTPException(503, f"model weights missing at {MODEL_DIRS[name]}; run services/mlx-ocr/fetch.sh")
-    image, _ = _decode_data_uri(_extract_image_url(body))
-    text, cut, seconds = await _infer(
-        image,
-        name,
-        body.task,
-        body.max_tokens,
-        request=request,
-        tenant=tenant_from_headers(request.headers),
-        priority=priority_from_headers(request.headers),
-    )
+    async with bodies.admit(request) as place:
+        raw = await _read_body(request, place)
+        body = ChatRequest.model_validate_json(raw)
+        name = body.model.removeprefix("openai/")
+        if name not in MODELS:
+            raise HTTPException(404, f"unknown model {body.model}; available: {', '.join(MODELS)}")
+        if not weights_present(name):
+            raise HTTPException(503, f"model weights missing at {MODEL_DIRS[name]}; run services/mlx-ocr/fetch.sh")
+        image, _ = _decode_data_uri(_extract_image_url(body))
+        text, cut, seconds = await _infer(
+            image,
+            name,
+            body.task,
+            body.max_tokens,
+            request=request,
+            tenant=tenant_from_headers(request.headers),
+            priority=priority_from_headers(request.headers),
+        )
     reply = completions.completion(name, text, "length" if cut else "stop", engine=name, seconds=seconds)
     if body.stream:
         return StreamingResponse(completions.events(reply, body.stream_options),

@@ -13,10 +13,11 @@ struct DocumentPayload: Codable {
 struct VisionDocsCLI {
     static func main() async {
         let args = Array(CommandLine.arguments.dropFirst())
-        guard let imagePath = args.first else {
-            fputs("usage: vision-docs-native <image_path> [--languages zh-Hant,en-US]\n", stderr)
+        guard let target = args.first else {
+            fputs("usage: vision-docs-native <image_path|--stdin|-> [--languages zh-Hant,en-US]\n", stderr)
             exit(2)
         }
+        let fromStdin = (target == "--stdin" || target == "-")
 
         var languages: [String] = []
         if let idx = args.firstIndex(of: "--languages"), idx + 1 < args.count {
@@ -30,7 +31,6 @@ struct VisionDocsCLI {
 
         if #available(macOS 26.0, *) {
             do {
-                let url = URL(fileURLWithPath: imagePath)
                 var request = RecognizeDocumentsRequest()
                 request.textRecognitionOptions.useLanguageCorrection = true
                 if !languages.isEmpty {
@@ -38,7 +38,14 @@ struct VisionDocsCLI {
                         Locale.Language(identifier: $0)
                     }
                 }
-                let observations = try await request.perform(on: url)
+                let observations: [DocumentObservation]
+                if fromStdin {
+                    let imageData = FileHandle.standardInput.readDataToEndOfFile()
+                    observations = try await request.perform(on: imageData)
+                } else {
+                    let url = URL(fileURLWithPath: target)
+                    observations = try await request.perform(on: url)
+                }
                 let doc = observations.first?.document
                 let paragraphs = doc?.paragraphs.map { $0.transcript } ?? []
                 let tables = doc?.tables.map { table in

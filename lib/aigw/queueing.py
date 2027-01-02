@@ -561,7 +561,7 @@ class WorkerPool:
                 await self.arrived.wait()
 
     async def _take(self) -> list[_Job]:
-        """依優先權加上活躍租戶間的差額輪詢取下一件工作，連同相容的相鄰工作。"""
+        """依優先權加上活躍租戶間的輪詢取下一件工作；`batch=True` 時可跨租戶合併相容等待工作。"""
         band = self._next_eligible_priority()
         if band is None:
             return []
@@ -571,17 +571,28 @@ class WorkerPool:
         queue = self._tenant_queues[key]
         first = queue.popleft()
         batch = [first]
-        if first.batch and self.batch_limit:
-            size = len(first.payload)
-            while (queue and queue[0].batch and queue[0].function == first.function
-                   and size + len(queue[0].payload) <= self.batch_limit):
-                job = queue.popleft()
-                size += len(job.payload)
-                batch.append(job)
         if queue:
             tenants.append(tenant)
         else:
             del self._tenant_queues[key]
+        if first.batch and self.batch_limit:
+            size = len(first.payload)
+            # 先取同一租戶其餘相容工作，再輪詢同優先權其他活躍租戶補滿批次（例如多租戶爭議行共批進 GPU）
+            for _ in range(len(tenants)):
+                other = tenants.popleft()
+                okey = (band, other)
+                oqueue = self._tenant_queues[okey]
+                while (oqueue and oqueue[0].batch and oqueue[0].function == first.function
+                       and size + len(oqueue[0].payload) <= self.batch_limit):
+                    job = oqueue.popleft()
+                    size += len(job.payload)
+                    batch.append(job)
+                if oqueue:
+                    tenants.append(other)
+                else:
+                    del self._tenant_queues[okey]
+                if size >= self.batch_limit:
+                    break
         wanted: list[_Job] = []
         for job in batch:
             if job.future.done():

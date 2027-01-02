@@ -347,6 +347,59 @@ class FlashServed(unittest.TestCase):
         ))
 
 
+    def test_flash_and_coreml_use_separate_links_and_overlap(self):
+        """同一個 worker 中 Reader A（CoreML）與 Reader B（MPS Flash）不可共用同一把 Link.lock。"""
+        both_in = threading.Barrier(2, timeout=5)
+        self.server.gpu["rec"] = shapes(
+            Session(FREE), [(2, 3, 48, 320)],
+            lambda *_: Session(FREE, lambda x: (both_in.wait(), reading(x))[1]),
+        )
+        self.flash.read.side_effect = lambda *args: (both_in.wait(), self._fake_read(*args))[1]
+        self.server.start()
+        with mock.patch.dict(inference.os.environ, {inference.SOCKET: self.address}), \
+                mock.patch.dict(inference._links, clear=True):
+            rec = inference.on_gpu(
+                pathlib.Path("rec/inference.onnx"),
+                lambda: cast("Any", Session(FREE)),
+                [(2, 3, 48, 320)],
+                inference.Coreml(enabled=True, cache_dir="var/coreml", rec_widths=[320], rec_batch=2, det_shapes=[]),
+                declared=FREE,
+            )
+            flash = inference.flash_on_gpu(
+                pathlib.Path("unused"), None, 10,
+                inference.Coreml(enabled=True, cache_dir="var/coreml", rec_widths=[320], rec_batch=2, det_shapes=[]),
+            )
+            assert isinstance(rec, inference.Remote) and isinstance(flash, inference.RemoteFlash)
+            self.assertIsNot(rec.link, flash.link)
+            out: list[Any] = [None, None]
+            t1 = threading.Thread(target=lambda: out.__setitem__(
+                0, rec.read(np.full((1, 3, 48, 320), 0.5, np.float32), [])))
+            t2 = threading.Thread(target=lambda: out.__setitem__(
+                1, flash.read(np.zeros((1, 3, 48, 320), np.float32), np.array([[48, 300]], np.int64),
+                              np.array([False], np.bool_), np.zeros(0, np.int32))))
+            t1.start()
+            t2.start()
+            t1.join(5)
+            t2.join(5)
+            self.assertIsNotNone(out[0])
+            self.assertIsNotNone(out[1])
+            for link in inference._links.values():
+                link._release()
+
+    def test_remote_defers_cpu_session_until_fallback(self):
+        self.server.start()
+        link = self.link()
+        link.built(5)
+        factory = mock.Mock(side_effect=lambda: cast("Any", Session(PAGE, lambda x: x[:, :1] + 7)))
+        remote = inference.Remote(link, "det", factory, declared=PAGE)
+        page = np.ones((1, 3, 64, 64), np.float32)
+        np.testing.assert_array_equal(remote.run(page), page[:, :1] * 2)
+        factory.assert_not_called()  # GPU 命中時絕不載入 CPU ONNX
+        with mock.patch.object(link, "call", return_value=None):
+            self.assertEqual(float(remote.run(page).max()), 8.0)
+        factory.assert_called_once()
+
+
 class Absent(unittest.TestCase):
     def test_a_worker_reads_on_its_cpu_while_there_is_no_inference_process(self):
         with tempfile.TemporaryDirectory() as folder:

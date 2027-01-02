@@ -57,7 +57,7 @@ import pathlib
 import sys
 
 root, group, engines = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[-1].split(",")
-wanted = {"ocr": {"lines", "text", "edit"}, "redact": {"values"}, "vlm": {"text"}}[group]
+wanted = {"ocr": {"lines", "text", "edit", "fields"}, "redact": {"values"}, "vlm": {"text"}}[group]
 suites = []
 for about in sorted(root.glob("bank/*/suite.json")):
     with (about.parent / "items.jsonl").open(encoding="utf-8") as rows:

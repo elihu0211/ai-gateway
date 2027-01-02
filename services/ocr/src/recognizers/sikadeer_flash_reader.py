@@ -17,10 +17,11 @@ from typing import Any
 
 import cv2
 import numpy as np
+import onnxruntime
 
 from config import Coreml
 from pipeline.detector import cpu_session, infer, split_wide
-from pipeline.inference import flash_on_gpu
+from pipeline.inference import RemoteFlash, flash_on_gpu
 from pipeline.versions import version_of
 from recognizers.base import LineRead, banned_indices, frames_to_text, simplified_indices
 
@@ -77,17 +78,26 @@ class SikaDeerFlashReader:
         self.requested: dict[str, list[int]] = {}  # 呼叫端禁用字元的類別，以其送來的字串為鍵
         self.version = version_of(folder / ("onnx/flash.int8.onnx" if backend == "onnx" else "model.safetensors"))
         self.gpu = None
+        self._onnx_path = folder / "onnx" / "flash.int8.onnx"
+        self._session: onnxruntime.InferenceSession | None = None
         if backend == "onnx":
-            # 每次呼叫一個執行緒、多呼叫並行，比拆分一個小行更能擴展
-            self.session = cpu_session(folder / "onnx" / "flash.int8.onnx", 1)
+            # 每次呼叫一個執行緒、多呼叫並行，比拆分一個小行更能擴展；GPU 可用時延遲建立 CPU ONNX session
             self.lanes = ThreadPoolExecutor(threads, thread_name_prefix="reader-b")
             if coreml is not None and coreml.enabled:
                 self.gpu = flash_on_gpu(folder, full_folder, len(self.table), coreml)
+            if not isinstance(self.gpu, RemoteFlash):
+                self._session = cpu_session(self._onnx_path, 1)
         else:
             import torch
 
             torch.set_num_threads(threads)
             self.model = load_torch(folder, len(self.table))
+
+    @property
+    def session(self) -> onnxruntime.InferenceSession:
+        if self._session is None:
+            self._session = cpu_session(self._onnx_path, 1)
+        return self._session
 
     def prepare(self, piece: np.ndarray, vertical: bool) -> np.ndarray:
         """可選擇把短邊調到 `height`，再套用模型自身尺寸上限與 MAX_AREA。"""

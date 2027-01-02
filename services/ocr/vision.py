@@ -10,7 +10,6 @@ import json
 import os
 import platform
 import subprocess
-import tempfile
 from pathlib import Path
 
 from typing import Any
@@ -197,22 +196,23 @@ def format_document_markdown(doc: dict[str, Any]) -> str:
 
 
 def vision_document(image: Image.Image, *, timeout: float = 30.0) -> dict[str, Any] | None:
-    """經 Swift CLI 執行原生 macOS 26+ RecognizeDocumentsRequest，不可用時回傳 None。"""
+    """經 Swift CLI 以 stdin 串流執行原生 macOS 26+ RecognizeDocumentsRequest（不寫暫存檔），不可用時回傳 None。"""
     if not vision_docs_available():
         return None
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=True) as tmp:
-        image.save(tmp.name, format="PNG")
-        cmd = [str(VISION_DOCS_BIN), tmp.name]
-        if LANGUAGES:
-            cmd.extend(["--languages", ",".join(LANGUAGES)])
-        try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
-        except (OSError, subprocess.SubprocessError):
-            return None
-    if proc.returncode != 0 or not proc.stdout.strip():
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    cmd = [str(VISION_DOCS_BIN), "--stdin"]
+    if LANGUAGES:
+        cmd.extend(["--languages", ",".join(LANGUAGES)])
+    try:
+        proc = subprocess.run(cmd, input=buf.getvalue(), capture_output=True, timeout=timeout, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    stdout = proc.stdout.decode("utf-8", errors="replace").strip()
+    if proc.returncode != 0 or not stdout:
         return None
     try:
-        data = json.loads(proc.stdout)
+        data = json.loads(stdout)
     except json.JSONDecodeError:
         return None
     if not isinstance(data, dict) or not data.get("supported"):

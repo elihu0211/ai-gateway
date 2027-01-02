@@ -917,13 +917,13 @@ async def read_one(body: ChatRequest, source, request: Request, stamp_fields: Se
             (width, height), result = await run_full(source, body.task, request)
     else:
         (width, height), result = await run_hybrid(source, options, request)
-    if layout and not single_pass:  # 請求已在佇列道中持有位置
-        result = await submit("fast", jobs.describe, (source, result, body.task, stamp_fields), request)
+    if layout and not single_pass:
+        result = await run_fast(jobs.describe, (source, result, body.task, stamp_fields), request)
     if looks_like(result.get("lines", [])):
-        if found := await submit("fast", jobs.invoices, (source, result), request):
+        if found := await run_fast(jobs.invoices, (source, result), request):
             result["invoices"] = found
     if entities:
-        result["redactions"] = await submit("fast", jobs.personal_data, (source, result, entities), request)
+        result["redactions"] = await run_fast(jobs.personal_data, (source, result, entities), request)
         if not body.char_boxes:  # 讀它們是為了放置框
             for line in result["lines"]:
                 line.pop("chars", None)

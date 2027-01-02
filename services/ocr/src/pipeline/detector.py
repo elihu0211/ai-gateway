@@ -15,7 +15,7 @@ import onnxruntime
 import yaml
 
 from config import Coreml, Detector as DetectorOptions
-from pipeline.inference import on_gpu
+from pipeline.inference import Remote, on_gpu
 from pipeline.versions import version_of
 
 MEAN = np.array([0.485, 0.456, 0.406], np.float32)
@@ -84,11 +84,26 @@ class TextDetector:
         self.max_candidates = shipped.get("max_candidates", 3000)
         self.max_side = options.max_side
         self.version = version_of(folder / "inference.onnx")
-        self.session = cpu_session(folder / "inference.onnx", threads)
-        # 頁面補白到少數幾種尺寸之一，由 GPU 讀取；更大的頁面與其他留在 CPU
-        self.gpu = on_gpu(folder / "inference.onnx", self.session, [(1, 3, h, w) for h, w in coreml.det_shapes],
-                          coreml) if coreml else None
+        self._model_path = folder / "inference.onnx"
+        self._threads = threads
+        self._session: onnxruntime.InferenceSession | None = None
+        # 頁面補白到少數幾種尺寸之一，由 GPU 讀取；更大的頁面與其他留在 CPU。GPU 服務行程中 CPU session 延遲至退回時再建
+        self.gpu = on_gpu(
+            self._model_path,
+            lambda: self.session,
+            [(1, 3, h, w) for h, w in coreml.det_shapes],
+            coreml,
+            declared=("batch", 3, "height", "width"),
+        ) if coreml else None
+        if not isinstance(self.gpu, Remote):
+            self._session = cpu_session(self._model_path, self._threads)
         self.last: tuple[bytes, list[np.ndarray]] | None = None  # 上次被詢問的頁面，以及在其上找到的內容
+
+    @property
+    def session(self) -> onnxruntime.InferenceSession:
+        if self._session is None:
+            self._session = cpu_session(self._model_path, self._threads)
+        return self._session
 
     def probability_map(self, pixels: np.ndarray) -> np.ndarray:
         """正規化 (height, width, 3) 頁面的機率圖，大小同頁面。任一邊超過 `max_side` 的頁面分塊查看，使其耗用記憶體不超過其

@@ -112,11 +112,12 @@ class ReleaseScript(Checkout):
     def bank(self, **read_by):
         """每類各一個 suite 的題庫，由各引擎群組所指名的 commit 讀取。"""
         golden = self.tmp / "golden"
-        for suite, measure, split in (("forms", "lines", "dev"), ("pages", "text", "open"), ("redact", "values", "dev"),
-                                      ("held", "lines", "test")):
+        for suite, measure, split in (("forms", "lines", "dev"), ("invoices", "fields", "dev"),
+                                      ("pages", "text", "open"), ("redact", "values", "dev"), ("held", "lines", "test")):
             self.write(golden / "bank" / suite / "suite.json", f'{{"measure": "{measure}"}}')
             self.write(golden / "bank" / suite / "items.jsonl", f'{{"split": "{split}"}}\n')
-        names = {"ocr": ("forms/pp-ocr", "forms/hybrid-ocr", "pages/pp-ocr", "pages/hybrid-ocr"),
+        names = {"ocr": ("forms/pp-ocr", "forms/hybrid-ocr", "invoices/pp-ocr", "invoices/hybrid-ocr",
+                         "pages/pp-ocr", "pages/hybrid-ocr"),
                  "redact": ("redact/pp-ocr",), "vlm": ("pages/paddleocr-vl", "pages/uzhi-ocr")}
         for group, commits in read_by.items():
             for commit in commits:
@@ -169,7 +170,7 @@ class ReleaseScript(Checkout):
         self.released("v1.1.0")
         # v1.0.0 代表 v1.0.1，後者沒有改動任何影響讀取的東西；`held` 只有保留題
         said = (self.tmp / "uv.log").read_text()
-        self.assertIn(f"compare {first[:7]} {self.main[:7]} --engines pp-ocr,hybrid-ocr --suites forms,pages", said)
+        self.assertIn(f"compare {first[:7]} {self.main[:7]} --engines pp-ocr,hybrid-ocr --suites forms,invoices,pages", said)
         self.assertIn(f"compare {first[:7]} {self.main[:7]} --engines pp-ocr --suites redact", said)
         self.assertNotIn("paddleocr-vl", said)
 

@@ -1,12 +1,16 @@
-"""發票與收據擷取（services/ocr/src/pipeline/invoices.py）。條碼字串取自財政部規格的範例，其餘全部為虛構。"""
+"""發票與收據擷取（services/ocr/src/pipeline/invoices/）。條碼字串取自財政部規格的範例，其餘全部為虛構。"""
 import pathlib
 import sys
 import unittest
 from decimal import Decimal
+from typing import Any
+
+import yaml
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "services" / "ocr" / "src"))
 
 from pipeline import invoices  # noqa: E402
+from pipeline.invoices.template import DEFAULT_PATH, Template  # noqa: E402
 
 # 規格的範例：AB11223344、1020523、銷售額 0x144、總計 0x154
 HEAD = b"AB11223344102052399990000014400000154000000000123456" + b"7ydXZt4LAN1UHN/j1juVcRA=="
@@ -230,6 +234,36 @@ class RegisterSlips(unittest.TestCase):
     def test_a_year_of_the_republic_written_with_four_digits(self):
         found, = self.read(line("AB12345678", 0, 60), line("0109-02-01 12:20", 0, 90), line("合計 25", 0, 200))
         self.assertEqual(found["date"]["value"], "2020-02-01")
+
+
+class Templates(unittest.TestCase):
+    """config/invoices.yaml：寫錯就在載入時報錯；新的單據種類只改模板。"""
+
+    def data(self) -> Any:
+        return yaml.safe_load(DEFAULT_PATH.read_text(encoding="utf-8"))
+
+    def test_mistakes_are_refused(self):
+        def misspelt_key(data): data["kinds"][0]["unnamed_taxid"] = "seller"
+        def unknown_strategy(data): data["kinds"][0]["seller_name"]["guess"] = ["above_headnig"]
+        def unknown_items(data): data["items"] = ["tabel"]
+        def broken_pattern(data): data["patterns"]["stamp"] = "("
+        def missing_pattern(data): del data["patterns"]["stamp"]
+        def no_such_kind(data): data["code_kind"] = "einvoice"
+
+        for change in (misspelt_key, unknown_strategy, unknown_items, broken_pattern, missing_pattern, no_such_kind):
+            data = self.data()
+            change(data)
+            with self.subTest(change.__name__), self.assertRaises(ValueError):
+                Template.model_validate(data)
+
+    def test_a_new_kind_of_document_needs_no_code(self):
+        data = self.data()
+        data["kinds"].append({"name": "parking_slip", "match": "停車繳費單", "number": ["printed"],
+                              "amounts": {"total": ["應繳"]}})
+        page = [line("停車繳費單", 0, 0), line("應繳 40", 0, 30)]
+        found, = invoices.of_page(page, template=Template.model_validate(data))
+        self.assertEqual((found["kind"], found["total_amount"]["value"]), ("parking_slip", 40))
+        self.assertEqual(invoices.of_page(page), [])
 
 
 class Headings(unittest.TestCase):

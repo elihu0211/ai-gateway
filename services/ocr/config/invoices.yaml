@@ -1,0 +1,92 @@
+# 發票與收據擷取的模板（pipeline/invoices）。改印法、標籤、版面比例或新增單據種類只改這裡；新的「做法」才寫插件。
+# 各種做法的名稱是 pipeline/invoices/strategies/ 登記的插件。未知的鍵、未登記的做法與壞掉的規則在啟動時就報錯。
+# 文字比對前已做 NFKC 並去掉空白。
+
+hint: "發票|收據|隨機碼|賣方"   # 值得去解原始影像 QR Code 的頁面
+
+layout:
+  heading_reach: 3            # 標題上方幾倍標題高度內是營業人名稱
+  row_above: 2.5              # 品名在金額上一列時，最多隔幾倍行高
+  shop_region: 0.5            # 抬頭與公司行只在頁面上方這個比例內找
+  shop_length: [2, 30]
+  company_length: [4, 30]
+  stamp_reach: 8              # 「專用章」下方幾倍行高是章的範圍
+  head_length: 8              # 品項表欄標題最多幾個字
+
+patterns:
+  number: '(?<![A-Z])([A-Z]{2})[-－]?(\d{8})(?!\d)'
+  number_letters: '[A-Z]{2}'
+  number_digits: '\d{8}'
+  tax_id: '(?<!\d)(\d{8})(?!\d)'
+  tax_id_after_no: '^NO[.:]*(\d{8})$'
+  seller_id: '賣方|營業人統(?:一編號|編)'
+  buyer_id: '買方|買受人'
+  plain_id: '統一編號|統編'
+  seller_name: '(?:營業人名稱|賣方名稱|商店名稱|店名)[:：]?'
+  buyer_name: '(?:買受人|發票抬頭|抬頭)[:：]?'
+  company_suffix: '(?:公司|商行|企業社|超商|商店|書局|藥局|診所|餐廳|[行社坊店館])$'
+  company_wrapped: '^(?:.{0,3}分公司|(?:股份)?有?限公司|公司)$'   # 公司名稱折到下一行的後半
+  heading: '電子發票證明'
+  not_a_name: '發票|收執|證明|清單'
+  period: '\d{2,4}\s*年\s*\d{1,2}\s*[-~～至]\s*\d{1,2}\s*月(?:份)?'   # 發票期別，不是日期
+  stamp: '專用章'
+  times: '^\$?(\d+(?:\.\d+)?)[xX×*＊](\d+(?:\.\d+)?)(?:\$?(-?[\d,]+(?:\.\d+)?)(?:TX|T)?)?$'
+  priced: '^(?P<lead>.*?)\s*\$?\s?(?P<amount>-?\d[\d,]*(?:\.\d+)?)\s?(?:TX|T)$'   # 金額帶課稅別
+  count: '^[xX×*＊]\s?(\d+)$'
+  barcode: '^[\d\s-]{8,}$'
+  tax_suffix: '(?:TX|T)$'
+
+item_columns:
+  description: '品名|品項|摘要|項目|名稱'
+  quantity: '數量'
+  unit_price: '單價'
+  amount: '金額|小計'
+
+items: [table, receipt]         # 依序嘗試，第一個讀到品項的為準
+
+# 金額標籤，依優先順序
+amounts:
+  total: ['總計', '總金額|總額|應[收付繳]金額|實[收付]金額', '(?<!銷售額)(?<!未稅)合計']
+  net: ['銷售額合計|應稅銷售額|未稅(?:金額|合計)?|銷售額|小計']
+  tax: ['營業稅額?|稅額']
+
+code_kind: tw_einvoice          # 讀到電子發票 QR Code 的頁面是哪一種
+
+# 單據種類，依序比對，第一個符合的為準
+kinds:
+  - name: tw_einvoice
+    match: '電子發票'
+    unnamed_tax_id: seller      # 沒指明哪一方的「統一編號」是誰的
+    number: [printed]
+    seller_name:
+      printed: [labelled, stamp]   # 紙上指明的
+      guess: [above_heading]       # 只憑版面位置認的，一律標記覆核
+      fallback: [shop]
+  - name: tw_uniform_invoice
+    match: '統一發票'
+    unnamed_tax_id: buyer       # 要印有買受人才算
+    number: [printed]
+    seller_name:
+      printed: [labelled, stamp]
+  - name: receipt
+    match: '收據|收執聯'
+    unnamed_tax_id: seller
+    number: [printed]
+    seller_name:
+      printed: [labelled, stamp]
+      fallback: [shop]
+
+# 另外印著什麼時蓋過種類的設定，依序套用
+variants:
+  - name: slip                  # 小單：辨識常漏掉「總計」那一行
+    match: '收銀機|紙本電子發票'
+    amounts:
+      total_fallback: ['小計', '^金額(?=[:：$]|NT|\d)', '實收']   # 用到時標記覆核
+      net: ['銷售額合計|應稅銷售額|未稅(?:金額|合計)?|銷售額']      # 小單的「小計」是含稅的
+    number: [printed, split]
+    seller_id_fallback: [after_no]
+    keep_without_total: true    # 認得字軌號碼就算讀不到總額也回傳
+  - name: register
+    match: '收銀機'
+    seller_name:
+      guess: [company]
